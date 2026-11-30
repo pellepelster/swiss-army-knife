@@ -24,13 +24,6 @@ a runner behaves).
 
 ### Architecture
 
-#### `DA-11` Each desktop crate has a lockfile of its own (read)
-
-There is no cargo workspace: the two apps, `sak-cloud` and the shared crate have four lockfiles, whose versions can
-differ. `docs:window` and the tasks that only run or build sakadmin call cargo without `--locked`.
-
-Fix: one workspace, or a check that the shared dependencies have the same version; `--locked` in these tasks.
-
 #### `DA-50` Half of the shared crate is sakbackup's only (read)
 
 Only sakbackup uses `session`, `window`, `api`, `instances`, the keychain of `secrets` and the session part of `cli`.

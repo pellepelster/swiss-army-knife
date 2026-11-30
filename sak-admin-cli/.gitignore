@@ -1,6 +1,4 @@
-src-tauri/target/
 ui/theme/
 ui/shared/
 node_modules/
 src-tauri/gen/
-cloud/target/

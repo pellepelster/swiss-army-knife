@@ -203,7 +203,7 @@ description = "Run sakadmin with reload"
 depends = ["admin-cli:install", "desktop:ui"]
 dir = "{{config_root}}/sak-admin-cli"
 env = { HCLOUD_TOKEN = "{{ get_env(name='HCLOUD_TOKEN', default=exec(command='pass show hetzner/pelle.io/hcloud_api_token 2>/dev/null | head -n1')) }}" }
-run = '''sh -c 'if [ $# -eq 0 ]; then npx --no-install tauri dev; else npx --no-install tauri dev -- -- "$@"; fi' sakadmin'''
+run = '''sh -c 'if [ $# -eq 0 ]; then npx --no-install tauri dev -- --locked; else npx --no-install tauri dev -- --locked -- "$@"; fi' sakadmin'''
 
 # sakbackup with reload, by the tauri command line of sakadmin (admin-cli:install): both apps build
 # with the same tauri
@@ -211,10 +211,10 @@ run = '''sh -c 'if [ $# -eq 0 ]; then npx --no-install tauri dev; else npx --no-
 description = "Run sakbackup with reload"
 depends = ["admin-cli:install", "desktop:ui"]
 dir = "{{config_root}}/sak-backup"
-run = "node ../sak-admin-cli/node_modules/@tauri-apps/cli/tauri.js dev"
+run = "node ../sak-admin-cli/node_modules/@tauri-apps/cli/tauri.js dev -- --locked"
 
-# sakbackup of this platform built for release: the binary in src-tauri/target/release/ and the
-# installers (deb, rpm, AppImage; dmg; msi, nsis) in src-tauri/target/release/bundle/. The zip of a
+# sakbackup of this platform built for release: the binary in target/release/ and the
+# installers (deb, rpm, AppImage; dmg; msi, nsis) in target/release/bundle/. The zip of a
 # release is desktop:build
 [tasks."backup:build"]
 description = "Build sakbackup and its installers"
@@ -223,15 +223,15 @@ dir = "{{config_root}}/sak-backup"
 run = "node ../sak-admin-cli/node_modules/@tauri-apps/cli/tauri.js build -- --locked"
 
 # the installers of this platform (deb, rpm, AppImage; dmg; msi, nsis) in
-# src-tauri/target/release/bundle/
+# target/release/bundle/
 [tasks."admin-cli:build"]
 description = "Build the sakadmin installers"
 depends = ["admin-cli:install", "desktop:ui", "tools:image:build", "canary:image:build"]
 dir = "{{config_root}}/sak-admin-cli"
-run = "npx --no-install tauri build"
+run = "npx --no-install tauri build -- --locked"
 
-# every build and test of the desktop apps runs cargo with --locked: each of their crates has a
-# Cargo.lock of its own, and one that is not current fails here instead of being resolved anew
+# every task runs cargo with --locked (sak-desktop-shared/tests/workspace.rs): the crates have one
+# Cargo.lock, and one that is not current fails here instead of being resolved anew
 
 # a desktop app for a platform, on that platform (workflow job desktop-apps), e.g.
 # `mise run desktop:build sak-backup linux`: its binary, the window and the command line in one,
@@ -303,7 +303,7 @@ case "$platform" in
     log="$(mktemp)"
     set -o pipefail
     # the packages of a build before, of another version, would be taken too
-    rm -rf src-tauri/target/release/bundle
+    rm -rf ../target/release/bundle
     # the tools of an AppImage run without fuse, which a runner does not have
     APPIMAGE_EXTRACT_AND_RUN=1 tauri build --bundles deb,rpm,appimage "${config[@]}" -- --locked 2>&1 | tee "$log"
     # tauri says "Downloading https://…" for a tool; cargo says "Downloading crates ..."
@@ -313,8 +313,8 @@ case "$platform" in
     fi
     archive="$app-linux-x86_64-${VERSION}.zip"
     rm -f "build/$archive"
-    zip -j "build/$archive" "src-tauri/target/release/$binary"
-    bundle=src-tauri/target/release/bundle
+    zip -j "build/$archive" "../target/release/$binary"
+    bundle=../target/release/bundle
     for kind in deb rpm AppImage; do
       folder="$(echo "$kind" | tr '[:upper:]' '[:lower:]')"
       # one file of the kind; no length of an array, its brace and hash open a comment of the template of mise
@@ -329,15 +329,15 @@ case "$platform" in
     build --target universal-apple-darwin
     archive="$app-macos-universal-${VERSION}.zip"
     rm -f "build/$archive"
-    zip -j "build/$archive" "src-tauri/target/universal-apple-darwin/release/$binary"
+    zip -j "build/$archive" "../target/universal-apple-darwin/release/$binary"
     ;;
   windows)
     build --features console
-    cp "src-tauri/target/release/$binary.exe" "build/$binary-cli.exe"
+    cp "../target/release/$binary.exe" "build/$binary-cli.exe"
     build
     archive="$app-windows-x86_64-${VERSION}.zip"
     rm -f "build/$archive"
-    7z a -tzip "build/$archive" "./src-tauri/target/release/$binary.exe" "./build/$binary-cli.exe"
+    7z a -tzip "build/$archive" "../target/release/$binary.exe" "./build/$binary-cli.exe"
     ;;
   *) echo "no platform $platform: linux, macos or windows" >&2; exit 1 ;;
 esac
@@ -437,7 +437,7 @@ dir = "{{config_root}}/sak-admin-cli/src-tauri"
 # the terminal itself: password prompts and ssh need it
 raw = true
 env = { HCLOUD_TOKEN = "{{ get_env(name='HCLOUD_TOKEN', default=exec(command='pass show hetzner/pelle.io/hcloud_api_token 2>/dev/null | head -n1')) }}" }
-run = '''sh -c 'cargo run -q -- "$@"' sakadmin'''
+run = '''sh -c 'cargo run --locked -q -- "$@"' sakadmin'''
 
 # the context is the repository: the image contains the ansible collection of ansible/
 [tasks."tools:image:build"]
@@ -659,7 +659,7 @@ run = "cargo nextest run --locked --no-fail-fast --run-ignored only -E \"test(/:
 description = "Prepare the sakadmin ui fixtures"
 depends = ["desktop:ui"]
 dir = "{{config_root}}/sak-admin-cli/src-tauri"
-run = "cargo test window_fixtures -- --ignored"
+run = "cargo test --locked window_fixtures -- --ignored"
 
 # the version and the checksums of the files of the release of sakadmin and sakbackup (desktop:build:
 # the zips, the deb, the rpm and the AppImage of linux) for the install shortcode, in
@@ -714,7 +714,7 @@ description = "Take the screenshots"
 depends = ["docs:window", "android:screenshots"]
 dir = "{{config_root}}"
 run = [
-  "cd sak-admin-cli/src-tauri && cargo build",
+  "cd sak-admin-cli/src-tauri && cargo build --locked",
   "./gradlew :sak-e2e:e2eScreenshots",
 ]
 

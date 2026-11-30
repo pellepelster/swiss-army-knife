@@ -1,0 +1,21 @@
+# the desktop apps, sak-cloud and the shared crate: one Cargo.lock, so each crate is built and tested
+# with the versions the apps ship with, and one target/
+[workspace]
+resolver = "3"
+members = [
+  "sak-admin-cli/cloud",
+  "sak-admin-cli/src-tauri",
+  "sak-backup/src-tauri",
+  "sak-desktop-shared",
+]
+
+# cargo takes the profiles from this file only, it ignores those of a member
+
+# the master key takes 256 MiB of argon2id, unoptimized the tests would wait minutes for it
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

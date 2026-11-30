@@ -41,7 +41,7 @@ env:
   MISE_TASK_RUN_AUTO_INSTALL: "false"
   # what the desktop apps (sakadmin, sakbackup) build against on linux, webkitgtk for their window
   DESKTOP_APT_PACKAGES: libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-  # the target directories stay small enough for the cache: no incremental builds, the debug info of
+  # the target directory stays small enough for the cache: no incremental builds, the debug info of
   # the tests only for the lines of a backtrace (the release profile strips everything)
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -80,7 +80,7 @@ jobs:
           path: ~/.npm
           key: npm-${{ hashFiles('sak-frontend/package-lock.json') }}
           restore-keys: npm-
-      # the downloads of cargo and the target directories, by the version of rust and the lockfiles,
+      # the downloads of cargo and the target directory, by the version of rust and the lockfile,
       # without a fallback to an older key (a target restored from one would only grow); only a push
       # to main saves, so a pull request writes no cache a release could read
       - if: matrix.part == 'admin-cli'
@@ -93,11 +93,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            sak-admin-cli/src-tauri/target
-            sak-admin-cli/cloud/target
-            sak-desktop-shared/target
-            sak-backup/src-tauri/target
-          key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-admin-cli/src-tauri/Cargo.lock', 'sak-admin-cli/cloud/Cargo.lock', 'sak-desktop-shared/Cargo.lock', 'sak-backup/src-tauri/Cargo.lock') }}
+            target
+          key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run ${{ matrix.part }}:test:unit
       - if: matrix.part == 'admin-cli' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -106,11 +103,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            sak-admin-cli/src-tauri/target
-            sak-admin-cli/cloud/target
-            sak-desktop-shared/target
-            sak-backup/src-tauri/target
-          key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-admin-cli/src-tauri/Cargo.lock', 'sak-admin-cli/cloud/Cargo.lock', 'sak-desktop-shared/Cargo.lock', 'sak-backup/src-tauri/Cargo.lock') }}
+            target
+          key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
 
   sak-backend-images:
     name: sak-backend-images (${{ matrix.image }})
@@ -242,7 +236,7 @@ jobs:
           cache_save_post: true
       # the tauri command line comes with desktop:build, by the lockfile of sak-admin-cli (admin-cli:install)
       - run: mise install rust node
-      # as in test-unit: by the version of rust and the lockfile of the app, saved by a push to main only
+      # as in test-unit: by the version of rust and the lockfile, saved by a push to main only
       - id: rust
         run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -251,8 +245,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            ${{ matrix.dir }}/src-tauri/target
-          key: rust-${{ matrix.app }}-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles(format('{0}/src-tauri/Cargo.lock', matrix.dir)) }}
+            target
+          key: rust-${{ matrix.app }}-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run desktop:build ${{ matrix.dir }} ${{ matrix.platform }}
       - if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: mise install cosign && mise run desktop:sign ${{ matrix.dir }} ${{ matrix.platform }}
@@ -263,8 +257,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            ${{ matrix.dir }}/src-tauri/target
-          key: rust-${{ matrix.app }}-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles(format('{0}/src-tauri/Cargo.lock', matrix.dir)) }}
+            target
+          key: rust-${{ matrix.app }}-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       # the zip as it is, named like the file; a zip of the artifact would lose the executable bit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -324,7 +318,7 @@ jobs:
           cache_save_post: true
       # node copies sak-theme, nextest runs the tests
       - run: mise install rust node github:nextest-rs/nextest
-      # as in test-unit: by the version of rust and the lockfile of the app, saved by a push to main only
+      # as in test-unit: by the version of rust and the lockfile, saved by a push to main only
       - id: rust
         run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -333,8 +327,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            sak-backup/src-tauri/target
-          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-backup/src-tauri/Cargo.lock') }}
+            target
+          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -353,8 +347,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            sak-backup/src-tauri/target
-          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-backup/src-tauri/Cargo.lock') }}
+            target
+          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
 
   # the android apps (android/): their tests, their release apks and their bundles for google play on
   # every build, so a broken release build shows before a tag. Signed on a tag only: the keystore is a

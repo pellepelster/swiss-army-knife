@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 private val SCREENSHOTS: Path = Paths.get(System.getProperty("sak.e2e.screenshots") ?: "build/screenshots")
 
 // the binary of `cargo build` in sak-admin-cli/src-tauri (mise run docs:screenshots builds it)
-private val SAKADM: Path = Paths.get(System.getProperty("sak.e2e.sakadmin") ?: "../sak-admin-cli/src-tauri/target/debug/sakadmin")
+private val SAKADM: Path = Paths.get(System.getProperty("sak.e2e.sakadmin") ?: "../target/debug/sakadmin")
 
 // the fonts of sak-theme, IBM Plex Mono for the terminal
 private val THEME: Path = Paths.get(System.getProperty("sak.e2e.theme") ?: "../sak-theme")

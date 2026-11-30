@@ -1,4 +1,3 @@
-src-tauri/target/
 src-tauri/gen/
 ui/theme/
 ui/shared/

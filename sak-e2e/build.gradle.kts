@@ -54,7 +54,7 @@ fun Test.window() {
 e2e("e2eScreenshots", "screenshots", "Takes the screenshots of docs/screenshots/: the apps against the environment of mise run local:run, the sakadmin ui") {
     systemProperty("sak.e2e.screenshots", rootDir.resolve("docs/screenshots").path)
     // the help of the command line (CliScreenshotTest): the binary of `cargo build`, the fonts of the theme
-    systemProperty("sak.e2e.sakadmin", rootDir.resolve("sak-admin-cli/src-tauri/target/debug/sakadmin").path)
+    systemProperty("sak.e2e.sakadmin", rootDir.resolve("target/debug/sakadmin").path)
     systemProperty("sak.e2e.theme", rootDir.resolve("sak-theme").path)
     window()
 }
@@ -73,7 +73,7 @@ e2e("e2eVideos", "video", "Records the videos of build/videos/: the apps against
 
 e2e("e2eIntegration", "integration", "Runs the integration tests: two deployments created with sakadmin in the Hetzner Cloud project of HCLOUD_TOKEN, the apps in a browser against them") {
     // the binary of `cargo build` in sak-admin-cli/src-tauri, SAK_E2E_SAKADM points elsewhere
-    systemProperty("sak.e2e.sakadmin", rootDir.resolve("sak-admin-cli/src-tauri/target/debug/sakadmin").path)
+    systemProperty("sak.e2e.sakadmin", rootDir.resolve("target/debug/sakadmin").path)
     // the classes in the order of their @Order: the logins, the apps, the restores, the command line, the change of the user mode
     systemProperty("junit.jupiter.testclass.order.default", "org.junit.jupiter.api.ClassOrderer\$OrderAnnotation")
     // two servers created at once, the tests, then both destroyed

@@ -1,5 +1,7 @@
 .gradle/
 build/
+# of cargo, at the root (Cargo.toml)
+target/
 .kotlin/
 .idea/
 *.iml
