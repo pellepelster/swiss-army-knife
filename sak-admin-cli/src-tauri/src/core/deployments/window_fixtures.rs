@@ -497,6 +497,7 @@ fn window_fixtures() {
         },
         // a plan that replaces the server, which a test serves instead of the one of the create
         // (SakadminPlanTest); the bridge reads `answers` and `channels` only
+        "errors": crate::gui::window_errors(),
         "replacingPlan": checked(replacing(&spec), 3),
         // the checks whose resource status is not what a deploy changes (SakadminPlanTest)
         "oldRecordPlan": checked(up_to_date_with(&spec, old_record()), 4),

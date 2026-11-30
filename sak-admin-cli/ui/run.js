@@ -5,6 +5,7 @@
 // is confirmed first
 import { openDeployment } from './password.js';
 import { confirmAction } from './shared/confirm-dialog.js';
+import { errorOf, errorText } from './shared/errors.js';
 import { Channel, currentVisit, invoke, isCurrent, navigate, setFailure, setStatus, show, text } from './shared/views.js';
 
 const planList = document.getElementById('plan-resources');
@@ -14,6 +15,8 @@ const forceButton = document.getElementById('plan-force');
 const runList = document.getElementById('run-resources');
 const runStatus = document.getElementById('run-status');
 const doneButton = document.getElementById('run-done');
+// enabled only when the plan is no longer what the page showed (UX-8); it never applies by itself
+const againButton = document.getElementById('run-again');
 
 const LEDS = { up_to_date: 'ok', missing: 'info', parent_missing: 'info', has_changes: 'warn', duplicate: 'danger' };
 
@@ -127,9 +130,10 @@ function goes(plan) {
 }
 
 // true to apply: asked when the plan deletes or replaces something (rust's `destroys`), after the
-// plan, as the command line asks (SAKADMIN-10, SAKADMIN-15). A destroy says what it deletes, red with its data
-function confirmPlan(plan, deployment) {
-  if (!plan.destroys) return Promise.resolve(true);
+// plan, as the command line asks (SAKADMIN-10, SAKADMIN-15). A destroy says what it deletes, red with its data.
+// `ask` asks for every plan
+function confirmPlan(plan, deployment, ask) {
+  if (!plan.destroys && !ask) return Promise.resolve(true);
   if (deployment.intent === 'destroy') {
     const withData = Boolean(deployment.deleteData);
     return confirmAction({
@@ -148,11 +152,13 @@ function confirmPlan(plan, deployment) {
   });
 }
 
-// `afterDone` is what done opens; the apply in rust is the one of `plan.check`, forced or not. False
-// when the user did not confirm the plan
-async function run(plan, deployment, afterDone) {
-  if (!(await confirmPlan(plan, deployment))) return false;
-  running = { deployment, afterDone };
+// `afterDone` is what done opens, `again` what makes a new plan when this one is no longer what the
+// page showed; the apply in rust is the one of `plan.check`, forced or not. False when the user did
+// not confirm the plan, true when the run is over
+async function run(plan, deployment, afterDone, again, ask = false) {
+  if (!(await confirmPlan(plan, deployment, ask))) return false;
+  running = { deployment, afterDone, again };
+  againButton.disabled = true;
   const { intent } = deployment;
   document.getElementById('run-title').textContent = text(`ui.plan.title_${intent}`, { name: plan.name });
   rows.clear();
@@ -184,30 +190,66 @@ async function run(plan, deployment, afterDone) {
       if (shown) {
         setStatus(runStatus, '');
       } else {
-        setFailure(runStatus, String(error));
+        setFailure(runStatus, errorText(error));
+      }
+      if (errorOf(error, 'app.changed_since_check')) {
+        againButton.disabled = false;
+        againButton.focus();
       }
     }
   }
+  return true;
 }
 
+againButton.addEventListener('click', async () => {
+  const { again } = running;
+  const visit = currentVisit();
+  const said = runStatus.textContent;
+  againButton.disabled = true;
+  setStatus(runStatus, text('ui.create.planning'));
+  const failed = (message) => {
+    if (!isCurrent(visit)) return;
+    setFailure(runStatus, message);
+    againButton.disabled = false;
+  };
+  try {
+    if ((await again(visit)) === false) failed(said);
+  } catch (error) {
+    failed(errorText(error));
+  }
+});
+
+// the plan of the same values again, on its page: the user looks at it and deploys, or not
 function apply(force) {
-  const deployment = { ...planned, force };
-  run(shownPlan, deployment, () => showApplied(deployment));
+  const values = planned;
+  const onCancel = cancelPlan;
+  const deployment = { ...values, force };
+  run(shownPlan, deployment, () => showApplied(deployment), async (visit) => {
+    const plan = await invoke('plan_deployment', { deployment: values });
+    if (isCurrent(visit)) showPlan(plan, values, onCancel);
+  });
 }
 
 deployButton.addEventListener('click', () => apply(false));
 forceButton.addEventListener('click', () => apply(true));
 document.getElementById('plan-cancel').addEventListener('click', () => cancelPlan?.());
 
-// rust keeps what it checked, `plan.check` names it
-export function runChecked(plan, name, password, force) {
+// rust keeps what it checked, `plan.check` names it; `again` opens the page that checks
+export function runChecked(plan, name, password, force, again) {
   const deployment = { name, password, intent: 'deploy', deleteData: false, force };
-  run(plan, deployment, () => showApplied(deployment));
+  run(plan, deployment, () => showApplied(deployment), again);
 }
 
-// false when the user did not confirm it
-export function runDestroy(plan, deployment) {
-  return run(plan, deployment, showList);
+// false when the user did not confirm it. The plan made again is always confirmed, also one that
+// deletes nothing any more: the click asked for a plan, not for a destroy
+export function runDestroy(plan, deployment, ask = false) {
+  const again = async (visit) => {
+    const next = await invoke('plan_deployment', { deployment });
+    if (!isCurrent(visit)) return true;
+    setStatus(runStatus, '');
+    return runDestroy(next, deployment, true);
+  };
+  return run(plan, deployment, showList, again, ask);
 }
 
 async function showList() {

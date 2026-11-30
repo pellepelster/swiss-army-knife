@@ -25,10 +25,7 @@ use crate::core::deployments::model::{
     root_domains, set_server_labels, stale_records, state,
 };
 use crate::core::deployments::model::{PASSWORD_HASH_LABEL, VERSION_LABEL};
-use crate::core::error::{
-    EXIT_DOMAIN_TAKEN, EXIT_MIXED_DNS_MODES, EXIT_NOT_OWNED, EXIT_RECREATE_REFUSED, EXIT_USAGE,
-    SakadminError,
-};
+use crate::core::error::{ErrorKind, SakadminError};
 use crate::core::events::{AnsibleEvent, task_name};
 use crate::core::i18n::Hint;
 use crate::core::keys::DerivedKey;

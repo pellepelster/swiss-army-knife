@@ -336,7 +336,7 @@ fn the_hcloud_token_comes_from_hcloud_token_or_is_typed_never_from_an_argument()
             assert_eq!(
                 hcloud_token(ask, from_env)
                     .err()
-                    .map(|error| error.exit_code),
+                    .map(|error| error.exit_code()),
                 Some(EXIT_USAGE)
             );
         }
@@ -357,7 +357,7 @@ fn the_smtp_password_comes_from_sak_smtp_password_or_is_typed_never_from_an_argu
         assert_eq!(
             smtp_password(true, Some("secret".into()))
                 .err()
-                .map(|error| error.exit_code),
+                .map(|error| error.exit_code()),
             Some(EXIT_USAGE)
         );
     }
@@ -390,7 +390,9 @@ fn the_password_comes_from_sak_password_or_is_typed_never_from_an_argument() {
             (false, Some(String::new())),
         ] {
             assert_eq!(
-                password(ask, Typed::Once, from_env).unwrap_err().exit_code,
+                password(ask, Typed::Once, from_env)
+                    .unwrap_err()
+                    .exit_code(),
                 EXIT_USAGE
             );
         }
@@ -637,7 +639,7 @@ fn mail_test_changes_only_what_its_flags_name_of_the_mail_server_of_the_deployme
     let error = mail_server(&mail_test_args(&["--to", "me@example.org"]), None, "")
         .err()
         .unwrap();
-    assert_eq!(error.exit_code, EXIT_USAGE);
+    assert_eq!(error.exit_code(), EXIT_USAGE);
     let error = mail_server(
         &mail_test_args(&["single", "--to", "me@example.org"]),
         None,

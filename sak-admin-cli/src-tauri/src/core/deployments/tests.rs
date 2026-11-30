@@ -218,7 +218,7 @@ fn a_name_is_checked_once_and_a_wrong_one_is_a_usage_error() {
             checked_name(wrong),
             Err(SakadminError::new(
                 t!("common.deployments.invalid_name", max = MAX_NAME_LEN),
-                EXIT_USAGE
+                ErrorKind::Usage
             )),
             "{wrong}"
         );
@@ -291,7 +291,7 @@ async fn nothing_is_created_in_a_location_this_sakadmin_does_not_know() {
     let Err(error) = DeploymentManager.prepare(Vec::new(), &unknown).await else {
         panic!("a deploy into an unknown location was prepared");
     };
-    assert_eq!(error.exit_code, crate::core::error::EXIT_USAGE);
+    assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
     assert!(error.message.contains("alpha"), "{}", error.message);
 }
 
@@ -302,13 +302,13 @@ async fn a_wrong_name_is_a_usage_error_before_the_provider_is_asked() {
         .check_password(Vec::new(), "Not A Name", "p")
         .await
         .unwrap_err();
-    assert_eq!(error.exit_code, crate::core::error::EXIT_USAGE);
+    assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
     // a valid name without a provider token fails as such
     let error = manager
         .check_password(Vec::new(), "alpha", "p")
         .await
         .unwrap_err();
-    assert_eq!(error.exit_code, crate::core::error::EXIT_FAILED);
+    assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
     assert_eq!(
         error.message,
         t!("common.deployments.no_provider").to_string()
@@ -522,7 +522,7 @@ fn a_deploy_takes_what_it_is_not_told_from_the_detected_settings() {
     assert_eq!(
         complete(deploy(), &before, "")
             .err()
-            .map(|error| error.exit_code),
+            .map(|error| error.exit_code()),
         Some(crate::core::error::EXIT_USAGE)
     );
 }
@@ -645,7 +645,7 @@ fn a_root_domain_must_be_a_zone_of_the_project() {
     // a failure of its own, not one of the root domain conflicts
     let en = |result: Result<String, SakadminError>| {
         let error = result.unwrap_err();
-        assert_eq!(error.exit_code, crate::core::error::EXIT_FAILED);
+        assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
         error.message
     };
     assert_eq!(
@@ -710,7 +710,7 @@ fn a_root_domain_of_a_domain_deployment_stops_every_other_deployment() {
                 domain = "pelle.io",
                 by = "beta"
             ),
-            EXIT_DOMAIN_TAKEN
+            ErrorKind::DomainTaken
         ))
     );
     assert_eq!(
@@ -721,7 +721,7 @@ fn a_root_domain_of_a_domain_deployment_stops_every_other_deployment() {
                 domain = "pelle.io",
                 by = "beta"
             ),
-            EXIT_MIXED_DNS_MODES
+            ErrorKind::MixedDnsModes
         ))
     );
     // beta itself deploys again, or changes to subdomain
@@ -741,7 +741,7 @@ fn a_root_domain_of_subdomain_deployments_takes_only_the_subdomain_mode() {
                 domain = "example.com",
                 by = by
             ),
-            EXIT_MIXED_DNS_MODES
+            ErrorKind::MixedDnsModes
         ))
     );
     assert_eq!(
@@ -1016,7 +1016,7 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
             reason: "it has no label 'sak.pelle.io/name'".to_string(),
         },
     );
-    assert_eq!(not_owned.exit_code, EXIT_NOT_OWNED);
+    assert_eq!(not_owned.exit_code(), crate::core::error::EXIT_NOT_OWNED);
     assert!(not_owned.message.starts_with(
         "server 'web' exists and does not belong to this owner: it has no label 'sak.pelle.io/name'"
     ));
@@ -1028,7 +1028,10 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
             changes: "location should be 'hel1' but was 'nbg1'".to_string(),
         },
     );
-    assert_eq!(refused.exit_code, EXIT_RECREATE_REFUSED);
+    assert_eq!(
+        refused.exit_code(),
+        crate::core::error::EXIT_RECREATE_REFUSED
+    );
     assert!(
         refused
             .message
@@ -1040,7 +1043,7 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
         ProviderType::Hetzner,
         sak_cloud::api::Error::message("timeout"),
     );
-    assert_eq!(other.exit_code, crate::core::error::EXIT_FAILED);
+    assert_eq!(other.exit_code(), crate::core::error::EXIT_FAILED);
     assert!(other.message.contains("timeout"));
 }
 

@@ -3,7 +3,7 @@
 
 use crate::core::deployments::{DeploymentRequest, Detected, Seen};
 use futures_util::future::{AbortHandle, Abortable};
-use rust_i18n::t;
+use sak_desktop_shared::response::ErrorResponse;
 use std::sync::Mutex;
 
 /// the work of the window that runs, an apply or a maintenance: cancel stops it, a restart waits
@@ -23,14 +23,13 @@ impl RunningWork {
         self.0.lock().is_ok_and(|running| !running.works.is_empty())
     }
 
-    /// `work` until it ends, or until cancel stops it: then the error is the text `cancelled`.
+    /// `work` until it ends, or until cancel stops it: then the error says so.
     /// Each work removes only itself when it ends, so one that still runs stays known to cancel
     /// and to a restart
-    pub async fn run<T, E: From<String>>(
+    pub async fn run<T, E: Into<ErrorResponse>>(
         &self,
         work: impl std::future::Future<Output = Result<T, E>>,
-        cancelled: &str,
-    ) -> Result<T, E> {
+    ) -> Result<T, ErrorResponse> {
         let (abort, registration) = AbortHandle::new_pair();
         let number = self.0.lock().ok().map(|mut running| {
             running.next += 1;
@@ -42,7 +41,10 @@ impl RunningWork {
         if let (Ok(mut running), Some(number)) = (self.0.lock(), number) {
             running.works.retain(|(work, _)| *work != number);
         }
-        result.unwrap_or_else(|_| Err(t!(cancelled).to_string().into()))
+        match result {
+            Ok(ended) => ended.map_err(Into::into),
+            Err(_) => Err(crate::gui::errors::cancelled()),
+        }
     }
 
     /// stops every work that runs
@@ -124,13 +126,10 @@ mod tests {
             let running = running.clone();
             tokio::spawn(async move {
                 running
-                    .run(
-                        async {
-                            let _ = wait.await;
-                            Ok::<_, String>(())
-                        },
-                        "common.deployments.cancelled",
-                    )
+                    .run(async {
+                        let _ = wait.await;
+                        Ok::<_, ErrorResponse>(())
+                    })
                     .await
             })
         };
@@ -138,10 +137,7 @@ mod tests {
         assert!(running.is_running());
         // a second work starts and ends while the first still runs
         running
-            .run(
-                async { Ok::<_, String>(()) },
-                "common.deployments.cancelled",
-            )
+            .run(async { Ok::<_, ErrorResponse>(()) })
             .await
             .unwrap();
         assert!(running.is_running(), "the first work is still running");

@@ -5,10 +5,10 @@
 
 use crate::core::container::ContainerRuntime;
 use crate::core::deployments::DeploymentManager;
-use crate::core::error::SakadminError;
 use crate::core::maintenance::{self, Line};
 use crate::core::providers::ProviderTokens;
 use crate::gui::state::RunningWork;
+use sak_desktop_shared::response::ErrorResponse;
 use serde::Deserialize;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -41,7 +41,7 @@ pub async fn run_maintenance(
     running: State<'_, RunningWork>,
     request: MaintenanceRequest,
     on_line: Channel<String>,
-) -> Result<Vec<Line>, SakadminError> {
+) -> Result<Vec<Line>, ErrorResponse> {
     let name = request.name.trim();
     let action = match request.action {
         Action::Status => maintenance::Action::Status,
@@ -69,7 +69,7 @@ pub async fn run_maintenance(
         send,
     );
     // the view has no cancel; this keeps a restart from stopping it halfway
-    let answer = running.run(work, "common.deployments.cancelled").await?;
+    let answer = running.run(work).await?;
     Ok(answer.lines(name, &crate::gui::hint_text))
 }
 

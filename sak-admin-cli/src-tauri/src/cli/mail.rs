@@ -88,7 +88,7 @@ pub(super) fn mail_server(
                 Some(name) => t!("cli.mail.no_smtp", name = name),
                 None => t!("cli.mail.no_host"),
             };
-            return Err(SakadminError::new(key, EXIT_USAGE));
+            return Err(SakadminError::new(key, ErrorKind::Usage));
         }
     };
     Ok(Smtp {

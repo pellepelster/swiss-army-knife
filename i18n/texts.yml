@@ -1384,6 +1384,7 @@ admin_cli:
       show: { en: "Show the password", de: "Passwort zeigen" }
       hide: { en: "Hide the password", de: "Passwort verbergen" }
     run:
+      check_again: { en: "Check again", de: "Erneut prüfen" }
       done: { en: "Done", de: "Fertig" }
     create:
       title_deploy: { en: "Config", de: "Konfiguration" }

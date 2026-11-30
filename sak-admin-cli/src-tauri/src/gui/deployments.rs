@@ -8,8 +8,9 @@ use crate::core::deployments::{
 };
 use crate::core::error::SakadminError;
 use crate::core::providers::{ProviderTokens, ProviderType};
+use crate::gui::errors;
 use crate::gui::state::{CheckedDeployment, LoadedSettings, RunningWork};
-use rust_i18n::t;
+use sak_desktop_shared::response::ErrorResponse;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use tauri::ipc::Channel;
@@ -30,12 +31,19 @@ pub fn deployment_defaults() -> DeploymentDefaults {
 /// opens the frontend of a deployment in the browser of the system: only a url of the last list
 /// of deployments. The page has no opener of its own
 #[tauri::command]
-pub fn open_url(app: AppHandle, known: State<'_, FrontendUrls>, url: String) -> Result<(), String> {
-    let known = known.0.lock().map_err(|e| e.to_string())?;
-    let url = checked_url(&known, &url)?;
+pub fn open_url(
+    app: AppHandle,
+    known: State<'_, FrontendUrls>,
+    url: String,
+) -> Result<(), ErrorResponse> {
+    let known = known
+        .0
+        .lock()
+        .map_err(|e| ErrorResponse::failed(e.to_string()))?;
+    let url = checked_url(&known, &url).map_err(ErrorResponse::failed)?;
     app.opener()
         .open_url(url.as_str(), None::<&str>)
-        .map_err(|error| error.to_string())
+        .map_err(|error| ErrorResponse::failed(error.to_string()))
 }
 
 /// the url when it is one of `known` and an https url with a host and no control character
@@ -53,8 +61,9 @@ fn checked_url(known: &HashSet<String>, url: &str) -> Result<Url, String> {
 
 /// checks a name when the user leaves its field; the message when the name is not valid
 #[tauri::command]
-pub fn check_name(name: String) -> Result<(), SakadminError> {
-    crate::core::deployments::checked_name(&name).map(|_| ())
+pub fn check_name(name: String) -> Result<(), ErrorResponse> {
+    crate::core::deployments::checked_name(&name)?;
+    Ok(())
 }
 
 /// sends a test e-mail to `to` with the mail server of the form, from this machine, as the
@@ -65,13 +74,13 @@ pub async fn send_test_mail(
     name: String,
     root_domain: String,
     to: String,
-) -> Result<String, SakadminError> {
+) -> Result<String, ErrorResponse> {
     let mail = crate::core::smtp::TestMail {
         name: &name,
         root_domain: &root_domain,
         to: &to,
     };
-    crate::core::smtp::send_test(&smtp, &mail).await
+    Ok(crate::core::smtp::send_test(&smtp, &mail).await?)
 }
 
 #[tauri::command]
@@ -84,9 +93,12 @@ pub async fn root_domains(
     manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     name: String,
-) -> Result<Vec<RootDomainResponse>, String> {
+) -> Result<Vec<RootDomainResponse>, ErrorResponse> {
     let tokens = tokens.tokens();
-    manager.root_domains(tokens, &name).await
+    manager
+        .root_domains(tokens, &name)
+        .await
+        .map_err(ErrorResponse::failed)
 }
 
 /// the plan of a create, a config or a destroy; a config takes what it is not given from the
@@ -100,7 +112,7 @@ pub async fn plan_deployment(
     checked: State<'_, CheckedDeployment>,
     loaded: State<'_, LoadedSettings>,
     deployment: DeploymentRequest,
-) -> Result<CheckResponse, SakadminError> {
+) -> Result<CheckResponse, ErrorResponse> {
     let number = checked.start();
     let tokens = tokens.tokens();
     let deployment = completed_config(&manager, tokens.clone(), &loaded, deployment).await?;
@@ -147,7 +159,7 @@ pub async fn deployment_settings(
     name: String,
     // wiped when the command ends (SEC-24)
     password: Zeroizing<String>,
-) -> Result<Detected, SakadminError> {
+) -> Result<Detected, ErrorResponse> {
     let detected = manager.detected(tokens.tokens(), &name, &password).await?;
     loaded.set(&name, detected.clone());
     Ok(detected)
@@ -190,7 +202,7 @@ pub async fn check_deployment(
     // wiped when the command ends (SEC-24)
     password: Zeroizing<String>,
     location: Option<sak_cloud::hetzner::api::Location>,
-) -> Result<CheckResponse, SakadminError> {
+) -> Result<CheckResponse, ErrorResponse> {
     let number = checked.start();
     let location = location.unwrap_or_else(default_location);
     let detected = settings_of(&manager, tokens.tokens(), &loaded, &name, &password).await?;
@@ -244,11 +256,9 @@ pub async fn apply_checked(
     checked: State<'_, CheckedDeployment>,
     deploy: CheckedDeploy,
     on_event: Channel<DeploymentEvent>,
-) -> Result<(), SakadminError> {
+) -> Result<(), ErrorResponse> {
     let CheckedDeploy { check, force } = deploy;
-    let (deployment, seen) = checked
-        .take(check)
-        .ok_or_else(|| t!("ui.deployment.not_checked").to_string())?;
+    let (deployment, seen) = checked.take(check).ok_or_else(errors::not_checked)?;
     let deployment = DeploymentRequest {
         force,
         ..deployment
@@ -263,13 +273,14 @@ pub async fn apply_checked(
         let prepared = manager.prepare(tokens.tokens(), &deployment).await?;
         let planned = manager.plan_prepared(prepared, &container).await?;
         if planned.plan.seen() != seen {
-            return Err(SakadminError::from(
-                t!("ui.deployment.changed_since_check").to_string(),
-            ));
+            return Err(errors::changed_since_check());
         }
-        manager.apply(planned, &container, &mut report).await
+        manager
+            .apply(planned, &container, &mut report)
+            .await
+            .map_err(ErrorResponse::from)
     };
-    running.run(work, "common.deployments.cancelled").await
+    running.run(work).await
 }
 
 /// stops the apply or the maintenance that runs: its requests to the provider end where they are,
@@ -297,10 +308,11 @@ pub async fn check_deployment_password(
     name: String,
     // wiped when the command ends (SEC-24)
     password: Zeroizing<String>,
-) -> Result<(), SakadminError> {
+) -> Result<(), ErrorResponse> {
     manager
         .check_password(tokens.tokens(), &name, &password)
-        .await
+        .await?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -308,11 +320,14 @@ pub async fn list_deployments(
     manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     frontend_urls: State<'_, FrontendUrls>,
-) -> Result<Vec<DeploymentResponse>, String> {
+) -> Result<Vec<DeploymentResponse>, ErrorResponse> {
     let tokens = tokens.tokens();
-    let deployments = manager.list(tokens).await?;
+    let deployments = manager.list(tokens).await.map_err(ErrorResponse::failed)?;
     // the page can open the frontends of these deployments and no other url
-    *frontend_urls.0.lock().map_err(|e| e.to_string())? = deployments
+    *frontend_urls
+        .0
+        .lock()
+        .map_err(|e| ErrorResponse::failed(e.to_string()))? = deployments
         .iter()
         .filter_map(|deployment| deployment.frontend_url.clone())
         .collect();

@@ -87,6 +87,21 @@ pub fn arguments(source: &str, name: &str) -> Option<BTreeSet<String>> {
     )
 }
 
+/// what `fn name(…)` of `source` fails with when that is no `ErrorResponse`, the one form of the
+/// errors of a window (`response`); none for a command that does not fail or is not there
+pub fn other_error(source: &str, name: &str) -> Option<String> {
+    let after = source.split(&format!("fn {name}(")).nth(1)?;
+    let signature: String = after
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or_default().trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (_, answer) = signature.split('{').next()?.rsplit_once("->")?;
+    let error = answer.trim().strip_prefix("Result<")?.strip_suffix('>')?;
+    let error = error.rsplit(',').next()?.trim();
+    (error != "ErrorResponse").then(|| error.to_string())
+}
+
 /// an `invoke` of a script of the page
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invoke {
@@ -161,6 +176,9 @@ pub fn mismatches(
             Some(shared) => shared_source(shared),
             None => Some(source_of(module)),
         };
+        if let Some(error) = source.and_then(|source| other_error(source, name)) {
+            mismatches.push(format!("{path} fails with {error}, not with ErrorResponse"));
+        }
         let arguments = source.and_then(|source| {
             arguments(source, name).or_else(|| {
                 // the commands `ui_text_commands!` writes are not in the source of their module
@@ -317,8 +335,24 @@ mod tests {
             // the paths (of the plan, when none are given), each with its files
             mut paths: HashMap<String, Vec<String>>,
             on_event: Channel<RunEvent>,
-        ) -> Result<Summary, RunError> {}
-        pub fn restart(app: tauri::AppHandle, runs: State<'_, Runs>) -> Result<(), String> {}";
+        ) -> Result<Summary, ErrorResponse> {}
+        pub fn restart(app: tauri::AppHandle, runs: State<'_, Runs>) -> Result<(), ErrorResponse> {}";
+
+    #[test]
+    fn a_command_that_fails_with_something_else_is_found() {
+        assert_eq!(other_error(COMMANDS, "run_backup"), None);
+        assert_eq!(other_error(COMMANDS, "restart"), None);
+        let source = "
+            pub fn host() -> String {}
+            pub fn quit(app: AppHandle) {}
+            pub async fn list(
+                // the state
+                runs: State<'_, Runs>,
+            ) -> Result<HashMap<String, u32>, String> {}";
+        assert_eq!(other_error(source, "host"), None);
+        assert_eq!(other_error(source, "quit"), None);
+        assert_eq!(other_error(source, "list"), Some("String".to_string()));
+    }
 
     #[test]
     fn the_commands_of_a_window_are_the_ones_of_its_handler() {

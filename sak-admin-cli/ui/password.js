@@ -1,6 +1,7 @@
 // the password of a deployment before its page opens. Rust checks it against the resources of the
 // deployment a moment after the last key. The password stays with the opened deployment until the
 // list shows again. With SAK_PASSWORD set, rust checks it at once
+import { errorText } from './shared/errors.js';
 import { invoke, navigate, setFailure, setStatus, show, text } from './shared/views.js';
 
 const form = document.getElementById('password-form');
@@ -74,7 +75,7 @@ async function check() {
     }
   } catch (error) {
     if (asked === password) {
-      setFailure(status, String(error));
+      setFailure(status, errorText(error));
     }
   }
 }

@@ -303,7 +303,7 @@ pub fn checked_name(name: &str) -> Result<&str, SakadminError> {
     check_name(name).map_err(|_| {
         SakadminError::new(
             t!("common.deployments.invalid_name", max = MAX_NAME_LEN),
-            EXIT_USAGE,
+            ErrorKind::Usage,
         )
     })?;
     Ok(name)

@@ -8,6 +8,7 @@ import { showMaintenance } from './maintenance.js';
 import { openedDeployment } from './password.js';
 import { row, runChecked } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
+import { errorText } from './shared/errors.js';
 import { menu } from './shared/menu.js';
 import { currentVisit, invoke, isCurrent, navigate, register, setFailure, setStatus, show, text } from './shared/views.js';
 
@@ -110,7 +111,7 @@ async function loadConfig() {
     settings = await invoke('deployment_settings', { name: shown.name, password });
   } catch (error) {
     if (isCurrent(visit)) {
-      setFailure(configSource, text('ui.deployment.config.not_read', { error: String(error) }));
+      setFailure(configSource, text('ui.deployment.config.not_read', { error: errorText(error) }));
     }
     return;
   }
@@ -160,7 +161,7 @@ async function check() {
   } catch (error) {
     if (isCurrent(visit)) {
       list.replaceChildren(...shown.resources.map(resource));
-      setFailure(message, String(error));
+      setFailure(message, errorText(error));
     }
   } finally {
     if (isCurrent(visit)) {
@@ -171,7 +172,9 @@ async function check() {
 
 function deploy(force) {
   const { password } = openedDeployment();
-  runChecked(checked, current.name, password, force);
+  const deployment = current;
+  // the page checks when it opens
+  runChecked(checked, deployment.name, password, force, () => showDeployment(deployment));
 }
 
 // the menu of the maintenance (shared/menu.js): it closes itself after a click on an entry and gives

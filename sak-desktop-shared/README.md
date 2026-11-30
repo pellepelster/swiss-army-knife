@@ -31,7 +31,8 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   cosign signature against the trusted root of sigstore built into the app, and the http client that follows a
   redirect only to the hosts its caller allows. The update checks the zip of a release with it, sakadmin its images.
 - `command_tests`: the test that every `invoke` of the page of an app names a command of its `generate_handler!`
-  with the arguments the command takes; an app calls the macro `command_tests!` in its tests.
+  with the arguments the command takes, and that every command that fails does so with an `ErrorResponse`; an app
+  calls the macro `command_tests!` in its tests.
 - `response`: the one answer of every command that fails (`ErrorResponse`), the codes of the apps (`error_codes!`) and
   the test that the page names each code it must act on and no other (`error_code_tests!`). `ui/errors.js` reads it.
 - `encoding`, `errors`: hex and random bytes, an error with its causes.

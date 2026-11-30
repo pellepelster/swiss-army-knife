@@ -24,21 +24,50 @@ pub const EXIT_RECREATE_REFUSED: i32 = 6;
 /// `sakadmin update --check`: a newer release of sakadmin exists
 pub const EXIT_UPDATE_AVAILABLE: i32 = 7;
 
+/// what failed, as far as someone must tell it apart: a script by the exit code, the window by its
+/// own code (gui/errors.rs)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    Failed,
+    Usage,
+    DomainTaken,
+    MixedDnsModes,
+    NotOwned,
+    RecreateRefused,
+}
+
+impl ErrorKind {
+    pub fn exit_code(self) -> i32 {
+        match self {
+            ErrorKind::Failed => EXIT_FAILED,
+            ErrorKind::Usage => EXIT_USAGE,
+            ErrorKind::DomainTaken => EXIT_DOMAIN_TAKEN,
+            ErrorKind::MixedDnsModes => EXIT_MIXED_DNS_MODES,
+            ErrorKind::NotOwned => EXIT_NOT_OWNED,
+            ErrorKind::RecreateRefused => EXIT_RECREATE_REFUSED,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SakadminError {
     pub message: String,
     /// said after the message by the command line or the window, each in its own way (`text`)
     pub hint: Option<Hint>,
-    pub exit_code: i32,
+    pub kind: ErrorKind,
 }
 
 impl SakadminError {
-    pub fn new(message: impl ToString, exit_code: i32) -> Self {
+    pub fn new(message: impl ToString, kind: ErrorKind) -> Self {
         SakadminError {
             message: message.to_string(),
             hint: None,
-            exit_code,
+            kind,
         }
+    }
+
+    pub fn exit_code(&self) -> i32 {
+        self.kind.exit_code()
     }
 
     pub fn with_hint(self, hint: Hint) -> Self {
@@ -59,7 +88,7 @@ impl SakadminError {
 
 impl From<String> for SakadminError {
     fn from(message: String) -> Self {
-        SakadminError::new(message, EXIT_FAILED)
+        SakadminError::new(message, ErrorKind::Failed)
     }
 }
 
@@ -67,18 +96,34 @@ impl From<String> for SakadminError {
 mod tests {
     use super::*;
 
+    /// scripts use them, they stay
+    #[test]
+    fn every_kind_keeps_its_exit_code() {
+        for (kind, code) in [
+            (ErrorKind::Failed, 1),
+            (ErrorKind::Usage, 2),
+            (ErrorKind::DomainTaken, 3),
+            (ErrorKind::MixedDnsModes, 4),
+            (ErrorKind::NotOwned, 5),
+            (ErrorKind::RecreateRefused, 6),
+        ] {
+            assert_eq!(kind.exit_code(), code);
+        }
+        assert_eq!((EXIT_OK, EXIT_UPDATE_AVAILABLE), (0, 7));
+    }
+
     #[test]
     fn an_error_is_its_message_with_its_hint_and_fails_with_one_unless_told() {
         let error = SakadminError::from("no".to_string());
-        assert_eq!(error.exit_code, EXIT_FAILED);
+        assert_eq!(error.exit_code(), EXIT_FAILED);
         assert_eq!(error.text(|_| "hint".to_string()), "no");
-        // the page gets the text with the hint of the window
+        // a value of the page that is an error (`Detected::unread`) is its text with the hint of the window
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
             serde_json::json!("no")
         );
-        let error = SakadminError::new("taken", EXIT_DOMAIN_TAKEN).with_hint(Hint::RootDomain);
-        assert_eq!(error.exit_code, EXIT_DOMAIN_TAKEN);
+        let error = SakadminError::new("taken", ErrorKind::DomainTaken).with_hint(Hint::RootDomain);
+        assert_eq!(error.exit_code(), EXIT_DOMAIN_TAKEN);
         assert_eq!(
             error.text(|hint| hint.key().to_string()),
             "taken root_domain"

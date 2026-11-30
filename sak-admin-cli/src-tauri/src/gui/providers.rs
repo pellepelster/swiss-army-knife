@@ -4,6 +4,7 @@ use crate::core::providers::{
     ProviderTokenResponse, ProviderTokens, ProviderType, ProviderTypeResponse,
 };
 use rust_i18n::t;
+use sak_desktop_shared::response::ErrorResponse;
 use tauri::State;
 
 #[tauri::command]
@@ -24,11 +25,14 @@ pub async fn add_provider_token(
     tokens: State<'_, ProviderTokens>,
     provider: ProviderType,
     token: String,
-) -> Result<ProviderTokenResponse, String> {
+) -> Result<ProviderTokenResponse, ErrorResponse> {
     let token = token.trim();
     if token.is_empty() {
-        return Err(t!("common.providers.empty_token").to_string());
+        return Err(ErrorResponse::failed(t!("common.providers.empty_token")));
     }
-    provider.validate(token).await?;
-    tokens.add(provider, token)
+    provider
+        .validate(token)
+        .await
+        .map_err(ErrorResponse::failed)?;
+    tokens.add(provider, token).map_err(ErrorResponse::failed)
 }

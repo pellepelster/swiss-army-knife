@@ -18,14 +18,14 @@ pub(super) fn cloud_failure(
     match error {
         sak_cloud::api::Error::NotOwned { .. } => SakadminError::new(
             t!("common.deployments.not_owned", error = error.to_string()),
-            EXIT_NOT_OWNED,
+            ErrorKind::NotOwned,
         ),
         sak_cloud::api::Error::RecreateRefused { .. } => SakadminError::new(
             t!(
                 "common.deployments.recreate_refused",
                 error = error.to_string()
             ),
-            EXIT_RECREATE_REFUSED,
+            ErrorKind::RecreateRefused,
         ),
         sak_cloud::api::Error::Provisioning { message, .. } => message.into(),
         error => message(key, provider, error).into(),

@@ -15,7 +15,10 @@ pub(super) fn hcloud_token(
         return Ok(HetznerToken(token.trim().to_string()));
     }
     if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(t!("cli.no_hcloud_token"), EXIT_USAGE));
+        return Err(SakadminError::new(
+            t!("cli.no_hcloud_token"),
+            ErrorKind::Usage,
+        ));
     }
     rpassword::prompt_password(t!("cli.hcloud_token_prompt").as_ref())
         .map(|token| HetznerToken(token.trim().to_string()))
@@ -40,7 +43,7 @@ pub(super) fn password(
         return Ok((password.clone(), password));
     }
     if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(t!("cli.no_password"), EXIT_USAGE));
+        return Err(SakadminError::new(t!("cli.no_password"), ErrorKind::Usage));
     }
     let prompt = |prompt: std::borrow::Cow<'_, str>| {
         rpassword::prompt_password(prompt.as_ref()).map_err(|error| error.to_string())
@@ -60,7 +63,10 @@ pub(super) fn smtp_password(ask: bool, from_env: Option<String>) -> Result<Strin
         return Ok(from_env.unwrap_or_default());
     }
     if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(t!("cli.no_smtp_password"), EXIT_USAGE));
+        return Err(SakadminError::new(
+            t!("cli.no_smtp_password"),
+            ErrorKind::Usage,
+        ));
     }
     rpassword::prompt_password(t!("cli.smtp_password_prompt").as_ref())
         .map_err(|error| error.to_string().into())
@@ -79,7 +85,7 @@ pub(super) fn password_variable() -> Option<String> {
 fn confirm(name: &str, prompt: &str, no_terminal: String) -> Result<(), SakadminError> {
     use std::io::Write;
     if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(no_terminal, EXIT_USAGE));
+        return Err(SakadminError::new(no_terminal, ErrorKind::Usage));
     }
     eprint!("{prompt}");
     std::io::stderr()

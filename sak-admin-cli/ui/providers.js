@@ -1,5 +1,6 @@
 // the provider tokens. Rust validates a token before it adds it, and gives it back only masked
 import { showDeployments } from './deployments.js';
+import { errorText } from './shared/errors.js';
 import { invoke, register, setBusy, setFailure, setStatus, show, text } from './shared/views.js';
 
 const form = document.getElementById('token-form');
@@ -76,7 +77,7 @@ form.addEventListener('submit', async (event) => {
     input.value = '';
     await showProviders();
   } catch (error) {
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
     input.focus();
   } finally {
     setBusy(form, false);

@@ -344,7 +344,7 @@ fn checked_request(deployment: &DeploymentRequest) -> Result<&str, SakadminError
     if *location == Location::unknown && *intent != Intent::Destroy {
         return Err(SakadminError::new(
             t!("common.deployments.unknown_location", name = name),
-            crate::core::error::EXIT_USAGE,
+            ErrorKind::Usage,
         ));
     }
     if password.chars().count() < MIN_PASSWORD_CHARS {
@@ -531,6 +531,6 @@ fn check_records_in_the_way(
                 records = in_the_way.join(", ")
             )
         ),
-        EXIT_NOT_OWNED,
+        ErrorKind::NotOwned,
     ))
 }

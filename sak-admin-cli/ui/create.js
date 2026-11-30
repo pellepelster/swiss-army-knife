@@ -4,6 +4,7 @@
 // one with deployments in dns mode `subdomain` allows only that mode
 import { openedDeployment } from './password.js';
 import { intentText, runDestroy, showPlan } from './run.js';
+import { errorText } from './shared/errors.js';
 import { invoke, navigate, setBusy, setFailure, setStatus, show, text } from './shared/views.js';
 
 const form = document.getElementById('create-form');
@@ -191,7 +192,7 @@ smtpTest.addEventListener('click', async () => {
     });
     setStatus(smtpStatus, answer);
   } catch (error) {
-    setFailure(smtpStatus, String(error));
+    setFailure(smtpStatus, errorText(error));
   } finally {
     showSmtpTest();
   }
@@ -273,7 +274,7 @@ async function checkName() {
     try {
       await invoke('check_name', { name: nameInput.value });
     } catch (error) {
-      nameRefusal = String(error);
+      nameRefusal = errorText(error);
     }
   }
   showName();
@@ -447,7 +448,7 @@ export async function showCreate(options = {}) {
   try {
     await prefill();
   } catch (error) {
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
   }
   // hidden fields of the users must not stop the form of a destroy
   showUserMode();
@@ -475,7 +476,7 @@ form.addEventListener('submit', async (event) => {
     try {
       plan = await invoke('plan_deployment', { deployment });
     } catch (error) {
-      setFailure(status, String(error));
+      setFailure(status, errorText(error));
       return;
     } finally {
       setFormBusy(false);
@@ -492,7 +493,7 @@ form.addEventListener('submit', async (event) => {
     setStatus(status, '');
     showPlan(plan, deployment, backToDeployments);
   } catch (error) {
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
   } finally {
     setFormBusy(false);
   }

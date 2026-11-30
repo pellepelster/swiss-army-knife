@@ -3,6 +3,7 @@
 
 pub mod checks;
 pub mod deployments;
+mod errors;
 pub mod i18n;
 pub mod maintenance;
 pub mod providers;
@@ -32,7 +33,8 @@ pub(crate) fn hint_text(hint: &Hint) -> String {
     t!(format!("ui.hint.{}", hint.key()), name = hint.name()).to_string()
 }
 
-/// the page gets only the text, with the hint of the window
+/// a value of the page that is an error (`Detected::unread`) is its text with the hint of the window.
+/// A command that fails answers an `ErrorResponse` (errors.rs)
 impl Serialize for SakadminError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.text(hint_text))
@@ -103,6 +105,9 @@ pub fn run() {
             }
         });
 }
+
+#[cfg(test)]
+pub(crate) use errors::window_fixtures as window_errors;
 
 #[cfg(test)]
 mod tests {

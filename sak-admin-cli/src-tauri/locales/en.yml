@@ -329,6 +329,7 @@ ui:
     show: "Show the password"
     hide: "Hide the password"
   run:
+    check_again: "Check again"
     done: "Done"
   create:
     title_deploy: "Config"

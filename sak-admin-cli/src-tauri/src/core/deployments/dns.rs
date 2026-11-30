@@ -51,10 +51,10 @@ pub(super) fn conflict_text(domain: &str, conflict: &RootDomainConflict) -> Stri
     t!(key, domain = domain, by = by_text(by)).to_string()
 }
 
-pub(super) fn conflict_exit_code(conflict: &RootDomainConflict) -> i32 {
+pub(super) fn conflict_kind(conflict: &RootDomainConflict) -> ErrorKind {
     match conflict {
-        RootDomainConflict::DomainTaken { .. } => EXIT_DOMAIN_TAKEN,
-        RootDomainConflict::MixedModes { .. } => EXIT_MIXED_DNS_MODES,
+        RootDomainConflict::DomainTaken { .. } => ErrorKind::DomainTaken,
+        RootDomainConflict::MixedModes { .. } => ErrorKind::MixedDnsModes,
     }
 }
 
@@ -92,7 +92,7 @@ pub(super) fn check_root_domain(
     domain.check(name, dns_mode).map_err(|conflict| {
         SakadminError::new(
             conflict_text(&domain.name, &conflict),
-            conflict_exit_code(&conflict),
+            conflict_kind(&conflict),
         )
     })?;
     Ok(domain.name.clone())

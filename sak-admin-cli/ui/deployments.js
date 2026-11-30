@@ -2,6 +2,7 @@
 // the list sees only the labels, the page of a deployment checks it with its password
 import { showCreate } from './create.js';
 import { closeDeployment, showPassword } from './password.js';
+import { errorText } from './shared/errors.js';
 import { invoke, navigate, register, setFailure, setStatus, show, text } from './shared/views.js';
 
 const list = document.getElementById('deployments');
@@ -47,7 +48,7 @@ export function frontendLink(url, failed = status) {
   link.textContent = url ?? '';
   link.addEventListener('click', (event) => {
     event.preventDefault();
-    invoke('open_url', { url }).catch((error) => setFailure(failed, String(error)));
+    invoke('open_url', { url }).catch((error) => setFailure(failed, errorText(error)));
   });
   line.append(label, link);
   return line;
@@ -95,7 +96,7 @@ export async function showDeployments() {
     list.replaceChildren(...deployments.map(deployment));
     setStatus(status, deployments.length === 0 ? text('ui.deployments.empty') : '');
   } catch (error) {
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
   }
 }
 

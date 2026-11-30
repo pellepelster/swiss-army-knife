@@ -83,7 +83,116 @@ class SakadminPlanTest {
             val deploy = page.evaluate("() => JSON.stringify(window.__sakCalls.find((call) => call.command === 'apply_checked').args.deploy)").toString()
             check(deploy == """{"check":3,"force":false}""") { deploy }
         }
+
+        // the server changed since: the same values are planned again, nothing is applied
+        browser.window(fixtures = file).use { context ->
+            context.addInitScript(failingApply("window.__sakErrors.changedSinceCheck"))
+            val page = context.openWindow()
+            page.locator("#providers-add").click()
+            page.locator("#provider-types button").first().click()
+            page.locator("#token-input").fill("kGq7XnL2cVb9WmR4tYp8sZ1aD6fH3jK5eQ0uI2oP7lN9xC4vB8mT1rE6yU3wA5sD")
+            page.locator("#token-add").click()
+            page.locator("#providers-next").click()
+            page.locator("#deployments-create").click()
+            page.locator("#create-name").fill("family")
+            page.locator("#create-password").fill("correct horse battery staple")
+            page.locator("#create-password-repeat").fill("correct horse battery staple")
+            page.locator("#create-root-domain").selectOption("krawallbu.de")
+            page.locator("#create-dns-mode-subdomain").check()
+            page.locator("#create-user-mode-single").check()
+            page.locator("#create-plan").click()
+            page.locator("#plan-deploy").click()
+            page.locator("#confirm-dialog-submit").click()
+            page.locator("#run-again").click()
+            assertThat(page.locator("#view-plan")).isVisible()
+            assertThat(page.locator("#plan-name")).hasText("family")
+            assertThat(page.locator("#confirm-dialog")).isHidden()
+            check(page.calls("apply_checked") == 1 && page.calls("plan_deployment") == 2)
+            val same = "() => new Set(window.__sakCalls.filter((c) => c.command === 'plan_deployment').map((c) => JSON.stringify(c.args))).size"
+            check(page.evaluate(same) == 1)
+        }
         Files.deleteIfExists(file)
+    }
+
+    // rust answers the first apply with `failure` (javascript), the next ones as the fixtures
+    private fun failingApply(failure: String) =
+        """
+        (() => {
+          const { invoke } = window.__TAURI__.core;
+          let failed = false;
+          window.__TAURI__.core.invoke = async (command, args) => {
+            if (command !== 'apply_checked' || failed) return invoke(command, args);
+            failed = true;
+            window.__sakCalls.push({ command, args: {} });
+            throw $failure;
+          };
+        })();
+        """.trimIndent()
+
+    private fun Page.calls(command: String) =
+        (evaluate("command => window.__sakCalls.filter((call) => call.command === command).length", command) as Number).toInt()
+
+    @Test
+    fun `a deployment that changed since its check is checked again on its page and not deployed`() {
+        checked("oldRecordPlan", failingApply("window.__sakErrors.changedSinceCheck")) { page ->
+            page.locator("#deployment-deploy").click()
+            if (page.locator("#confirm-dialog").isVisible) page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#run-status")).containsText("changed since its plan was shown; nothing was changed.")
+            page.locator("#run-again").click()
+            assertThat(page.locator("#view-deployment")).isVisible()
+            assertThat(page.locator("#deployment-deploy")).isEnabled()
+            check(page.calls("check_deployment") == 2 && page.calls("apply_checked") == 1)
+        }
+    }
+
+    @Test
+    fun `a destroy that is planned again asks, also when it deletes nothing any more`() {
+        checked("secondServerPlan", failingApply("window.__sakErrors.changedSinceCheck")) { page ->
+            page.locator("#deployment-destroy").click()
+            page.locator("#create-plan").click()
+            // the plan of the fixtures deletes nothing, so the first one is not asked for
+            val again = page.locator("#run-again")
+            assertThat(again).isEnabled()
+            check(page.calls("apply_checked") == 1)
+            again.click()
+            val dialog = page.locator("#confirm-dialog")
+            assertThat(dialog).isVisible()
+            check(page.calls("apply_checked") == 1 && page.calls("plan_deployment") == 2)
+            // no: it stays as it was
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(again).isEnabled()
+            assertThat(page.locator("#run-status")).containsText("changed since its plan was shown")
+            check(page.calls("apply_checked") == 1)
+            again.click()
+            page.locator("#confirm-dialog-submit").click()
+            page.waitForFunction("() => window.__sakCalls.filter((call) => call.command === 'apply_checked').length === 2")
+            assertThat(again).isDisabled()
+        }
+    }
+
+    @Test
+    fun `any other failure of an apply has its text and offers no new check`() {
+        for ((failure, said) in listOf(
+            "window.__sakErrors.cancelled" to "cancelled",
+            "window.__sakErrors.notChecked" to "This plan is no longer the newest one.",
+            "window.__sakErrors.failed" to "the provider did not answer",
+            "{ errors: [{ code: 'app.of_a_newer_one', message: 'A new message.' }] }" to "A new message.",
+            "'invalid args for command'" to "invalid args for command",
+            "new Error('a script failed')" to "a script failed",
+            "{}" to "Something went wrong.",
+        )) {
+            checked("oldRecordPlan", failingApply(failure)) { page ->
+                page.locator("#deployment-deploy").click()
+                if (page.locator("#confirm-dialog").isVisible) page.locator("#confirm-dialog-submit").click()
+                assertThat(page.locator("#run-status")).containsText(
+                    said,
+                    com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setIgnoreCase(true),
+                )
+                assertThat(page.locator("#run-status")).not().containsText("[object")
+                assertThat(page.locator("#run-again")).isVisible()
+                assertThat(page.locator("#run-again")).isDisabled()
+            }
+        }
     }
 
     @Test
@@ -107,6 +216,7 @@ class SakadminPlanTest {
     // the page of the deployment of the fixtures, whose check answers the plan `plan` of them
     private fun checked(
         plan: String,
+        script: String = "",
         test: (Page) -> Unit,
     ) {
         val fixtures = Json.parseToJsonElement(Files.readString(WINDOW_FIXTURES)).jsonObject
@@ -121,6 +231,7 @@ class SakadminPlanTest {
         val file = Files.createTempFile("sakadmin-checked", ".json")
         Files.writeString(file, JsonObject(fixtures + ("answers" to answers)).toString())
         browser.window(fixtures = file).use { context ->
+            if (script.isNotEmpty()) context.addInitScript(script)
             val page = context.openWindow()
             page.locator("#providers-add").click()
             page.locator("#provider-types button").first().click()

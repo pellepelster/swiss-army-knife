@@ -7,28 +7,35 @@ use crate::core::checks::{self, CheckEvent, Next, ProviderTokensCheck};
 use crate::core::container::ContainerRuntime;
 use crate::core::providers::ProviderTokens;
 use sak_desktop_shared::commands::send;
+use sak_desktop_shared::response::ErrorResponse;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
-pub async fn run_checks(app: AppHandle, on_event: Channel<CheckEvent>) -> Result<(), String> {
+pub async fn run_checks(
+    app: AppHandle,
+    on_event: Channel<CheckEvent>,
+) -> Result<(), ErrorResponse> {
     let channel = on_event.clone();
     let found = checks::run_all(ProviderTokensCheck::from_environment(), move |event| {
         send(&channel, event)
     })
     .await
-    .inspect_err(|text| eprintln!("{text}"))?;
+    .inspect_err(|text| eprintln!("{text}"))
+    .map_err(ErrorResponse::failed)?;
     if let Some(runtime) = found.runtime {
         app.state::<ContainerRuntime>().set(runtime);
     }
     let tokens = app.state::<ProviderTokens>();
     for (provider, token) in &found.tokens {
-        tokens.add(*provider, token)?;
+        tokens
+            .add(*provider, token)
+            .map_err(ErrorResponse::failed)?;
     }
     let next = if tokens.is_empty() {
         Next::Providers
     } else {
         Next::Ready
     };
-    send(&on_event, CheckEvent::Finished { next })
+    send(&on_event, CheckEvent::Finished { next }).map_err(ErrorResponse::failed)
 }

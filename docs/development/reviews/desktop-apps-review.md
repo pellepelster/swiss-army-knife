@@ -114,7 +114,13 @@ test that failed now and then cancels once the lock is there. The quit was not t
 sakbackup before this, or by a computer that lost its power, still needs `restic unlock`. `DA-39`: without a target, a restore on windows is one for each drive, of its folder in the snapshot
 at its root (`restore::in_place`; `C:\Users` is `/C/Users` there, read in restic 0.16.4, the restore of a folder tried
 on linux). It needs restic 0.16. A share of the network and a path of another system are refused before anything is
-written. Not tried on windows. Every new snapshot has the
+written. Not tried on windows. `DA-47`: every command of both windows that fails answers an
+`ErrorResponse`, the form of the api (API-1) with `data`; `command_tests!` finds one that does not. Core keeps its
+types, `gui/errors.rs` of each app gives each a code without a catch-all, and `error_code_tests!` finds a code the page
+must act on that no script names, and one a script names that is none. It can not tell whether the page does the right
+thing, the tests of the window do. A backup that ends with the session says it is done after the sign-in of the same
+user of the same instance. sakadmin offers "Check again" when the plan changed since its check, it never applies by
+itself. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -142,7 +148,6 @@ tag `sak` too, so the expiry no longer groups by tags.
   the apps embed; the actions are pinned by SHA; the tools of the AppImage are pinned, also after the patch of their
   magic bytes; cargo runs with `--locked` everywhere.
 
-
 ## Should fix
 
 ### Shared
@@ -158,17 +163,6 @@ never cancels a sign-in.
 ## Could fix
 
 ### Architecture
-
-#### `DA-47` The windows get errors in several shapes (read)
-
-sakbackup: `ApiError`, `RunError` (with `Api` nested) and plain `String` (`pick_paths`, `read_excludes`, `restart`,
-`run_checks`), handled by `message()`, `runFailure` and `String(failure)`; a new `RunError` kind has no check on the JS
-side, and an `expire_failed` that is a sign-out drops the "backup done" text (`run.js:173-176`). sakadmin:
-`SakadminError` serializes to its message only (`error.rs:56-60`), and commands mix it with `String`; the window can not
-tell cancelled, changed since the check, `NotOwned` or `RecreateRefused` apart, so it can not offer "check again".
-
-Fix: one error type per window with a code (`{message, code}` for sakadmin), and a test that lists the kinds against
-the JS that renders them, as `command_tests!` does for the invokes.
 
 #### `DA-50` Half of the shared crate is sakbackup's only (read)
 

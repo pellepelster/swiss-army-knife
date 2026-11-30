@@ -27,7 +27,7 @@ use crate::core::deployments::{
     SMTP_PASSWORD_VARIABLE, SMTP_PORT_VARIABLE, SMTP_STARTTLS_VARIABLE, SMTP_USERNAME_VARIABLE,
     Smtp, TaskOutcome, USER_MODE_VARIABLE, UserMode, Working, key, parse_flag,
 };
-use crate::core::error::{EXIT_OK, EXIT_UPDATE_AVAILABLE, EXIT_USAGE, SakadminError};
+use crate::core::error::{EXIT_OK, EXIT_UPDATE_AVAILABLE, ErrorKind, SakadminError};
 use crate::core::providers::ProviderType;
 use anstyle::{AnsiColor, Style};
 use args::*;
@@ -58,28 +58,23 @@ pub fn run(command: Command) -> i32 {
     // ctrl+c stops a provisioning and removes the files of its run
     crate::core::provision::stop_runs_on_signal();
     // an update needs neither a token nor the checks
+    // `ssh` passes on the exit code of the command on the server, so a failure of sakadmin itself is
+    // 255, as ssh has it, and never one of the codes of the table
+    let remote = matches!(command, Command::Project(ProjectCommand::Ssh { .. }));
     let result = match command {
         Command::Update { check } => tauri::async_runtime::block_on(update(check)),
         // a test e-mail needs neither the checks nor, without a deployment, a token
         Command::Mail(MailCommand::Test(args)) => tauri::async_runtime::block_on(mail_test(args)),
-        Command::Project(command) => {
-            // `ssh` passes on the exit code of the command on the server, so a failure of
-            // sakadmin itself is 255, as ssh has it, and never one of the codes of the table
-            let remote = matches!(command, ProjectCommand::Ssh { .. });
-            tauri::async_runtime::block_on(execute(command)).map_err(|error| match remote {
-                true => SakadminError {
-                    exit_code: crate::core::ssh::SSH_FAILED,
-                    ..error
-                },
-                false => error,
-            })
-        }
+        Command::Project(command) => tauri::async_runtime::block_on(execute(command)),
     };
     match result {
         Ok(code) => code,
         Err(error) => {
             log(Level::Error, error.text(hint_text));
-            error.exit_code
+            match remote {
+                true => crate::core::ssh::SSH_FAILED,
+                false => error.exit_code(),
+            }
         }
     }
 }

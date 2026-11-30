@@ -228,7 +228,7 @@ pub(super) fn complete(
             ("", None) if smtp.password_set => {
                 return Err(SakadminError::new(
                     t!("common.deployments.smtp_password_needed"),
-                    crate::core::error::EXIT_USAGE,
+                    ErrorKind::Usage,
                 )
                 .with_hint(Hint::SmtpPassword));
             }

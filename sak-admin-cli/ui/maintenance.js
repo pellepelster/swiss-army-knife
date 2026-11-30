@@ -1,6 +1,7 @@
 // the maintenance of the server of a deployment, as `sakadmin maintenance` has it. There is no cancel:
 // a command on the server is not stopped halfway, each has its timeout in rust
 import { openedDeployment } from './password.js';
+import { errorText } from './shared/errors.js';
 import { Channel, currentVisit, invoke, isCurrent, navigate, setFailure, setStatus, show, text } from './shared/views.js';
 
 const progress = document.getElementById('maintenance-progress');
@@ -50,7 +51,7 @@ export async function showMaintenance(deployment, action) {
     }
   } catch (error) {
     if (isCurrent(visit)) {
-      setFailure(status, String(error));
+      setFailure(status, errorText(error));
     }
   } finally {
     if (isCurrent(visit)) {
