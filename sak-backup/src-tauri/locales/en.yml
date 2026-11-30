@@ -129,6 +129,9 @@ ui:
     forget_password: "Forget the password"
     forgot: "This computer no longer remembers the password of %{name}."
     none_kept: "No password of this repository is remembered on this computer."
+    keychain_unreadable: "The keychain of this computer cannot be read. A password may be remembered there."
+    not_forgotten: "The repository %{name} is deleted, but its password may still be in the keychain of this computer: %{entry} (also with #new at its end)."
+    forget_again: "Try again"
     create_hint: "The repository is kept on this SAK instance. Its backups are encrypted on your computer, with a password the instance never gets."
   plans:
     create: "Create backup plan"

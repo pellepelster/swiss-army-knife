@@ -76,9 +76,13 @@ function repositoryRow(repository) {
   disableForget(forget);
   invoke('password_kept', { repositoryId: repository.id })
     .then((kept) => {
-      if (kept) {
-        forget.disabled = false;
-        forget.title = '';
+      if (kept === 'none') return;
+      forget.disabled = false;
+      forget.title = '';
+      // it may have one: said, and forget says whether it is gone
+      if (kept === 'unavailable') {
+        forget.title = text('ui.repositories.keychain_unreadable');
+        if (!status.textContent) setStatus(status, text('ui.repositories.keychain_unreadable'));
       }
     })
     .catch(() => {});
@@ -106,13 +110,35 @@ async function deleteRepository(repository) {
   });
   if (!confirmed) return;
   try {
-    await invoke('delete_repository', { id: repository.id });
-    // its password is of no use any more (BACKUP-3)
-    await invoke('forget_password', { repositoryId: repository.id }).catch(() => {});
+    const deleted = await invoke('delete_repository', { id: repository.id });
     await showRepositories();
+    // its password is of no use any more (BACKUP-3), and the repository has no menu to forget it
+    if (!deleted.passwordForgotten) showNotForgotten(repository, deleted.keychainEntry);
   } catch (error) {
     if (!signedOut(error, shell)) setFailure(status, text('ui.repositories.delete_failed', { error: message(error) }));
   }
+}
+
+// the repository is gone, its password may not be: said with its entry, for a removal by hand, and a
+// button that tries again
+function showNotForgotten(repository, entry) {
+  setFailure(status, text('ui.repositories.not_forgotten', { name: repository.description, entry }));
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'btn btn-outline-secondary btn-sm';
+  again.id = 'repositories-forget-again';
+  again.textContent = text('ui.repositories.forget_again');
+  again.addEventListener('click', async () => {
+    again.disabled = true;
+    try {
+      await invoke('forget_password', { repositoryId: repository.id });
+      setStatus(status, text('ui.repositories.forgot', { name: repository.description }));
+    } catch {
+      showNotForgotten(repository, entry);
+      $('repositories-forget-again').focus();
+    }
+  });
+  status.append(' ', again);
 }
 
 function disableForget(forget) {

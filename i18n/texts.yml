@@ -2440,6 +2440,13 @@ sak_backup:
       none_kept:
         en: "No password of this repository is remembered on this computer."
         de: "Dieser Computer hat sich kein Passwort für dieses Repository gemerkt."
+      keychain_unreadable:
+        en: "The keychain of this computer cannot be read. A password may be remembered there."
+        de: "Der Schlüsselbund dieses Computers kann nicht gelesen werden. Vielleicht ist dort ein Passwort gemerkt."
+      not_forgotten:
+        en: "The repository %{name} is deleted, but its password may still be in the keychain of this computer: %{entry} (also with #new at its end)."
+        de: "Das Repository %{name} ist gelöscht, aber sein Passwort ist vielleicht noch im Schlüsselbund dieses Computers: %{entry} (auch mit #new am Ende)."
+      forget_again: { en: "Try again", de: "Erneut versuchen" }
       create_hint:
         en: "The repository is kept on this SAK instance. Its backups are encrypted on your computer, with a password the instance never gets."
         de: "Das Repository wird auf dieser SAK-Instanz gespeichert. Seine Backups werden auf deinem Computer mit einem Passwort verschlüsselt, das die Instanz nie bekommt."

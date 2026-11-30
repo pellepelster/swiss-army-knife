@@ -2,7 +2,7 @@
 //! dialogs of the system that pick paths. The token of a repository never comes to the page
 //! (BACKUP-2), nor the password of SAK_BACKUP_REPO_PASSWORD or a kept one (BACKUP-3)
 
-use crate::core::passwords::{Given, PasswordStore};
+use crate::core::passwords::{DeletedRepository, Given, KeptState, PasswordStore};
 use crate::core::plans::{Keeps, PlanError, PlanValues};
 use crate::core::run::{RunError, RunEvent, RunSummary};
 use crate::core::runs::{self, Runs};
@@ -71,13 +71,15 @@ pub async fn delete_plan(sessions: State<'_, SessionManager>, id: u32) -> Result
     crate::core::plans::delete(&sessions, u64::from(id)).await
 }
 
-/// a soft delete of a repository of the user with its backup plans of every computer (BACKUP-9)
+/// a soft delete of a repository of the user with its backup plans of every computer (BACKUP-9), and
+/// of its password in the keychain
 #[tauri::command]
 pub async fn delete_repository(
     sessions: State<'_, SessionManager>,
+    passwords: State<'_, PasswordStore>,
     id: u32,
-) -> Result<(), ApiError> {
-    api::delete_repository(&sessions, u64::from(id)).await
+) -> Result<DeletedRepository, ApiError> {
+    passwords::delete_repository(&sessions, &passwords, u64::from(id)).await
 }
 
 /// folders or files the user picks in the dialog of the system, as absolute paths; none when the
@@ -295,7 +297,7 @@ pub async fn password_kept(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
     repository_id: u64,
-) -> Result<bool, RunError> {
+) -> Result<KeptState, RunError> {
     passwords::kept(&sessions, &passwords, repository_id).await
 }
 

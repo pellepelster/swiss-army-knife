@@ -129,6 +129,9 @@ ui:
     forget_password: "Gemerktes Passwort löschen"
     forgot: "Das Passwort von %{name} wird auf diesem Computer nicht mehr gemerkt."
     none_kept: "Dieser Computer hat sich kein Passwort für dieses Repository gemerkt."
+    keychain_unreadable: "Der Schlüsselbund dieses Computers kann nicht gelesen werden. Vielleicht ist dort ein Passwort gemerkt."
+    not_forgotten: "Das Repository %{name} ist gelöscht, aber sein Passwort ist vielleicht noch im Schlüsselbund dieses Computers: %{entry} (auch mit #new am Ende)."
+    forget_again: "Erneut versuchen"
     create_hint: "Das Repository wird auf dieser SAK-Instanz gespeichert. Seine Backups werden auf deinem Computer mit einem Passwort verschlüsselt, das die Instanz nie bekommt."
   plans:
     create: "Backup-Plan erstellen"

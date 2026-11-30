@@ -362,4 +362,79 @@ class SakbackupWindowTest {
             }
         }
     }
+
+    // rust answers `answers` (javascript, by the command) instead of the fixtures
+    private fun com.microsoft.playwright.BrowserContext.answering(answers: String) =
+        addInitScript(
+            """
+            (() => {
+              const { invoke } = window.__TAURI__.core;
+              const answers = $answers;
+              window.__TAURI__.core.invoke = async (command, args) => (answers[command] ? answers[command](args) : invoke(command, args));
+            })();
+            """.trimIndent(),
+        )
+
+    @Test
+    fun `forget is there for a kept password and for a keychain that can not be read, which is said`() {
+        for ((state, enabled) in listOf("none" to false, "kept" to true, "unavailable" to true)) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                context.answering("{ password_kept: async () => '$state' }")
+                val page = context.openWindow()
+                page.locator("#nav button[data-page=repositories]").click()
+                page.locator("#page-repositories li [aria-haspopup=menu]").first().click()
+                val forget =
+                    page
+                        .locator("#page-repositories [role=menuitem]", com.microsoft.playwright.Page.LocatorOptions().setHasText("Forget the password"))
+                        .first()
+                if (enabled) assertThat(forget).isEnabled() else assertThat(forget).isDisabled()
+                val unreadable = "The keychain of this computer cannot be read. A password may be remembered there."
+                if (state == "unavailable") {
+                    assertThat(page.locator("#page-repositories")).containsText(unreadable)
+                } else {
+                    assertThat(page.locator("#page-repositories")).not().containsText(unreadable)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a deleted repository whose password is not forgotten says where it is and tries again`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                {
+                  delete_repository: async () => ({ passwordForgotten: false, keychainEntry: 'io.pelle.sak.backup.repositories, https://api.example.org/restic/1/' }),
+                  forget_password: (() => {
+                    let calls = 0;
+                    return async () => {
+                      calls += 1;
+                      if (calls === 1) throw { kind: 'failed', message: 'locked' };
+                      return null;
+                    };
+                  })(),
+                }
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=repositories]").click()
+            page.locator("#page-repositories li [aria-haspopup=menu]").first().click()
+            page
+                .locator("#page-repositories [role=menuitem]", com.microsoft.playwright.Page.LocatorOptions().setHasText("Delete"))
+                .first()
+                .click()
+            page.locator("#confirm-dialog-submit").click()
+
+            val said = "is deleted, but its password may still be in the keychain of this computer: io.pelle.sak.backup.repositories, https://api.example.org/restic/1/"
+            val again = page.locator("#repositories-forget-again")
+            assertThat(page.locator("#page-repositories")).containsText(said)
+            // the first try fails too: still said, and the button is there again
+            again.click()
+            assertThat(again).isFocused()
+            assertThat(page.locator("#page-repositories")).containsText(said)
+            again.click()
+            assertThat(page.locator("#page-repositories")).containsText("This computer no longer remembers the password of My Backups.")
+            assertThat(again).hasCount(0)
+        }
+    }
 }

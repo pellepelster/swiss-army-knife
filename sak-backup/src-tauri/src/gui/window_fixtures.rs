@@ -99,7 +99,20 @@ fn excludes() -> Value {
             ]]),
         ),
         ("plans", json!([[plan.clone()]])),
-        ("password_kept", json!([false])),
+        (
+            "password_kept",
+            json!([crate::core::passwords::KeptState::None]),
+        ),
+        (
+            "delete_repository",
+            json!([crate::core::passwords::DeletedRepository {
+                password_forgotten: true,
+                keychain_entry:
+                    "io.pelle.sak.backup.repositories, https://api.example.org/restic/1/"
+                        .to_string(),
+            }]),
+        ),
+        ("forget_password", json!([null])),
         ("env_password_set", json!([false])),
         (
             "exclude_presets",

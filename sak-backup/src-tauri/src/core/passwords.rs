@@ -12,8 +12,10 @@
 //! password, which the next use takes when restic takes it (`choose`)
 
 use crate::core::run::{RunError, failed};
+use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::secrets::{Keychain, OnFailure, Secrets, StoreError, same};
 use sak_desktop_shared::session::SessionManager;
+use serde::Serialize;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
@@ -154,6 +156,18 @@ impl PasswordStore {
         self.keep(account, password).await.map_err(created)
     }
 
+    async fn state(&self, account: &str) -> KeptState {
+        let mut state = KeptState::None;
+        for account in [account.to_string(), new_of(account)] {
+            match self.lookup(&account).await {
+                Lookup::Kept(_) => return KeptState::Kept,
+                Lookup::Unavailable => state = KeptState::Unavailable,
+                Lookup::None => {}
+            }
+        }
+        state
+    }
+
     /// removes the kept password and the new one left of a creation that stopped, both also when
     /// the other one fails; done only when both are gone, checked
     pub async fn delete(&self, account: &str) -> Result<(), String> {
@@ -208,19 +222,55 @@ pub(crate) fn env_password() -> Option<String> {
         .filter(|password| !password.is_empty())
 }
 
-/// whether the keychain has a password of the repository that `forget` removes
+/// what the keychain has of a repository that `forget` removes, as the page shows it
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptState {
+    Kept,
+    None,
+    /// the keychain can not be read: it may have a password
+    Unavailable,
+}
+
 pub async fn kept(
     sessions: &SessionManager,
     passwords: &PasswordStore,
     repository_id: u64,
-) -> Result<bool, RunError> {
+) -> Result<KeptState, RunError> {
     let account = crate::core::restic::base(sessions, repository_id)?.to_string();
-    for account in [account.clone(), new_of(&account)] {
-        if matches!(passwords.lookup(&account).await, Lookup::Kept(_)) {
-            return Ok(true);
-        }
+    Ok(passwords.state(&account).await)
+}
+
+/// how the delete of a repository ended: it is gone either way
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedRepository {
+    /// the keychain has nothing of it any more, checked
+    pub password_forgotten: bool,
+    /// where its password may still be, for a removal by hand
+    pub keychain_entry: String,
+}
+
+/// a soft delete of a repository of the user with its backup plans (BACKUP-9), then of what the
+/// keychain has of it: never before, a delete that fails must not cost the password
+pub async fn delete_repository(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    repository_id: u64,
+) -> Result<DeletedRepository, ApiError> {
+    // none without a session, which the delete then says
+    let account = crate::core::restic::base(sessions, repository_id)
+        .map(|base| base.to_string())
+        .unwrap_or_default();
+    crate::core::api::delete_repository(sessions, repository_id).await?;
+    let forgotten = passwords.delete(&account).await;
+    if let Err(error) = &forgotten {
+        (passwords.report)(error);
     }
-    Ok(false)
+    Ok(DeletedRepository {
+        password_forgotten: forgotten.is_ok(),
+        keychain_entry: format!("{SERVICE}, {account}"),
+    })
 }
 
 /// deletes what the keychain has of the repository, checked (`PasswordStore::delete`)
@@ -817,6 +867,89 @@ mod tests {
             place.works();
             assert_eq!(store(&place).delete(ACCOUNT).await, Ok(()));
             assert_eq!([place.entry(ACCOUNT), place.entry(&new)], [None, None]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_keychain_that_can_not_be_read_is_not_said_to_have_no_password() {
+        let new = new_of(ACCOUNT);
+        for (entries, fault, state) in [
+            (vec![], None, KeptState::None),
+            (vec![(ACCOUNT, "old")], None, KeptState::Kept),
+            // the one of a creation that stopped can be forgotten too
+            (vec![(new.as_str(), "typed")], None, KeptState::Kept),
+            (vec![], Some("read kept"), KeptState::Unavailable),
+            (vec![], Some("read new"), KeptState::Unavailable),
+        ] {
+            let place = Place::with(&entries);
+            if let Some(fault) = fault {
+                place.fail(fault, false);
+            }
+            assert_eq!(store(&place).state(ACCOUNT).await, state, "{fault:?}");
+        }
+        assert_eq!(serde_json::json!(KeptState::Unavailable), "unavailable");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_password_of_a_repository_goes_after_the_repository_and_what_is_left_is_said() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        for (status, fault, forgotten, left) in [
+            (204, None, Some(true), None),
+            (204, Some("remove kept"), Some(false), Some("old")),
+            // not deleted: its password stays
+            (500, None, None, Some("old")),
+        ] {
+            let server = MockServer::start().await;
+            let user = serde_json::json!({
+                "username": "anna@example.org", "name": null, "expiresAt": null, "roles": ["user"],
+            });
+            let api = serde_json::json!({ "api": format!("{}/api/v1", server.uri()) });
+            for (verb, at, answer) in [
+                (
+                    "GET",
+                    "/.well-known/sak.json",
+                    ResponseTemplate::new(200).set_body_json(api),
+                ),
+                (
+                    "GET",
+                    "/api/v1/auth/who-am-i",
+                    ResponseTemplate::new(200).set_body_json(user),
+                ),
+                (
+                    "DELETE",
+                    "/api/v1/restic/repositories/7",
+                    ResponseTemplate::new(status),
+                ),
+            ] {
+                Mock::given(method(verb))
+                    .and(path(at))
+                    .respond_with(answer)
+                    .mount(&server)
+                    .await;
+            }
+            let sessions = SessionManager::default();
+            let address = sak_desktop_shared::address::Address::parse_with(&server.uri(), true);
+            sessions
+                .use_token(address.unwrap(), "token".to_string())
+                .await
+                .unwrap();
+            let account = format!("{}/restic/7/", server.uri());
+            let place = Place::with(&[(account.as_str(), "old")]);
+            if let Some(fault) = fault {
+                place.fail(fault, false);
+            }
+
+            let deleted = delete_repository(&sessions, &store(&place), 7).await;
+
+            let said = deleted.as_ref().ok();
+            assert_eq!(said.map(|deleted| deleted.password_forgotten), forgotten);
+            if let Some(deleted) = said {
+                // an entry the user finds, without a secret
+                assert!(deleted.keychain_entry.ends_with(&account));
+                assert!(deleted.keychain_entry.starts_with(SERVICE));
+            }
+            assert_eq!(place.entry(&account).as_deref(), left);
         }
     }
 }
