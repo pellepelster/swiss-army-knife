@@ -11,7 +11,7 @@ use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use url::Url;
 
 /// restic of this computer: on the path, or where the packages of linux and macOS put it
@@ -29,6 +29,9 @@ pub(crate) fn program() -> Option<PathBuf> {
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
 }
+
+/// how long the removal of the lock of a stopped restic may take (`Restic::unlock`)
+pub(crate) const UNLOCK_WAIT: Duration = Duration::from_secs(15);
 
 /// restic with a repository and its password
 pub(crate) struct Restic<'a> {
@@ -91,6 +94,30 @@ impl Restic<'_> {
             Ok(())
         } else {
             Err(error_of(&String::from_utf8_lossy(&output.stderr)))
+        }
+    }
+
+    /// removes the lock of a restic that was stopped (DA-62). restic does not do it itself, not even
+    /// for SIGINT (0.16.4), and without it nothing can be removed from the repository any more. Only
+    /// once that restic is waited for: a lock counts as in use while its process is there. The locks
+    /// in use stay, so never with `--remove-all`. At most `UNLOCK_WAIT`, e.g. without a network; a
+    /// lock that stays is said by what it stops (`RunError::Locked`)
+    pub fn unlock(&self) {
+        let unlock = self
+            .command()
+            .arg("unlock")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut unlock) = unlock else { return };
+        let started = Instant::now();
+        while matches!(unlock.try_wait(), Ok(None)) {
+            if started.elapsed() >= UNLOCK_WAIT {
+                let _ = unlock.kill();
+                let _ = unlock.wait();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

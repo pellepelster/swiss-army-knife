@@ -299,9 +299,7 @@ pub async fn back_up(
             // stops forget or prune, the snapshot stays
             if !summary.empty && !prepared.keep.options().is_empty() {
                 on_event(RunEvent::Expiring);
-                match restic.expire(&prepared.plan(), &prepared.keep, &|command| {
-                    run.output(command)
-                }) {
+                match expire(&run, &restic, &prepared.plan(), &prepared.keep) {
                     Ok(removed) => summary.removed = removed,
                     Err(error) => summary.expire_failed = Some(error),
                 }
@@ -351,9 +349,20 @@ fn backup(
     let result = run_restic_now(runs, restic, plan, init, on_event);
     *runs.0.child.lock().unwrap() = None;
     if run.cancelled() {
+        restic.unlock();
         return Err(RunError::Cancelled);
     }
     result
+}
+
+/// removes the snapshots the plan no longer keeps (`Restic::expire`) in `run`; a cancel stops forget
+/// or prune, whose lock goes then
+fn expire(run: &Run, restic: &Restic, plan: &Plan, keep: &Keep) -> Result<usize, RunError> {
+    let expired = restic.expire(plan, keep, &|command| run.output(command));
+    if run.cancelled() {
+        restic.unlock();
+    }
+    expired
 }
 
 fn run_restic_now(

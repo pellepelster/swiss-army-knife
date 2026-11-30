@@ -5,10 +5,12 @@
 //! the run goes on; that needs a tray that shows the icon, without one (e.g. GNOME without an
 //! extension) the window closes as without the tray. Quit asks first while something runs
 
+use crate::core::restic::UNLOCK_WAIT;
 use crate::core::run::RunEvent;
 use crate::core::runs::{self, Runs};
 use rust_i18n::t;
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -166,10 +168,24 @@ fn quit_app(app: &AppHandle) {
         .show({
             let app = app.clone();
             move |confirmed| {
-                if confirmed {
-                    runs::cancel(&app.state::<Runs>());
-                    app.exit(0);
+                if !confirmed {
+                    return;
                 }
+                let runs = app.state::<Runs>().inner().clone();
+                if !runs::cancel(&runs) {
+                    app.exit(0);
+                    return;
+                }
+                // quit to the user; the lock of the restic that was stopped is removed first, not
+                // on this thread, which the window needs
+                if let Some(window) = app.get_webview_window(WINDOW) {
+                    let _ = window.hide();
+                }
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    runs.wait(UNLOCK_WAIT + Duration::from_secs(5));
+                    app.exit(0);
+                });
             }
         });
 }

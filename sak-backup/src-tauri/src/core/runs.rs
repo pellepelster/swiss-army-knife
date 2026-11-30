@@ -5,7 +5,7 @@ use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// the run of restic that goes on, one at a time
 #[derive(Clone, Default)]
@@ -33,6 +33,18 @@ impl Runs {
             runs: self.clone(),
             lock: None,
         })
+    }
+
+    /// waits until the run is over (`Run`), at most `timeout`; whether it is
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let started = Instant::now();
+        while self.0.starting.load(Ordering::SeqCst) {
+            if started.elapsed() >= timeout {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
     }
 
     /// whether a backup, a restore or a change of the snapshots goes on
@@ -171,13 +183,15 @@ pub(super) struct RunState {
     busy: std::sync::atomic::AtomicUsize,
 }
 
-/// stops the run that goes on, also before restic started and during the expiry
-pub fn cancel(runs: &Runs) {
+/// stops the run that goes on, also before restic started and during the expiry. Whether it stopped
+/// a restic: its run is over only when the lock of it is removed (`Runs::wait`)
+pub fn cancel(runs: &Runs) -> bool {
     if runs.0.starting.load(Ordering::SeqCst) {
         runs.0.cancelled.store(true, Ordering::SeqCst);
     }
-    if let Some(child) = runs.0.child.lock().unwrap().as_ref() {
-        let _ = child.lock().unwrap().kill();
+    match runs.0.child.lock().unwrap().as_ref() {
+        Some(child) => child.lock().unwrap().kill().is_ok(),
+        None => false,
     }
 }
 

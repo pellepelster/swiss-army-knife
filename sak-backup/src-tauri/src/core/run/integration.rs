@@ -12,6 +12,100 @@ fn dir(name: &str) -> PathBuf {
     dir
 }
 
+/// how many locks the repository has in `dir`, none without it. restic writes a lock as a temporary
+/// file first (`<id>-tmp-<n>`), which locks nothing and which `restic unlock` leaves
+fn count(dir: &std::path::Path) -> usize {
+    let is_lock = |name: &str| name.len() == 64 && name.chars().all(|c| c.is_ascii_hexdigit());
+    std::fs::read_dir(dir).map_or(0, |files| {
+        files
+            .filter_map(|file| file.ok()?.file_name().into_string().ok())
+            .filter(|name| is_lock(name))
+            .count()
+    })
+}
+
+/// a restic that has its lock until its input ends or it is killed
+fn working(restic: &Restic, locks: &std::path::Path) -> std::process::Child {
+    let before = count(locks);
+    let child = restic
+        .command()
+        .args(["backup", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while count(locks) == before {
+        assert!(started.elapsed() < Duration::from_secs(20), "no lock");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    child
+}
+
+#[test]
+fn a_cancelled_expiry_removes_the_lock_that_was_left_and_none_in_use() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("unlock");
+    let repository = work.join("repository");
+    let restic = Restic {
+        program: &program,
+        repository: &repository.to_string_lossy(),
+        password: "a password",
+    };
+    restic.init().unwrap();
+    let locks = repository.join("locks");
+    let mut stopped = working(&restic, &locks);
+    stopped.kill().unwrap();
+    stopped.wait().unwrap();
+    let mut other = working(&restic, &locks);
+    let before = count(&locks);
+
+    let paths = Vec::new();
+    let plan = Plan {
+        id: 7,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    // before forget: it stopped no restic
+    assert!(!cancel(&runs));
+    let expired = expire(&run, &restic, &plan, &keep);
+    let after = count(&locks);
+    let still_works = other.try_wait().unwrap().is_none();
+    drop(other.stdin.take());
+    other.wait().unwrap();
+
+    assert_eq!(expired, Err(RunError::Cancelled));
+    assert_eq!((before, after, still_works), (2, 1, true));
+    assert_eq!(count(&locks), 0);
+    // now what needs the repository for itself works again
+    drop(run);
+    let run = runs.begin().unwrap();
+    assert_eq!(expire(&run, &restic, &plan, &keep), Ok(0));
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_quit_waits_for_the_end_of_a_run_but_not_for_ever() {
+    let runs = Runs::default();
+    assert!(runs.wait(Duration::ZERO));
+    let run = runs.begin().unwrap();
+    assert!(!runs.wait(Duration::from_millis(100)));
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(run);
+    });
+    assert!(runs.wait(Duration::from_secs(10)));
+    ends.join().unwrap();
+}
+
 #[test]
 fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
     let program = crate::core::restic::program().expect("restic on the path");
@@ -267,20 +361,8 @@ fn a_repository_another_restic_works_on_is_said_to_be_locked_by_it() {
         password: "a password",
     };
     restic.init().unwrap();
-    // another restic, which has its lock until its input ends
-    let mut other = restic
-        .command()
-        .args(["backup", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let locks = || std::fs::read_dir(repository.join("locks")).unwrap().count();
-    let started = Instant::now();
-    while locks() == 0 && started.elapsed() < Duration::from_secs(20) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let locks = repository.join("locks");
+    let mut other = working(&restic, &locks);
     let paths = Vec::new();
     let plan = Plan {
         id: 7,
@@ -303,7 +385,7 @@ fn a_repository_another_restic_works_on_is_said_to_be_locked_by_it() {
     };
     assert!(by.starts_with(&format!("PID {pid} on ")), "{by}");
     assert!(!by.contains("UID"), "{by}");
-    assert_eq!(locks(), 0);
+    assert_eq!(count(&locks), 0);
     std::fs::remove_dir_all(&work).unwrap();
 }
 
@@ -344,15 +426,16 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
     let before = path_files();
 
     let runs = Runs::default();
-    // cancelled once restic runs
+    // cancelled once restic has its lock, which it then leaves (DA-62)
+    let locks = work.join("repository").join("locks");
     let canceller = std::thread::spawn({
-        let runs = runs.clone();
+        let (runs, locks) = (runs.clone(), locks.clone());
         move || {
-            while runs.0.child.lock().unwrap().is_none() {
+            let backs_up = || runs.0.child.lock().unwrap().is_some() && count(&locks) > 0;
+            while !backs_up() {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(Duration::from_millis(300));
-            cancel(&runs);
+            assert!(cancel(&runs));
         }
     });
     assert_eq!(
@@ -360,6 +443,7 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
         Err(RunError::Cancelled)
     );
     canceller.join().unwrap();
+    assert_eq!(count(&locks), 0);
     // the file of the paths is gone with its run; another test may have one of its own meanwhile
     let left: Vec<_> = path_files()
         .difference(&before)

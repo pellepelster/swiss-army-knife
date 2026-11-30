@@ -107,7 +107,11 @@ a locked repository is `RunError::Locked` with the process that has it, and its 
 does not remove (tried with restic 0.16.4); of every other error the reason is said, not a hint after it. `DA-42`: an
 app is an AppImage only when its binary is in `$APPDIR`, and it removes an `$APPIMAGE` and `$APPDIR` of another program
 first in its `main` (`install::forget_inherited_appimage`): the restart of tauri starts whatever `$APPIMAGE` is (read in
-tauri 2.12.7). Tried with a program that inherits them, not with an AppImage. Every new snapshot has the
+tauri 2.12.7). Tried with a program that inherits them, not with an AppImage. `DA-62`: a
+cancelled backup or expiry runs `restic unlock` once its restic has ended (`Restic::unlock`, at most 15 s), also
+before a quit of the tray; the locks in use stay. SIGINT does not help, restic 0.16.4 leaves its lock then too. The
+test that failed now and then cancels once the lock is there. The quit was not tried with a tray. A lock left by a
+sakbackup before this, or by a computer that lost its power, still needs `restic unlock`. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -293,17 +297,6 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
   packages, which the workflow does not say, so an update of the runner silently raises the oldest distribution.
 - an updated AppImage keeps its file name with the old version; it works, the docs could suggest a name without one.
 - `targets: "all"` in `tauri.conf.json` still configures dmg, msi and nsis, which no task builds (from `DA-23`).
-
-#### `DA-62` sakbackup: a cancelled backup leaves its lock, and nothing can be removed after it (reproduced)
-
-A cancel kills restic (`runs.rs`, `Child::kill`), which then can not remove its lock. A backup and the list of the
-snapshots still work, but `forget`, `prune` and `check` fail until someone runs `restic unlock`: the expiry of every
-later run and the delete of a snapshot (`RunError::Locked` since `DA-40`). With restic 0.16.4 the lock counts although
-its process is gone. It is why `a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take` fails now and
-then: cancelled 50 ms after the start, before the lock, it passed 4 of 4 times, after 1.2 s it failed 4 of 4 times.
-
-Fix: stop restic so that it removes its lock (SIGINT, a kill only when it does not end; windows needs a way of its own),
-and after a kill `restic unlock`, which leaves the locks in use; the test cancels once the lock is there.
 
 #### `DA-63` A sign-out does not say that its token may still be in the keychain (read)
 
