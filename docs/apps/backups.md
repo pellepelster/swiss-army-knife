@@ -53,7 +53,7 @@ On Windows, then start `sakbackup.exe` in `%LOCALAPPDATA%\Programs\sakbackup`:
 
 - Restic Backup is one program, `sakbackup`. Without a command it opens the window; `sakbackup --help` lists the
   commands. On Windows, `sakbackup.exe` is the window and `sakbackup-cli.exe` is the command line.
-- A backup plan can leave things out, for example caches or `node_modules`. In the form of a plan, **Edit
+- A plan can leave things out, for example caches or `node_modules`. In the form of a plan, **Edit
   excludes…** opens a list of patterns of restic, one a line, with `#` for a comment. Presets for Linux, macOS and
   Windows add common caches, build output and scratch files; a preset is copied into the plan, so you can change it.
   On the command line: `sakbackup plan set <plan> --preset caches --exclude node_modules`, `--exclude-file <file>`

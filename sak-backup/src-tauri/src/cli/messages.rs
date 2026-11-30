@@ -73,13 +73,13 @@ mod tests {
     fn a_save_or_a_delete_of_a_plan_that_failed_says_why() {
         assert_eq!(
             plan_message(&PlanError::ExcludesUnsupported),
-            "This SAK instance does not know excludes yet. Update it with sakadmin, then save the backup plan again."
+            "This SAK instance does not know excludes yet. Update it with sakadmin, then save the plan again."
         );
         assert_eq!(
             plan_message(&PlanError::OtherComputer {
                 host: "server".to_string()
             }),
-            "This backup plan belongs to the computer server; change or delete it there."
+            "This plan belongs to the computer server; change or delete it there."
         );
         assert_eq!(
             plan_message(&PlanError::Api(ApiError::SignedOut)),

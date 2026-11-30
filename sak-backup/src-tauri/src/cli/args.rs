@@ -18,23 +18,23 @@ pub enum Command {
     /// The repositories of restic the SAK instance keeps
     #[command(subcommand)]
     Repo(RepoCommand),
-    /// The backup plans: a repository and paths of this computer
+    /// The plans: a repository and paths of this computer
     #[command(subcommand)]
     Plan(PlanCommand),
     /// The snapshots of a repository, of every computer
     #[command(subcommand)]
     Snapshot(SnapshotCommand),
-    /// Back up a backup plan of this computer now; the first run creates its repository with a typed password, or with --init
+    /// Back up a plan of this computer now; the first run creates its repository with a typed password, or with --init
     Run {
-        /// The name of the backup plan
+        /// The name of the plan
         plan: String,
         /// Create the repository with the password of SAK_BACKUP_REPO_PASSWORD when it has no backup yet
         #[arg(long)]
         init: bool,
     },
-    /// Restore the newest snapshot of a backup plan of this computer, by default where its paths were
+    /// Restore the newest snapshot of a plan of this computer, by default where its paths were
     Restore {
-        /// The name of the backup plan
+        /// The name of the plan
         plan: String,
         /// The directory the paths are restored below, / puts them back where they were
         #[arg(long, default_value = "/")]
@@ -187,7 +187,7 @@ pub enum RepoCommand {
 
 #[derive(Subcommand)]
 pub enum PlanCommand {
-    /// Create a backup plan of paths of this computer into a repository; without --keep-* it keeps
+    /// Create a plan of paths of this computer into a repository; without --keep-* it keeps
     /// 7 daily, 4 weekly and 12 monthly snapshots
     Create {
         /// Lower case letters, digits and -
@@ -203,31 +203,31 @@ pub enum PlanCommand {
         #[command(flatten)]
         excludes: ExcludeArgs,
     },
-    /// Change how many snapshots a backup plan keeps, or what it leaves out: given --keep-*, what is
+    /// Change how many snapshots a plan keeps, or what it leaves out: given --keep-*, what is
     /// not given is no longer kept by it; given --exclude, --exclude-file or --preset, they replace
     /// its excludes
     Set {
-        /// The name of the backup plan
+        /// The name of the plan
         name: String,
         #[command(flatten)]
         keep: KeepArgs,
         #[command(flatten)]
         excludes: ExcludeArgs,
     },
-    /// Print what a backup plan leaves out, its excludes as they are kept: `> file` and
+    /// Print what a plan leaves out, its excludes as they are kept: `> file` and
     /// --exclude-file bring them back
     Excludes {
-        /// The name of the backup plan
+        /// The name of the plan
         name: String,
     },
     /// List the presets of excludes of this computer with their patterns
     Presets,
-    /// Delete a backup plan of this computer; its repository and its snapshots stay
+    /// Delete a plan of this computer; its repository and its snapshots stay
     Delete {
-        /// The name of the backup plan
+        /// The name of the plan
         name: String,
     },
-    /// List the backup plans of every computer
+    /// List the plans of every computer
     List,
 }
 

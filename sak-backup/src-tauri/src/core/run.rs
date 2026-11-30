@@ -183,7 +183,7 @@ pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepar
     let host = own_host(&plan).map_err(|host| RunError::OtherComputer { host })?;
     let repository = plan["repositoryId"]
         .as_u64()
-        .ok_or_else(|| failed("the SAK instance answered a backup plan without a repository"))?;
+        .ok_or_else(|| failed("the SAK instance answered a plan without a repository"))?;
     let access = crate::core::restic::access(sessions, repository).await?;
     let paths = plan["paths"]
         .as_array()

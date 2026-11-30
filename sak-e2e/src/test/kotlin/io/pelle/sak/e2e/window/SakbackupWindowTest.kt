@@ -229,13 +229,13 @@ class SakbackupWindowTest {
             page.locator("#nav button[data-page=plans]").click()
             page.locator("#plans-list .row-body").first().click()
             page.locator("#plan-submit").click()
-            assertThat(page.locator("#page-plan")).containsText("You can only edit a backup plan of annas-server on that computer.")
+            assertThat(page.locator("#page-plan")).containsText("You can only edit a plan of annas-server on that computer.")
 
             page.locator("#plan-cancel").click()
             page.locator("#plans-list li [aria-haspopup=menu]").first().click()
             page.locator("#plans-list [role=menuitem]", com.microsoft.playwright.Page.LocatorOptions().setHasText("Delete")).first().click()
             page.locator("#confirm-dialog-submit").click()
-            assertThat(page.locator("#page-plans")).containsText("You can only delete a backup plan of annas-server on that computer.")
+            assertThat(page.locator("#page-plans")).containsText("You can only delete a plan of annas-server on that computer.")
         }
     }
 

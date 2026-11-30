@@ -59,7 +59,7 @@ user interface. Use the same term for the same thing every time.
   user back up into it.
 - **backup plan**: What restic backs up and where to: a repository, the paths of one computer and how long its
   snapshots are kept (`BACKUP-5`, `BACKUP-8`). Use it every time for this, never "backup" alone, which is the file of
-  a deployment.
+  a deployment. In what a user reads, it is a **plan** (German: **Plan**).
 - **snapshot**: What one run of a backup plan made in its repository; a restore of sakbackup takes a snapshot.
 - **web app**: What a user opens in the browser at the SAK address, also installed on a phone. Use it every time,
   not "web ui" or "web frontend"; `sak-frontend` is its code.

@@ -407,7 +407,7 @@ mod integration {
             "nested"
         );
         let failed = instance.fail(&["plan", "set", "documents"]);
-        assert!(failed.contains("to change the backup plan"), "{failed}");
+        assert!(failed.contains("to change the plan"), "{failed}");
     }
 
     #[test]
@@ -495,12 +495,12 @@ mod integration {
         instance.back_up("documents", "my-backups", &documents);
 
         let said = instance.run(&["plan", "delete", "documents"]);
-        assert!(said.contains("Deleted the backup plan documents"), "{said}");
+        assert!(said.contains("Deleted the plan documents"), "{said}");
         assert!(!instance.run(&["plan", "list"]).contains("documents"));
         // once only
         let failed = instance.fail(&["plan", "delete", "documents"]);
         assert!(
-            failed.contains("You have no backup plan documents"),
+            failed.contains("You have no plan documents"),
             "{failed}"
         );
         // the snapshot of its run is still in the repository
@@ -730,7 +730,7 @@ mod integration {
             "{said}"
         );
         let said = instance.fail(&["run", "nothing"]);
-        assert!(said.contains("no backup plan nothing"), "{said}");
+        assert!(said.contains("no plan nothing"), "{said}");
         let said = instance.fail(&["snapshot", "list", "--repo", "nothing"]);
         assert!(said.contains("no repository nothing"), "{said}");
         let said = instance.fail(&["snapshot", "delete", "deadbeef", "--repo", "my-backups"]);

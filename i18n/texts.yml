@@ -100,8 +100,8 @@ backend:
       de: "Das ist gerade nicht verfügbar, bitte versuche es später erneut."
   restic:
     invalid_name:
-      en: "A backup plan name must have 1 to 63 lower case letters, digits and hyphens, and start and end with a letter or digit."
-      de: "Der Name eines Backup-Plans muss aus 1 bis 63 Kleinbuchstaben, Ziffern und Bindestrichen bestehen und mit einem Buchstaben oder einer Ziffer beginnen und enden."
+      en: "A plan name must have 1 to 63 lower case letters, digits and hyphens, and start and end with a letter or digit."
+      de: "Der Name eines Plans muss aus 1 bis 63 Kleinbuchstaben, Ziffern und Bindestrichen bestehen und mit einem Buchstaben oder einer Ziffer beginnen und enden."
     invalid_description:
       en: "A description must have 1 to %{max} characters and no control characters."
       de: "Eine Beschreibung muss 1 bis %{max} Zeichen lang sein und darf keine Steuerzeichen enthalten."
@@ -115,19 +115,19 @@ backend:
     invalid_host:
       en: "A host name must have at most 253 letters, digits, '.', '-' and '_'."
       de: "Ein Hostname darf höchstens 253 Buchstaben, Ziffern, '.', '-' und '_' haben."
-    no_paths: { en: "A backup plan must have at least one path.", de: "Ein Backup-Plan muss mindestens einen Pfad haben." }
-    too_many_paths: { en: "A backup plan can have at most %{max} paths.", de: "Ein Backup-Plan kann höchstens %{max} Pfade haben." }
-    double_path: { en: "A path must be in a backup plan only once.", de: "Ein Pfad darf in einem Backup-Plan nur einmal vorkommen." }
+    no_paths: { en: "A plan must have at least one path.", de: "Ein Plan muss mindestens einen Pfad haben." }
+    too_many_paths: { en: "A plan can have at most %{max} paths.", de: "Ein Plan kann höchstens %{max} Pfade haben." }
+    double_path: { en: "A path must be in a plan only once.", de: "Ein Pfad darf in einem Plan nur einmal vorkommen." }
     invalid_path:
       en: "%{path} is not an absolute path like /home/anna/Documents."
       de: "%{path} ist kein absoluter Pfad wie /home/anna/Documents."
     unknown_repository:
       en: "There is no such repository, or you cannot see it."
       de: "Dieses Repository gibt es nicht, oder du kannst es nicht sehen."
-    plan_exists: { en: "A backup plan with this name already exists.", de: "Einen Backup-Plan mit diesem Namen gibt es schon." }
+    plan_exists: { en: "A plan with this name already exists.", de: "Einen Plan mit diesem Namen gibt es schon." }
     too_many_excludes:
-      en: "The excludes of a backup plan can have at most %{max} lines and %{bytes} bytes."
-      de: "Die Ausschlüsse eines Backup-Plans dürfen höchstens %{max} Zeilen und %{bytes} Bytes haben."
+      en: "The excludes of a plan can have at most %{max} lines and %{bytes} bytes."
+      de: "Die Ausschlüsse eines Plans dürfen höchstens %{max} Zeilen und %{bytes} Bytes haben."
     invalid_exclude:
       en: "An exclude cannot have a control character."
       de: "Ein Ausschluss darf kein Steuerzeichen enthalten."
@@ -2310,11 +2310,11 @@ sak_backup:
         scratch: { en: "Editor and system scratch files", de: "Hilfsdateien von Editoren und System" }
         downloads: { en: "Downloads", de: "Downloads" }
       unsupported:
-        en: "This SAK instance does not know excludes yet. Update it with sakadmin, then save the backup plan again."
-        de: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Backup-Plan dann erneut."
+        en: "This SAK instance does not know excludes yet. Update it with sakadmin, then save the plan again."
+        de: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Plan dann erneut."
       file_too_large:
-        en: "The file is larger than %{max} bytes, the most a backup plan takes."
-        de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Backup-Plan nicht aufnehmen."
+        en: "The file is larger than %{max} bytes, the most a plan takes."
+        de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
       file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
       file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
     checks:
@@ -2362,7 +2362,7 @@ sak_backup:
     # the dialog of the excludes of a backup plan (excludes-dialog.js)
     excludes:
       title: { en: "What %{name} leaves out", de: "Was %{name} auslässt" }
-      title_new: { en: "What the backup plan leaves out", de: "Was der Backup-Plan auslässt" }
+      title_new: { en: "What the plan leaves out", de: "Was der Plan auslässt" }
       hint:
         en: "One restic pattern per line; # starts a comment, $HOME is your home folder. What is left out is missing from the next snapshots; earlier snapshots keep it."
         de: "Ein restic-Muster pro Zeile; # leitet einen Kommentar ein, $HOME ist dein Home-Ordner. Was du auslässt, fehlt in den nächsten Snapshots; frühere Snapshots behalten es."
@@ -2397,7 +2397,7 @@ sak_backup:
       de: "Melde dich im Browser bei deiner SAK-Instanz an, um ihre Backups zu verwalten."
     nav:
       label: { en: "Navigation", de: "Navigation" }
-      plans: { en: "Backup plans", de: "Backup-Pläne" }
+      plans: { en: "Plans", de: "Pläne" }
       repositories: { en: "Repositories", de: "Repositorys" }
       snapshots: { en: "Snapshots", de: "Snapshots" }
     actions: { en: "Actions of %{name}", de: "Aktionen für %{name}" }
@@ -2432,8 +2432,8 @@ sak_backup:
       copied: { en: "Address of %{name} copied.", de: "Adresse von %{name} kopiert." }
       delete_title: { en: "Delete %{name}", de: "%{name} löschen" }
       delete_confirm:
-        en: "Delete the repository %{name}? Its backup plans on every computer are deleted with it, and nothing can be backed up into it or restored from it any more."
-        de: "Repository %{name} löschen? Seine Backup-Pläne auf allen Computern werden mitgelöscht, und du kannst nichts mehr hinein sichern oder daraus wiederherstellen."
+        en: "Delete the repository %{name}? Its plans on every computer are deleted with it, and nothing can be backed up into it or restored from it any more."
+        de: "Repository %{name} löschen? Seine Pläne auf allen Computern werden mitgelöscht, und du kannst nichts mehr hinein sichern oder daraus wiederherstellen."
       delete_running: { en: "A backup or a restore is running.", de: "Ein Backup oder eine Wiederherstellung läuft." }
       delete_failed: { en: "The repository was not deleted: %{error}", de: "Das Repository wurde nicht gelöscht: %{error}" }
       forget_password: { en: "Forget the password", de: "Gemerktes Passwort löschen" }
@@ -2454,19 +2454,19 @@ sak_backup:
         en: "The repository is kept on this SAK instance. Its backups are encrypted on your computer, with a password the instance never gets."
         de: "Das Repository wird auf dieser SAK-Instanz gespeichert. Seine Backups werden auf deinem Computer mit einem Passwort verschlüsselt, das die Instanz nie bekommt."
     plans:
-      create: { en: "Create backup plan", de: "Backup-Plan erstellen" }
-      edit: { en: "Edit backup plan", de: "Backup-Plan bearbeiten" }
+      create: { en: "Create plan", de: "Plan erstellen" }
+      edit: { en: "Edit plan", de: "Plan bearbeiten" }
       open: { en: "Edit", de: "Bearbeiten" }
-      loading: { en: "Loading the backup plans…", de: "Lade die Backup-Pläne…" }
+      loading: { en: "Loading the plans…", de: "Lade die Pläne…" }
       empty:
-        en: "No backup plans yet. Create one to choose what to back up and where to."
-        de: "Noch keine Backup-Pläne. Erstelle einen, um auszuwählen, was wohin gesichert wird."
+        en: "No plans yet. Create one to choose what to back up and where to."
+        de: "Noch keine Pläne. Erstelle einen, um auszuwählen, was wohin gesichert wird."
       no_repository: { en: "Create a repository first.", de: "Erstelle zuerst ein Repository." }
       paths_count: { en: "%{count} paths", de: "%{count} Pfade" }
       other_computer: { en: "Computer %{host}", de: "Computer %{host}" }
       other_computer_hint:
-        en: "You can only edit a backup plan of %{host} on that computer."
-        de: "Einen Backup-Plan von %{host} kannst du nur dort ändern."
+        en: "You can only edit a plan of %{host} on that computer."
+        de: "Einen Plan von %{host} kannst du nur dort ändern."
       this_computer: { en: "Backs up this computer, %{host}.", de: "Sichert diesen Computer, %{host}." }
       excludes: { en: "What to leave out", de: "Was ausgelassen wird" }
       excludes_edit: { en: "Edit excludes…", de: "Ausschlüsse bearbeiten…" }
@@ -2475,12 +2475,12 @@ sak_backup:
       excludes_caches_on: { en: "cache folders left out", de: "Cache-Ordner ausgelassen" }
       delete_title: { en: "Delete %{name}", de: "%{name} löschen" }
       delete_confirm:
-        en: "Delete the backup plan %{name}? Its paths are no longer backed up by it. Its repository and the snapshots in it stay."
-        de: "Backup-Plan %{name} löschen? Er sichert seine Pfade dann nicht mehr. Sein Repository und die Snapshots darin bleiben."
+        en: "Delete the plan %{name}? Its paths are no longer backed up by it. Its repository and the snapshots in it stay."
+        de: "Plan %{name} löschen? Er sichert seine Pfade dann nicht mehr. Sein Repository und die Snapshots darin bleiben."
       delete_other_computer:
-        en: "You can only delete a backup plan of %{host} on that computer."
-        de: "Einen Backup-Plan von %{host} kannst du nur dort löschen."
-      delete_failed: { en: "The backup plan was not deleted: %{error}", de: "Der Backup-Plan wurde nicht gelöscht: %{error}" }
+        en: "You can only delete a plan of %{host} on that computer."
+        de: "Einen Plan von %{host} kannst du nur dort löschen."
+      delete_failed: { en: "The plan was not deleted: %{error}", de: "Der Plan wurde nicht gelöscht: %{error}" }
       repository: { en: "Repository", de: "Repository" }
       paths: { en: "What to back up", de: "Was gesichert wird" }
       add_folder: { en: "Add folder", de: "Ordner hinzufügen" }
@@ -2499,8 +2499,8 @@ sak_backup:
       remove_path: { en: "Remove %{path}", de: "%{path} entfernen" }
       run: { en: "Back up now", de: "Jetzt sichern" }
       run_other_computer:
-        en: "You can only run a backup plan of %{host} on that computer."
-        de: "Einen Backup-Plan von %{host} kannst du nur dort starten."
+        en: "You can only run a plan of %{host} on that computer."
+        de: "Einen Plan von %{host} kannst du nur dort starten."
       run_busy: { en: "Another backup or a restore is running.", de: "Ein anderes Backup oder eine andere Wiederherstellung läuft." }
       run_elsewhere:
         en: "Another sakbackup, e.g. the command line, is using this repository. Try again when it is done."
@@ -2522,8 +2522,8 @@ sak_backup:
         en: "The newest snapshot of %{name} is written back where its files were: changed files get their content from the snapshot, missing ones come back, files added since stay."
         de: "Der neueste Snapshot von %{name} wird dorthin zurückgeschrieben, wo seine Dateien waren: Geänderte Dateien bekommen ihren Inhalt aus dem Snapshot, fehlende kommen zurück, seitdem hinzugefügte bleiben."
       restore_other_computer:
-        en: "You can only restore a backup plan of %{host} on that computer."
-        de: "Einen Backup-Plan von %{host} kannst du nur dort wiederherstellen."
+        en: "You can only restore a plan of %{host} on that computer."
+        de: "Einen Plan von %{host} kannst du nur dort wiederherstellen."
       restoring: { en: "Restoring %{name}…", de: "Stelle %{name} wieder her…" }
       restored: { en: "Restored %{name} where its files were.", de: "%{name} wurde dort wiederhergestellt, wo seine Dateien waren." }
       restored_to:
@@ -2614,8 +2614,8 @@ sak_backup:
       en: "Created the repository %{description}, on the command line %{name}: %{url}"
       de: "Repository %{description} erstellt, auf der Kommandozeile %{name}: %{url}"
     plan_created:
-      en: "Created the backup plan %{name} of %{host}; it backs up into %{repository}."
-      de: "Backup-Plan %{name} für %{host} erstellt; er sichert in %{repository}."
+      en: "Created the plan %{name} of %{host}; it backs up into %{repository}."
+      de: "Plan %{name} für %{host} erstellt; er sichert in %{repository}."
     initializing: { en: "Creating the repository…", de: "Erstelle das Repository…" }
     progress:
       en: "%{percent}% · %{files} of %{total} files, %{done} of %{size}"
@@ -2625,20 +2625,20 @@ sak_backup:
       de: "Gesichert: %{new} neue und %{changed} geänderte Dateien, %{added} Bytes hinzugefügt, Snapshot %{snapshot}."
     restored: { en: "Restored the newest snapshot of %{plan} below %{target}.", de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt." }
     snapshot_deleted: { en: "Deleted the snapshot %{id} of %{repository}.", de: "Snapshot %{id} von %{repository} gelöscht." }
-    plan_changed: { en: "Changed the backup plan %{name}.", de: "Backup-Plan %{name} geändert." }
+    plan_changed: { en: "Changed the plan %{name}.", de: "Plan %{name} geändert." }
     no_change:
-      en: "Use --keep-*, --exclude, --exclude-file, --preset or --[no-]exclude-caches to change the backup plan."
-      de: "Gib --keep-*, --exclude, --exclude-file, --preset oder --[no-]exclude-caches an, um den Backup-Plan zu ändern."
+      en: "Use --keep-*, --exclude, --exclude-file, --preset or --[no-]exclude-caches to change the plan."
+      de: "Gib --keep-*, --exclude, --exclude-file, --preset oder --[no-]exclude-caches an, um den Plan zu ändern."
     excludes_caches_on:
       en: "and the folders marked as caches (CACHEDIR.TAG)"
       de: "und die als Cache markierten Ordner (CACHEDIR.TAG)"
     plan_deleted:
-      en: "Deleted the backup plan %{name}. Its repository and its snapshots stay."
-      de: "Backup-Plan %{name} gelöscht. Sein Repository und seine Snapshots bleiben."
+      en: "Deleted the plan %{name}. Its repository and its snapshots stay."
+      de: "Plan %{name} gelöscht. Sein Repository und seine Snapshots bleiben."
     plan_other_computer:
-      en: "This backup plan belongs to the computer %{host}; change or delete it there."
-      de: "Dieser Backup-Plan gehört zum Computer %{host}; ändere oder lösche ihn dort."
-    expiring: { en: "Deleting the snapshots the backup plan no longer keeps…", de: "Lösche die Snapshots, die der Backup-Plan nicht mehr behält…" }
+      en: "This plan belongs to the computer %{host}; change or delete it there."
+      de: "Dieser Plan gehört zum Computer %{host}; ändere oder lösche ihn dort."
+    expiring: { en: "Deleting the snapshots the plan no longer keeps…", de: "Lösche die Snapshots, die der Plan nicht mehr behält…" }
     removed: { en: "Deleted %{count} older snapshots.", de: "%{count} ältere Snapshots gelöscht." }
     unknown_snapshot: { en: "The repository has no snapshot with this ID.", de: "Das Repository hat keinen Snapshot mit dieser ID." }
     cancelled: { en: "The run was cancelled.", de: "Der Lauf wurde abgebrochen." }
@@ -2653,7 +2653,7 @@ sak_backup:
       en: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
       de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."
     unknown_repository: { en: "You have no repository %{name}.", de: "Du hast kein Repository %{name}." }
-    unknown_plan: { en: "You have no backup plan %{name}.", de: "Du hast keinen Backup-Plan %{name}." }
+    unknown_plan: { en: "You have no plan %{name}.", de: "Du hast keinen Plan %{name}." }
     not_signed_in:
       en: "Not signed in: sign in with the window of sakbackup, or set SAK_BACKUP_ADDRESS and SAK_BACKUP_SESSION_TOKEN."
       de: "Nicht angemeldet: Melde dich im Fenster von sakbackup an, oder setze SAK_BACKUP_ADDRESS und SAK_BACKUP_SESSION_TOKEN."
@@ -2667,9 +2667,9 @@ sak_backup:
       en: "restic is not installed on this computer. Install it, e.g. with the package manager."
       de: "restic ist auf diesem Computer nicht installiert. Installiere es, z. B. mit dem Paketmanager."
     other_computer:
-      en: "This backup plan belongs to the computer %{host}; run it there."
-      de: "Dieser Backup-Plan gehört zum Computer %{host}; starte ihn dort."
-    no_snapshot: { en: "The backup plan has no snapshot yet.", de: "Der Backup-Plan hat noch keinen Snapshot." }
+      en: "This plan belongs to the computer %{host}; run it there."
+      de: "Dieser Plan gehört zum Computer %{host}; starte ihn dort."
+    no_snapshot: { en: "The plan has no snapshot yet.", de: "Der Plan hat noch keinen Snapshot." }
     needs_init_unreadable:
       en: "The repository seems to have no backup yet, but the keychain of this computer cannot be read, so its password may be remembered there. If the repository had backups, check the SAK instance; use --init to create it."
       de: "Das Repository hat anscheinend noch kein Backup, aber der Schlüsselbund dieses Computers kann nicht gelesen werden, sein Passwort ist dort vielleicht gemerkt. Wenn das Repository Backups hatte, prüfe die SAK-Instanz; gib --init an, um es zu erstellen."
