@@ -107,6 +107,18 @@ fn excludes() -> Value {
                 crate::core::presets::System::Linux
             )]),
         ),
+        (
+            "add_exclude_preset",
+            json!([crate::core::presets::add(
+                "node_modules",
+                &crate::core::presets::preset(crate::core::presets::System::Linux, "caches")
+                    .unwrap()
+            )]),
+        ),
+        (
+            "new_plan_keeps",
+            json!([crate::core::plans::Keeps::NEW_PLAN]),
+        ),
         ("update_plan", json!([plan])),
         (
             "run_backup",

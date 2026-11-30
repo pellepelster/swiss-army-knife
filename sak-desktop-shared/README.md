@@ -7,6 +7,8 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 ## Its modules
 
 - `session`: the sign-in through the browser and the session (`SessionManager`).
+- `address`: the address of a SAK instance (`Address`).
+- `loopback`: the server on `127.0.0.1` that the browser of a sign-in comes back to.
 - `window`: the tauri commands of the sign-in. An app manages a `SessionManager` and an `InstanceStore` and
   lists the commands in its `generate_handler!`.
 - `instances`: the SAK addresses of the sign-ins (`InstanceStore`).
@@ -15,11 +17,13 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   texts.yml.
 - `desktop`: the desktop entry of linux.
 - `checks`: the checks at the start of an app (`Check<F>`, `run_all`) for its splash screen and its command line;
-  an app has its own checks and what they find. The command `quit` of the splash screen.
+  an app has its own checks and what they find.
 - `update`: the update of an app to the newest release on GitHub, for its `App` (name, zip, binaries, version):
-  `run` for the command `update` of its command line, the tauri commands `version`, `check_update` and
-  `install_update` for the footer of its window. An app manages its `App`, lists the commands in its
-  `generate_handler!` and has a command `restart` of its own.
+  `run` for the command `update` of its command line, the rest for the footer of its window.
+- `commands`: the tauri commands of the footer (`version`, `check_update`, `install_update`) and of the splash
+  screen (`quit`). An app manages its `App`, lists the commands in its `generate_handler!` and has a command
+  `restart` of its own.
+- `install`: how the app was installed (`Install`), and the files the update writes.
 - `sigstore`: who signs what a release has (the workflow of the repository at a tag or a branch), the check of a
   cosign signature against the trusted root of sigstore built into the app, and the http client that follows a
   redirect only to the hosts its caller allows. The update checks the zip of a release with it, sakadmin its images.
@@ -32,8 +36,11 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   `checks.css`). `mise run desktop:ui` copies them to `ui/shared/` of each app,
   next to the theme in `ui/theme/`.
 
+`commands`, `window` and the macro `ui_text_commands!` need the feature `tauri`, which is on by default; the other
+modules build without it.
+
 ## Working on it
 
-- `cargo test` runs its tests.
+- `cargo test` runs its tests, `cargo test --no-default-features` the ones that need no tauri.
 - `ui/` is copied into `ui/shared/` of each app by `mise run desktop:ui`.
 - `locales/` is generated from `desktop_shared` of `i18n/texts.yml` (`mise run i18n:generate`).

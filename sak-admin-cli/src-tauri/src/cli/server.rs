@@ -141,8 +141,7 @@ pub(super) async fn maintenance(
     if json {
         return print_json(&maintenance_json(&answer));
     }
-    let hint = t!("cli.maintenance.reboot_hint", name = name);
-    for line in answer.lines(name, &hint) {
+    for line in answer.lines(name, &hint_text) {
         log(if line.warn { Level::Warn } else { Level::Info }, line.text);
     }
     Ok(())
@@ -260,7 +259,11 @@ pub(super) async fn show_config(
 /// what `config show` prints: where the settings come from, then the settings; no secret
 pub(super) fn shown_lines(name: &str, detected: &Detected) -> Vec<String> {
     let name = name.trim();
-    let error = detected.unread.as_deref().unwrap_or_default();
+    let error = detected
+        .unread
+        .as_ref()
+        .map(|error| error.text(hint_text))
+        .unwrap_or_default();
     let source = match detected.source {
         Some(SettingsSource::Running) => t!("common.config.shown_running", name = name),
         Some(SettingsSource::Local) => t!(

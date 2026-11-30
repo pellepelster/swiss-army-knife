@@ -69,7 +69,7 @@ pub struct Detected {
     pub admin_email: Option<String>,
     pub smtp: Option<DetectedSmtp>,
     /// why the running deployment could not be read
-    pub unread: Option<String>,
+    pub unread: Option<SakadminError>,
 }
 
 /// the detected mail server, with its password when the source has it. Debug hides the password
@@ -181,13 +181,16 @@ pub(super) fn completed_from(
         Some(UserMode::Single) => false,
     };
     match &detected.unread {
-        Some(error) if lacking => Err(t!(
-            "common.deployments.settings_unread",
-            name = deployment.name,
-            error = error
-        )
-        .to_string()
-        .into()),
+        Some(error) if lacking => Err(SakadminError {
+            hint: error.hint.clone(),
+            ..t!(
+                "common.deployments.settings_unread",
+                name = deployment.name,
+                error = error.message
+            )
+            .to_string()
+            .into()
+        }),
         _ => Ok(deployment),
     }
 }
@@ -224,12 +227,10 @@ pub(super) fn complete(
             ("", Some(running)) => running.clone(),
             ("", None) if smtp.password_set => {
                 return Err(SakadminError::new(
-                    t!(
-                        "common.deployments.smtp_password_needed",
-                        hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpPassword)
-                    ),
+                    t!("common.deployments.smtp_password_needed"),
                     crate::core::error::EXIT_USAGE,
-                ));
+                )
+                .with_hint(Hint::SmtpPassword));
             }
             (given, _) => given.to_string(),
         };

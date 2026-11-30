@@ -3,7 +3,8 @@
 
 use crate::core::passwords::{Given, PasswordStore, password_of, run_with};
 use crate::core::restic::{Restic, error_of};
-use crate::core::run::{Run, RunError, Runs, failed};
+use crate::core::run::{RunError, failed};
+use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::session::SessionManager;
 use serde::{Deserialize, Serialize};
 

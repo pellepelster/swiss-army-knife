@@ -19,7 +19,7 @@ let answer = null;
 let opener = null;
 let presets = null;
 
-// the patterns restic reads: a line without its spaces, none for a blank line or a comment
+// the patterns restic reads, as `lines` of core/excludes.rs: counted here at every key typed
 export function patternLines(excludes) {
   return excludes
     .split('\n')
@@ -51,13 +51,13 @@ function showPreset(button, lines = patternLines(patterns.value)) {
   button.setAttribute('aria-pressed', String(added));
 }
 
-function addPreset(preset) {
-  const lines = patternLines(patterns.value);
-  const missing = preset.patterns.filter((pattern) => !lines.includes(pattern));
-  if (!missing.length) return;
-  const before = patterns.value.replace(/\s+$/, '');
-  patterns.value = [before, before ? '' : null, `### ${preset.name}`, ...missing].filter((line) => line !== null).join('\n');
-  patterns.dispatchEvent(new Event('input'));
+async function addPreset(preset) {
+  try {
+    patterns.value = await invoke('add_exclude_preset', { excludes: patterns.value, id: preset.id });
+    patterns.dispatchEvent(new Event('input'));
+  } catch (failure) {
+    error.textContent = String(failure);
+  }
 }
 
 async function showPresets() {

@@ -48,6 +48,11 @@ use std::io::IsTerminal;
 // whether the arguments ask for the command line, as for every desktop app
 pub use sak_desktop_shared::cli::is_command_line;
 
+/// how the user does on the command line what `hint` names: an argument, a variable or a command
+pub(crate) fn hint_text(hint: &crate::core::i18n::Hint) -> String {
+    t!(format!("cli.hint.{}", hint.key()), name = hint.name()).to_string()
+}
+
 /// runs the command and gives the exit code of the process
 pub fn run(command: Command) -> i32 {
     // ctrl+c stops a provisioning and removes the files of its run
@@ -62,7 +67,10 @@ pub fn run(command: Command) -> i32 {
             // sakadmin itself is 255, as ssh has it, and never one of the codes of the table
             let remote = matches!(command, ProjectCommand::Ssh { .. });
             tauri::async_runtime::block_on(execute(command)).map_err(|error| match remote {
-                true => SakadminError::new(error.message, crate::core::ssh::SSH_FAILED),
+                true => SakadminError {
+                    exit_code: crate::core::ssh::SSH_FAILED,
+                    ..error
+                },
                 false => error,
             })
         }
@@ -70,7 +78,7 @@ pub fn run(command: Command) -> i32 {
     match result {
         Ok(code) => code,
         Err(error) => {
-            log(Level::Error, &error.message);
+            log(Level::Error, error.text(hint_text));
             error.exit_code
         }
     }

@@ -28,7 +28,7 @@ pub struct Endpoint {
 pub(super) fn endpoint(
     deployment: &DiscoveredDeployment,
     password: &str,
-) -> Result<Endpoint, String> {
+) -> Result<Endpoint, SakadminError> {
     let (url, key) = config_endpoint(deployment, &deployment.name, password)?;
     Ok(Endpoint {
         url,
@@ -49,15 +49,15 @@ pub(super) fn endpoint(
 pub(super) async fn deployment_settings_of(
     deployment: &DiscoveredDeployment,
     password: &str,
-) -> Result<crate::core::config::DeploymentSettings, String> {
+) -> Result<crate::core::config::DeploymentSettings, SakadminError> {
     let endpoint = endpoint(deployment, password)?;
-    crate::core::config::fetch_deployment(
+    Ok(crate::core::config::fetch_deployment(
         &endpoint.url,
         &endpoint.key,
         endpoint.trust,
         endpoint.address,
     )
-    .await
+    .await?)
 }
 
 /// the api of the base domain on the labels and the api key of the password. The password is
@@ -66,15 +66,11 @@ pub(super) fn config_endpoint(
     deployment: &DiscoveredDeployment,
     name: &str,
     password: &str,
-) -> Result<(String, crate::core::keys::ApiKey), String> {
+) -> Result<(String, crate::core::keys::ApiKey), SakadminError> {
     verify_password(deployment, name, password)?;
     let root_domain = deployment.root_domain().ok_or_else(|| {
-        t!(
-            "common.config.no_root_domain",
-            name = name,
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::RootDomain)
-        )
-        .to_string()
+        SakadminError::from(t!("common.config.no_root_domain", name = name).to_string())
+            .with_hint(Hint::RootDomain)
     })?;
     let base = sak_cloud::hetzner::deployment::base_domain(
         name,

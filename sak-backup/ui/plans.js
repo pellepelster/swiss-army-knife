@@ -49,7 +49,7 @@ const KEEP = {
   keepMonthly: $('plan-keep-monthly'),
   keepYearly: $('plan-keep-yearly'),
 };
-const NEW_PLAN_KEEPS = { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 };
+let newPlanKeeps = {};
 
 export function initPlans(pageShell) {
   shell = pageShell;
@@ -67,7 +67,8 @@ export async function showPlans() {
   let repositories = [];
   try {
     host = await thisHost();
-    const [plans, loaded] = await Promise.all([invoke('plans'), invoke('repositories')]);
+    const [plans, loaded, keeps] = await Promise.all([invoke('plans'), invoke('repositories'), invoke('new_plan_keeps')]);
+    newPlanKeeps = keeps;
     repositories = loaded;
     create.disabled = false;
     create.removeAttribute('title');
@@ -216,7 +217,7 @@ function showForm(plan, repositories) {
   const readOnly = plan !== null && plan.host !== host;
   name.value = plan?.name ?? '';
   repositoryOptions(repository, repositories, plan?.repositoryId);
-  for (const [name, field] of Object.entries(KEEP)) field.value = String((plan ?? NEW_PLAN_KEEPS)[name] ?? '');
+  for (const [name, field] of Object.entries(KEEP)) field.value = String((plan ?? newPlanKeeps)[name] ?? '');
   for (const error of form.querySelectorAll('.field-error')) error.textContent = '';
   setStatus(formStatus, '');
   $('plan-host').textContent = readOnly
@@ -331,16 +332,14 @@ form.addEventListener('submit', async (event) => {
   if (!named || paths.length === 0 || keep === null) return;
   setBusy(form, true);
   setStatus(formStatus, text('ui.saving'));
-  // the excludes go along only when there are some, or the plan had some: a SAK instance from before
-  // the excludes refuses a request with a field it does not know
-  const sendsExcludes = Boolean(excludes || excludeCaches || editing?.excludes || editing?.excludeCaches);
   const plan = {
     name: name.value.trim(),
     repositoryId: Number(repository.value),
     host,
     paths,
     ...keep,
-    ...(sendsExcludes ? { excludes, excludeCaches } : {}),
+    excludes,
+    excludeCaches,
   };
   try {
     if (editing) {
@@ -352,16 +351,11 @@ form.addEventListener('submit', async (event) => {
   } catch (error) {
     if (signedOut(error, shell)) return;
     setStatus(formStatus, '');
-    if (sendsExcludes && isMalformed(error)) setFailure(formStatus, text('common.excludes.unsupported'));
+    if (error?.kind === 'excludes_unsupported') setFailure(formStatus, text('common.excludes.unsupported'));
     else saveFailed(error, FIELD_OF, (field) => $(`plan-${field}-error`), formStatus);
   } finally {
     setBusy(form, false);
   }
 });
-
-// the answer of a SAK instance that could not read the request, e.g. one from before the excludes
-function isMalformed(error) {
-  return error?.kind === 'refused' && error.status === 400 && error.errors.some((each) => each.code === 'api.malformed_request');
-}
 
 $('plan-cancel').addEventListener('click', () => showPlans());

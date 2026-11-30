@@ -5,7 +5,8 @@
 
 use crate::core::passwords::{Given, PasswordStore, password_of, run_with};
 use crate::core::restic::{PLAN_TAG, Plan};
-use crate::core::run::{RunError, Runs, failed, prepare};
+use crate::core::run::{RunError, failed, prepare};
+use crate::core::runs::Runs;
 use crate::core::snapshots::{Snapshot, list};
 use sak_desktop_shared::session::SessionManager;
 use std::path::PathBuf;

@@ -1,9 +1,8 @@
-//! what failed, as the window shows it and the command line ends with: a message and the exit
-//! code of the process. Failures a script must tell apart (a root domain that cannot be used, a
+//! what failed, as the window shows it and the command line ends with: a message, what the user
+//! does next (`Hint`) and the exit code of the process. Failures a script must tell apart (a root domain that cannot be used, a
 //! resource of someone else, a refused recreate) have a code of their own
 
-use serde::{Serialize, Serializer};
-use std::fmt;
+use crate::core::i18n::Hint;
 
 /// the command did what it should
 pub const EXIT_OK: i32 = 0;
@@ -28,6 +27,8 @@ pub const EXIT_UPDATE_AVAILABLE: i32 = 7;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SakadminError {
     pub message: String,
+    /// said after the message by the command line or the window, each in its own way (`text`)
+    pub hint: Option<Hint>,
     pub exit_code: i32,
 }
 
@@ -35,7 +36,23 @@ impl SakadminError {
     pub fn new(message: impl ToString, exit_code: i32) -> Self {
         SakadminError {
             message: message.to_string(),
+            hint: None,
             exit_code,
+        }
+    }
+
+    pub fn with_hint(self, hint: Hint) -> Self {
+        SakadminError {
+            hint: Some(hint),
+            ..self
+        }
+    }
+
+    /// the message and its hint as `hint_text` says it. There is no Display: it would lose the hint
+    pub fn text(&self, hint_text: impl Fn(&Hint) -> String) -> String {
+        match &self.hint {
+            Some(hint) => format!("{} {}", self.message, hint_text(hint)),
+            None => self.message.clone(),
         }
     }
 }
@@ -46,34 +63,32 @@ impl From<String> for SakadminError {
     }
 }
 
-impl fmt::Display for SakadminError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-/// the page gets only the message
-impl Serialize for SakadminError {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.message)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn an_error_is_its_message_to_the_page_and_fails_with_one_unless_told() {
+    fn an_error_is_its_message_with_its_hint_and_fails_with_one_unless_told() {
         let error = SakadminError::from("no".to_string());
         assert_eq!(error.exit_code, EXIT_FAILED);
+        assert_eq!(error.text(|_| "hint".to_string()), "no");
+        // the page gets the text with the hint of the window
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
             serde_json::json!("no")
         );
+        let error = SakadminError::new("taken", EXIT_DOMAIN_TAKEN).with_hint(Hint::RootDomain);
+        assert_eq!(error.exit_code, EXIT_DOMAIN_TAKEN);
         assert_eq!(
-            SakadminError::new("taken", EXIT_DOMAIN_TAKEN).to_string(),
-            "taken"
+            error.text(|hint| hint.key().to_string()),
+            "taken root_domain"
+        );
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            serde_json::json!(format!(
+                "taken {}",
+                crate::gui::hint_text(&Hint::RootDomain)
+            ))
         );
     }
 }

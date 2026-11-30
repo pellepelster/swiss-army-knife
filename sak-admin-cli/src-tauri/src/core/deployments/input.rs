@@ -102,32 +102,33 @@ pub fn default_sender(root_domain: &str) -> String {
 }
 
 /// no line break in a value: `backend.env` has one line for each value
-pub(crate) fn check_smtp(smtp: &Smtp) -> Result<(), String> {
+pub(crate) fn check_smtp(smtp: &Smtp) -> Result<(), SakadminError> {
     let host = smtp.host.trim();
     if host.is_empty() || host.len() > MAX_HOST_LEN || host.contains(char::is_whitespace) {
-        return Err(t!(
-            "common.deployments.invalid_smtp_host",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpHost)
-        )
-        .to_string());
+        return Err(
+            SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
+                .with_hint(Hint::SmtpHost),
+        );
     }
     if smtp.port == 0 {
-        return Err(t!("common.deployments.invalid_smtp_port").to_string());
+        return Err(t!("common.deployments.invalid_smtp_port")
+            .to_string()
+            .into());
     }
     if [smtp.username.as_str(), smtp.password.as_str()]
         .iter()
         .any(|value| value.contains(['\n', '\r']))
     {
-        return Err(t!("common.deployments.invalid_smtp_value").to_string());
+        return Err(t!("common.deployments.invalid_smtp_value")
+            .to_string()
+            .into());
     }
     let from = smtp.from.trim();
     if !from.is_empty() && !is_address(from) {
-        return Err(t!(
-            "common.deployments.invalid_smtp_from",
-            from = from,
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpFrom)
+        return Err(SakadminError::from(
+            t!("common.deployments.invalid_smtp_from", from = from).to_string(),
         )
-        .to_string());
+        .with_hint(Hint::SmtpFrom));
     }
     Ok(())
 }

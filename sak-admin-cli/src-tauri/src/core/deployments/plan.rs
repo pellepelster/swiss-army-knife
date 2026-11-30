@@ -70,6 +70,107 @@ pub struct PlannedResource {
     pub(crate) changes: Vec<String>,
 }
 
+impl PlannedResource {
+    /// a row that stays as it is
+    fn unchanged(resource: String, kind: PlannedKind, name: String, status: DiffStatus) -> Self {
+        PlannedResource {
+            resource,
+            kind,
+            name,
+            resource_status: ResourceStatus::of(status),
+            action: None,
+            working: Working::Check,
+            status,
+            keep: false,
+            changes: Vec::new(),
+        }
+    }
+
+    /// the row of a resource of the registry, or of the provisioning, which runs also when it is
+    /// up to date with `force`. A destroy keeps the data volume `volume` without `delete_data`
+    pub(super) fn of(
+        diff: &ResourceDiff,
+        intent: Intent,
+        volume: &str,
+        delete_data: bool,
+        force: bool,
+    ) -> Result<Self, SakadminError> {
+        let keep = intent == Intent::Destroy && !delete_data && diff.resource.name == volume;
+        let provisioning = is_provisioning(&diff.resource);
+        let kind = match ResourceKind::of(&diff.resource) {
+            Some(kind) => PlannedKind::Resource(kind),
+            None if provisioning => PlannedKind::Provisioning,
+            // the registry is built in `Prepared::registry`, of the kinds above only
+            None => {
+                return Err(SakadminError::from(format!(
+                    "{} is of no kind sakadmin knows",
+                    diff.resource.log_text
+                )));
+            }
+        };
+        Ok(PlannedResource {
+            action: if provisioning {
+                Some(if diff.status == DiffStatus::UpToDate && !force {
+                    PlanAction::RunsWhenForced
+                } else {
+                    PlanAction::WillRun
+                })
+            } else {
+                action(intent, diff.status, diff.needs_recreate(), keep, false)
+            },
+            working: working(intent, diff.status, diff.needs_recreate(), false),
+            keep,
+            // a destroy removes everything, so the changes are of no interest
+            changes: match intent {
+                Intent::Destroy => Vec::new(),
+                Intent::Create | Intent::Deploy => diff
+                    .changes
+                    .iter()
+                    .map(|change| change.log_text())
+                    .collect(),
+            },
+            ..Self::unchanged(
+                diff.resource.log_text.clone(),
+                kind,
+                diff.resource.name.clone(),
+                diff.status,
+            )
+        })
+    }
+
+    /// the row of a dns record that the apply removes
+    pub(super) fn of_stale_record(record: &HetznerDnsRecordLookup, intent: Intent) -> Self {
+        PlannedResource {
+            action: action(intent, DiffStatus::UpToDate, false, false, true),
+            working: working(intent, DiffStatus::UpToDate, false, true),
+            ..Self::unchanged(
+                record.log_text(),
+                PlannedKind::Resource(ResourceKind::DnsRecord),
+                record.resource_ref().name,
+                DiffStatus::UpToDate,
+            )
+        }
+    }
+
+    /// the row of a duplicate the deployment does not use: a deploy and a destroy leave it
+    pub(super) fn of_left_out(
+        left_out: &sak_cloud::hetzner::deployment::LeftOut,
+        intent: Intent,
+    ) -> Self {
+        PlannedResource {
+            action: (intent == Intent::Destroy).then_some(PlanAction::WillKeep),
+            keep: intent == Intent::Destroy,
+            changes: vec![t!("common.plan.left_out").to_string()],
+            ..Self::unchanged(
+                format!("{} '{}'", key(&left_out.kind), left_out.name),
+                PlannedKind::Resource(left_out.kind),
+                left_out.name.clone(),
+                DiffStatus::Duplicate,
+            )
+        }
+    }
+}
+
 /// a kind of the cloud, or the provisioning of the server; its text is
 /// `common.deployments.resource.<kind>`
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]

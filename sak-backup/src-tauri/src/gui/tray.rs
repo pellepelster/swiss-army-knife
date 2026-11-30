@@ -5,7 +5,8 @@
 //! the run goes on; that needs a tray that shows the icon, without one (e.g. GNOME without an
 //! extension) the window closes as without the tray. Quit asks first while something runs
 
-use crate::core::run::{self, RunEvent, Runs};
+use crate::core::run::RunEvent;
+use crate::core::runs::{self, Runs};
 use rust_i18n::t;
 use std::sync::Mutex;
 use tauri::image::Image;
@@ -166,7 +167,7 @@ fn quit_app(app: &AppHandle) {
             let app = app.clone();
             move |confirmed| {
                 if confirmed {
-                    run::cancel(&app.state::<Runs>());
+                    runs::cancel(&app.state::<Runs>());
                     app.exit(0);
                 }
             }

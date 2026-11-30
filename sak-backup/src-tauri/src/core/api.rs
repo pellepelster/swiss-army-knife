@@ -38,22 +38,25 @@ pub async fn plans(sessions: &SessionManager) -> Result<Vec<Value>, ApiError> {
     api::all(sessions, PLANS).await
 }
 
-pub async fn create_plan(sessions: &SessionManager, plan: &Value) -> Result<Value, ApiError> {
-    api::call(sessions, reqwest::Method::POST, PLANS, Some(plan)).await
-}
-
-pub async fn update_plan(
-    sessions: &SessionManager,
-    id: u64,
-    plan: &Value,
-) -> Result<Value, ApiError> {
+/// the backup plan `id`
+pub(crate) async fn plan(sessions: &SessionManager, id: u64) -> Result<Value, ApiError> {
     api::call(
         sessions,
-        reqwest::Method::PUT,
+        reqwest::Method::GET,
         &format!("{PLANS}/{id}"),
-        Some(plan),
+        None,
     )
     .await
+}
+
+/// `method` of `path` with `body`
+pub(crate) async fn send(
+    sessions: &SessionManager,
+    method: reqwest::Method,
+    path: &str,
+    body: &Value,
+) -> Result<Value, ApiError> {
+    api::call(sessions, method, path, Some(body)).await
 }
 
 /// deletes the backup plan `id`; its repository and its snapshots stay

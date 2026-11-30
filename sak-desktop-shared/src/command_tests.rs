@@ -52,13 +52,11 @@ pub fn registered(handler: &str) -> Vec<String> {
         .collect()
 }
 
-/// the source of the commands of a module of this crate an app registers (`window`, `update`,
-/// `checks`)
+/// the source of the commands of a module of this crate an app registers (`window`, `commands`)
 pub fn shared_source(module: &str) -> Option<&'static str> {
     match module {
-        "checks" => Some(include_str!("checks.rs")),
         "window" => Some(include_str!("window.rs")),
-        "update" => Some(include_str!("update.rs")),
+        "commands" => Some(include_str!("commands.rs")),
         _ => None,
     }
 }
@@ -354,9 +352,9 @@ mod tests {
             Some(set(&["address", "on_code"]))
         );
         assert_eq!(arguments(window, "logout"), Some(set(&[])));
-        let update = shared_source("update").unwrap();
+        let commands = shared_source("commands").unwrap();
         for command in ["version", "check_update", "install_update"] {
-            assert_eq!(arguments(update, command), Some(set(&[])), "{command}");
+            assert_eq!(arguments(commands, command), Some(set(&[])), "{command}");
         }
         assert_eq!(shared_source("session"), None);
     }

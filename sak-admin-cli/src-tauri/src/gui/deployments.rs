@@ -53,10 +53,8 @@ fn checked_url(known: &HashSet<String>, url: &str) -> Result<Url, String> {
 
 /// checks a name when the user leaves its field; the message when the name is not valid
 #[tauri::command]
-pub fn check_name(name: String) -> Result<(), String> {
-    crate::core::deployments::checked_name(&name)
-        .map(|_| ())
-        .map_err(|error| error.message)
+pub fn check_name(name: String) -> Result<(), SakadminError> {
+    crate::core::deployments::checked_name(&name).map(|_| ())
 }
 
 /// sends a test e-mail to `to` with the mail server of the form, from this machine, as the
@@ -67,7 +65,7 @@ pub async fn send_test_mail(
     name: String,
     root_domain: String,
     to: String,
-) -> Result<String, String> {
+) -> Result<String, SakadminError> {
     let mail = crate::core::smtp::TestMail {
         name: &name,
         root_domain: &root_domain,
@@ -299,11 +297,10 @@ pub async fn check_deployment_password(
     name: String,
     // wiped when the command ends (SEC-24)
     password: Zeroizing<String>,
-) -> Result<(), String> {
+) -> Result<(), SakadminError> {
     manager
         .check_password(tokens.tokens(), &name, &password)
         .await
-        .map_err(|error| error.message)
 }
 
 #[tauri::command]

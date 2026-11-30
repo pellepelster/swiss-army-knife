@@ -4,6 +4,7 @@
 
 use crate::core::deployments::DeploymentManager;
 use crate::core::error::SakadminError;
+use crate::core::i18n::Hint;
 use crate::core::providers::ProviderType;
 use crate::core::sak_backend;
 use crate::core::ssh::{Sessions, SshTarget};
@@ -203,17 +204,22 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// the answer as lines; `reboot_hint` follows an update after which a reboot is pending, it
-    /// names what reboots in the command line or in the window
-    pub fn lines(&self, name: &str, reboot_hint: &str) -> Vec<Line> {
+    /// the answer as lines; a hint follows an update after which a reboot is pending, `hint_text`
+    /// says it the way of the command line or of the window
+    pub fn lines(&self, name: &str, hint_text: &dyn Fn(&Hint) -> String) -> Vec<Line> {
+        let reboot = || {
+            Line::warn(hint_text(&Hint::Reboot {
+                name: name.to_string(),
+            }))
+        };
         match self {
             Answer::Status(status) => status_lines(name, status),
             Answer::Update { update, then } => {
                 let mut lines = update_lines(name, update);
                 match then {
                     // what followed says itself whether a reboot is still pending
-                    Some(then) => lines.extend(then.lines(name, reboot_hint)),
-                    None if update.reboot_pending => lines.push(Line::warn(reboot_hint)),
+                    Some(then) => lines.extend(then.lines(name, hint_text)),
+                    None if update.reboot_pending => lines.push(reboot()),
                     None => {}
                 }
                 lines
@@ -221,7 +227,7 @@ impl Answer {
             Answer::RestartServices(restart) => {
                 let mut lines = restart_lines(restart);
                 if restart.reboot_pending {
-                    lines.push(Line::warn(reboot_hint));
+                    lines.push(reboot());
                 }
                 lines
             }
@@ -605,7 +611,7 @@ mod tests {
             booted_at: "2026-10-21T04:00:12Z".to_string(),
         };
         let lines: Vec<String> = Answer::Status(status)
-            .lines("alpha", "HINT")
+            .lines("alpha", &|_| "HINT".to_string())
             .into_iter()
             .map(|line| line.text)
             .collect();
@@ -626,7 +632,7 @@ mod tests {
             update: update.clone(),
             then: None,
         }
-        .lines("alpha", "HINT")
+        .lines("alpha", &|_| "HINT".to_string())
         .into_iter()
         .map(|line| line.text)
         .collect();
@@ -650,7 +656,7 @@ mod tests {
                 update: nothing,
                 then: None
             }
-            .lines("alpha", "HINT")[0]
+            .lines("alpha", &|_| "HINT".to_string())[0]
                 .text,
             "All packages of alpha are up-to-date."
         );
@@ -668,7 +674,7 @@ mod tests {
             update,
             then: Some(Box::new(Answer::RestartServices(restart))),
         }
-        .lines("alpha", "HINT");
+        .lines("alpha", &|_| "HINT".to_string());
         let texts: Vec<&str> = lines[3..].iter().map(|line| line.text.as_str()).collect();
         assert_eq!(
             texts,
@@ -690,7 +696,8 @@ mod tests {
             reasons: vec![],
         };
         assert_eq!(
-            Answer::RestartServices(nothing_to_restart).lines("alpha", "HINT")[0].text,
+            Answer::RestartServices(nothing_to_restart).lines("alpha", &|_| "HINT".to_string())[0]
+                .text,
             "No service runs old libraries, none was restarted."
         );
 
@@ -706,7 +713,7 @@ mod tests {
             back: true,
         };
         assert_eq!(
-            waited.lines("alpha", "HINT")[0].text,
+            waited.lines("alpha", &|_| "HINT".to_string())[0].text,
             "The SAK instance alpha answers again."
         );
         let not_waited = Answer::Reboot {
@@ -714,7 +721,7 @@ mod tests {
             back: false,
         };
         assert_eq!(
-            not_waited.lines("alpha", "HINT")[0].text,
+            not_waited.lines("alpha", &|_| "HINT".to_string())[0].text,
             "The SAK instance alpha is stopped, its server reboots at 2026-10-30T04:00:05Z."
         );
     }

@@ -1,6 +1,7 @@
 //! the check of a hetzner token, through the client of sak-cloud (`HetznerApi`), the one client of
 //! the hetzner api sakadmin has
 
+use crate::core::config::with_causes;
 use crate::core::encoding::{random, random_hex};
 use ed25519_dalek::SigningKey;
 use rust_i18n::t;
@@ -61,9 +62,11 @@ fn refused(error: ApiError) -> String {
             code: ErrorCode::Forbidden,
             ..
         } => t!("common.providers.hetzner.forbidden").to_string(),
-        ApiError::Request { source, .. } => {
-            t!("common.providers.hetzner.unreachable", error = source).to_string()
-        }
+        ApiError::Request { source, .. } => t!(
+            "common.providers.hetzner.unreachable",
+            error = with_causes(source)
+        )
+        .to_string(),
         _ => t!("common.providers.hetzner.refused", error = message(&error)).to_string(),
     }
 }
@@ -72,7 +75,7 @@ fn refused(error: ApiError) -> String {
 fn message(error: &ApiError) -> String {
     match error {
         ApiError::Api { message, .. } => message.clone(),
-        other => other.to_string(),
+        other => with_causes(other),
     }
 }
 

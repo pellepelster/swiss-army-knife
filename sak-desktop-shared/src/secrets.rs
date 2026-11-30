@@ -2,7 +2,7 @@
 //! the system, one entry per address, never a file. Without a keychain the operations fail and
 //! the session stays in memory only
 
-use crate::session::Address;
+use crate::address::Address;
 use std::collections::HashMap;
 use std::sync::Mutex;
 

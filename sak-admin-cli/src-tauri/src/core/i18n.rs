@@ -1,23 +1,6 @@
-use rust_i18n::t;
-use std::sync::OnceLock;
-
-/// which of the two sakadmin is: the command line or the window. A text of core that tells the user
-/// what to do next says it the way of the one that runs (`hint`)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Frontend {
-    CommandLine,
-    Window,
-}
-
-static FRONTEND: OnceLock<Frontend> = OnceLock::new();
-
-/// sets the frontend, once, when sakadmin starts; without, the command line
-pub fn set_frontend(frontend: Frontend) {
-    let _ = FRONTEND.set(frontend);
-}
-
-/// what the user gives when a deploy lacks it, each said by the frontend in its own way
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// what the user does next, e.g. what they give when a deploy lacks it. Core names it only; the
+/// command line and the window each say it in their own way (`cli::hint_text`, `gui::hint_text`)
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hint {
     UserMode,
     SmtpHost,
@@ -26,24 +9,33 @@ pub enum Hint {
     RootDomain,
     SmtpPassword,
     SmtpFrom,
+    /// a reboot of the server of the deployment `name` is pending
+    Reboot {
+        name: String,
+    },
 }
 
-/// how the user gives what `hint` names, in the frontend that runs: an argument or a variable on
-/// the command line, a field of the form in the window, or the command line where the window cannot
-pub fn hint(hint: Hint) -> String {
-    let frontend = FRONTEND.get().copied().unwrap_or(Frontend::CommandLine);
-    let name = match hint {
-        Hint::UserMode => "user_mode",
-        Hint::SmtpHost => "smtp_host",
-        Hint::AdminEmail => "admin_email",
-        Hint::AdminEmailSingle => "admin_email_single",
-        Hint::RootDomain => "root_domain",
-        Hint::SmtpPassword => "smtp_password",
-        Hint::SmtpFrom => "smtp_from",
-    };
-    match frontend {
-        Frontend::CommandLine => t!(format!("cli.hint.{name}")).to_string(),
-        Frontend::Window => t!(format!("ui.hint.{name}")).to_string(),
+impl Hint {
+    /// the last part of the key of its text, `cli.hint.<key>` and `ui.hint.<key>`
+    pub fn key(&self) -> &'static str {
+        match self {
+            Hint::UserMode => "user_mode",
+            Hint::SmtpHost => "smtp_host",
+            Hint::AdminEmail => "admin_email",
+            Hint::AdminEmailSingle => "admin_email_single",
+            Hint::RootDomain => "root_domain",
+            Hint::SmtpPassword => "smtp_password",
+            Hint::SmtpFrom => "smtp_from",
+            Hint::Reboot { .. } => "reboot",
+        }
+    }
+
+    /// the name of the deployment it is about, for its text; empty for a hint that names none
+    pub fn name(&self) -> &str {
+        match self {
+            Hint::Reboot { name } => name,
+            _ => "",
+        }
     }
 }
 
@@ -65,35 +57,30 @@ mod tests {
 
     #[test]
     fn a_hint_has_a_text_for_the_command_line_and_the_window() {
+        let name = "alpha".to_string();
+        let texts = keys("en");
         for hint in [
             Hint::UserMode,
             Hint::SmtpHost,
             Hint::AdminEmail,
+            Hint::AdminEmailSingle,
             Hint::RootDomain,
             Hint::SmtpPassword,
             Hint::SmtpFrom,
+            Hint::Reboot { name },
         ] {
-            let name = format!("{hint:?}");
-            let texts = keys("en");
-            let snake: String = name
-                .chars()
-                .enumerate()
-                .flat_map(|(at, c)| {
-                    let lower = c.to_ascii_lowercase();
-                    if c.is_uppercase() && at > 0 {
-                        vec!['_', lower]
-                    } else {
-                        vec![lower]
-                    }
-                })
-                .collect();
-            for frontend in ["cli", "ui"] {
-                let key = format!("{frontend}.hint.{snake}");
+            for face in ["cli", "ui"] {
+                let key = format!("{face}.hint.{}", hint.key());
                 assert!(texts.contains(&key), "{key}");
             }
         }
-        // the command line names its argument, before a frontend is set
-        assert!(hint(Hint::UserMode).contains("--user-mode"));
+        // each face says it its own way
+        assert!(crate::cli::hint_text(&Hint::UserMode).contains("--user-mode"));
+        assert!(!crate::gui::hint_text(&Hint::UserMode).contains("--user-mode"));
+        let reboot = Hint::Reboot {
+            name: "alpha".to_string(),
+        };
+        assert!(crate::cli::hint_text(&reboot).contains("maintenance reboot alpha"));
     }
 
     #[test]

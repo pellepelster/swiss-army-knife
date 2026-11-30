@@ -3,7 +3,9 @@
 //! (BACKUP-2), nor the password of SAK_BACKUP_REPO_PASSWORD or a kept one (BACKUP-3)
 
 use crate::core::passwords::{Given, PasswordStore};
-use crate::core::run::{RunError, RunEvent, RunSummary, Runs};
+use crate::core::plans::{Keeps, PlanError, PlanValues};
+use crate::core::run::{RunError, RunEvent, RunSummary};
+use crate::core::runs::{self, Runs};
 use crate::core::snapshots::Snapshots;
 use crate::core::{api, passwords, presets, restore, run, snapshots};
 use rust_i18n::t;
@@ -43,18 +45,24 @@ pub async fn plans(sessions: State<'_, SessionManager>) -> Result<Vec<Value>, Ap
 #[tauri::command]
 pub async fn create_plan(
     sessions: State<'_, SessionManager>,
-    plan: Value,
-) -> Result<Value, ApiError> {
-    api::create_plan(&sessions, &plan).await
+    plan: PlanValues,
+) -> Result<Value, PlanError> {
+    crate::core::plans::create(&sessions, &plan).await
 }
 
 #[tauri::command]
 pub async fn update_plan(
     sessions: State<'_, SessionManager>,
     id: u32,
-    plan: Value,
-) -> Result<Value, ApiError> {
-    api::update_plan(&sessions, u64::from(id), &plan).await
+    plan: PlanValues,
+) -> Result<Value, PlanError> {
+    crate::core::plans::update(&sessions, u64::from(id), &plan).await
+}
+
+/// what the form of a new backup plan starts with
+#[tauri::command]
+pub fn new_plan_keeps() -> Keeps {
+    Keeps::NEW_PLAN
 }
 
 /// deletes a backup plan of this computer (BACKUP-5); its repository and its snapshots stay
@@ -146,7 +154,7 @@ pub async fn run_backup(
 
 #[tauri::command]
 pub fn cancel_backup(runs: State<'_, Runs>) {
-    run::cancel(&runs);
+    runs::cancel(&runs);
 }
 
 /// the checks of core on the splash screen (sak_desktop_shared::checks): each event goes to the
@@ -155,11 +163,11 @@ pub fn cancel_backup(runs: State<'_, Runs>) {
 pub async fn run_checks(on_event: Channel<CheckEvent<()>>) -> Result<(), String> {
     let channel = on_event.clone();
     checks::run_all(crate::core::checks::checks(), move |event| {
-        checks::send(&channel, event)
+        sak_desktop_shared::commands::send(&channel, event)
     })
     .await
     .inspect_err(|text| eprintln!("{text}"))?;
-    checks::send(&on_event, CheckEvent::Finished { next: () })
+    sak_desktop_shared::commands::send(&on_event, CheckEvent::Finished { next: () })
 }
 
 /// the presets of excludes of this computer, each with its name and its patterns (core/presets.rs)
@@ -168,19 +176,20 @@ pub fn exclude_presets() -> Vec<presets::Preset> {
     presets::presets(presets::System::this())
 }
 
-/// the excludes of a file the user picked, e.g. one of restic of before; at most the size a plan
-/// takes
+/// the excludes with the preset `id` of this computer added (core/presets.rs)
 #[tauri::command]
-pub fn read_excludes(path: String) -> Result<String, String> {
-    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
-    if bytes.len() > MAX_EXCLUDES_BYTES {
-        return Err(t!("ui.excludes.file_too_large", max = MAX_EXCLUDES_BYTES).to_string());
+pub fn add_exclude_preset(excludes: String, id: String) -> String {
+    match presets::preset(presets::System::this(), &id) {
+        Some(preset) => presets::add(&excludes, &preset),
+        None => excludes,
     }
-    String::from_utf8(bytes).map_err(|_| t!("ui.excludes.file_not_text").to_string())
 }
 
-/// the bytes of excludes a backup plan takes (ResticBackupPlanService of sak-backend)
-const MAX_EXCLUDES_BYTES: usize = 65536;
+/// the excludes of a file the user picked (core/excludes.rs)
+#[tauri::command]
+pub fn read_excludes(path: PathBuf) -> Result<String, String> {
+    crate::core::excludes::read_file(&path)
+}
 
 /// starts sakbackup again, the binary it was started from, which an update replaced
 /// (sak_desktop_shared::update). Refused while a backup, a restore or a delete of a snapshot goes

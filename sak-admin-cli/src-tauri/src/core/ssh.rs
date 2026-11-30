@@ -257,10 +257,12 @@ impl SessionContainer {
             .stdout(Stdio::null())
             .status()
             .map_err(|error| {
-                t!("cli.ssh_not_started", runtime = runtime, error = error).to_string()
+                t!("common.ssh.not_started", runtime = runtime, error = error).to_string()
             })?;
         if !status.success() {
-            return Err(t!("cli.ssh_not_started", runtime = runtime, error = status).to_string());
+            return Err(
+                t!("common.ssh.not_started", runtime = runtime, error = status).to_string(),
+            );
         }
         // a stop while the container started removed nothing: the drop removes it
         if stopped(&container.name) {
@@ -281,7 +283,7 @@ impl SessionContainer {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         Err(t!(
-            "cli.ssh_not_started",
+            "common.ssh.not_started",
             runtime = runtime,
             error = "ssh-agent"
         )

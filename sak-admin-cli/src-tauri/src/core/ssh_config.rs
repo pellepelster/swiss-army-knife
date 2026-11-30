@@ -49,7 +49,7 @@ fn write_new(path: &Path, content: &str) -> Result<(), String> {
     }
     let failed = |error: std::io::Error| {
         t!(
-            "cli.ssh_config_not_written",
+            "common.ssh.config_not_written",
             path = path.display(),
             error = error
         )
@@ -65,7 +65,7 @@ fn write_new(path: &Path, content: &str) -> Result<(), String> {
 pub fn write(name: &str, target: &SshTarget, directory: &Path) -> Result<PathBuf, String> {
     let directory = std::path::absolute(directory).map_err(|error| {
         t!(
-            "cli.ssh_config_not_written",
+            "common.ssh.config_not_written",
             path = directory.display(),
             error = error
         )
@@ -73,7 +73,11 @@ pub fn write(name: &str, target: &SshTarget, directory: &Path) -> Result<PathBuf
     })?;
     // ssh reads a path in quotes to the next quote, and a line break would start a new option
     if directory.to_string_lossy().contains(['"', '\n', '\r']) {
-        return Err(t!("cli.ssh_config_bad_directory", path = directory.display()).to_string());
+        return Err(t!(
+            "common.ssh.config_bad_directory",
+            path = directory.display()
+        )
+        .to_string());
     }
     let files = [
         (PRIVATE_KEY, target.client_key.private_key()),
@@ -86,7 +90,7 @@ pub fn write(name: &str, target: &SshTarget, directory: &Path) -> Result<PathBuf
     ];
     if let Some((existing, _)) = files.iter().find(|(file, _)| directory.join(file).exists()) {
         return Err(t!(
-            "cli.ssh_config_exists",
+            "common.ssh.config_exists",
             path = directory.join(existing).display()
         )
         .to_string());
@@ -101,7 +105,7 @@ pub fn write(name: &str, target: &SshTarget, directory: &Path) -> Result<PathBuf
         }
         builder.create(&directory).map_err(|error| {
             t!(
-                "cli.ssh_config_not_written",
+                "common.ssh.config_not_written",
                 path = directory.display(),
                 error = error
             )

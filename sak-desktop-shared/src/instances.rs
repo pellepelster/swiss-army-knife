@@ -3,7 +3,7 @@
 //! for the user (ACCEPTED-RISKS.md). A file that does not read is no instance, the next sign-in
 //! writes it anew
 
-use crate::session::Address;
+use crate::address::Address;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};

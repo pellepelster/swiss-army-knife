@@ -1,0 +1,365 @@
+//! with the restic of the machine (TEST-2), on a local repository: what the REST backend adds is in
+//! the integration test of the backend (ResticRestIntegrationTest)
+
+use super::*;
+use crate::core::runs::{cancel, lock_in};
+use std::process::Command;
+
+fn dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sak-backup-run-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("backup");
+    let source = work.join("documents");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(source.join("letter.txt"), "Dear restic").unwrap();
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let paths = vec![
+        source.to_string_lossy().into_owned(),
+        work.join("gone").to_string_lossy().into_owned(),
+    ];
+    let runs = Runs::default();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    let on_event = move |event: RunEvent| seen.lock().unwrap().push(event);
+    let restic = |password| Restic {
+        program: &program,
+        repository: &repository,
+        password,
+    };
+    let plan = Plan {
+        id: 7,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+
+    let first = run_restic(&runs, &restic("a password"), &plan, true, on_event.clone()).unwrap();
+    assert_eq!((first.files_new, first.files_changed), (1, 0));
+    assert!(first.data_added > 0);
+    assert_eq!(first.snapshot_id.len(), 64);
+    {
+        let events = events.lock().unwrap();
+        assert!(matches!(events.first(), Some(RunEvent::Initializing)));
+        assert!(events.iter().any(
+            |event| matches!(event, RunEvent::Skipped { message } if message.contains("gone"))
+        ));
+    }
+
+    std::fs::write(source.join("letter.txt"), "Dear restic, again").unwrap();
+    let second = run_restic(&runs, &restic("a password"), &plan, false, on_event.clone()).unwrap();
+    assert_eq!((second.files_new, second.files_changed), (0, 1));
+
+    assert_eq!(
+        run_restic(&runs, &restic("wrong"), &plan, false, on_event.clone()),
+        Err(RunError::WrongPassword)
+    );
+    // the snapshots, the newest first, with the host and the paths
+    let snapshots = crate::core::snapshots::list(&restic("a password")).unwrap();
+    assert_eq!(snapshots.len(), 2);
+    assert_eq!(snapshots[0].id, second.snapshot_id);
+    assert_eq!(snapshots[1].id, first.snapshot_id);
+    assert_eq!(snapshots[0].hostname, "annas-laptop");
+    // each has the tag of its plan
+    assert_eq!(snapshots[0].tags, ["sak-plan-7"]);
+    assert_eq!(
+        snapshots[0].paths,
+        vec![source.to_string_lossy().into_owned()]
+    );
+    assert_eq!(
+        crate::core::snapshots::list(&restic("wrong")),
+        Err(RunError::WrongPassword)
+    );
+    // a snapshot deleted, the other stays; an unknown one is told apart
+    crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id).unwrap();
+    let left = crate::core::snapshots::list(&restic("a password")).unwrap();
+    assert_eq!(
+        left.iter().map(|snapshot| &snapshot.id).collect::<Vec<_>>(),
+        [&second.snapshot_id]
+    );
+    assert_eq!(
+        crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id),
+        Err(RunError::UnknownSnapshot)
+    );
+    // that the file of the paths goes is the_paths_are_in_a_file_only_the_user_reads_which_goes_when_dropped
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+// BK-1, BK-2 of the review: plans that share a path, one with the same paths, and a snapshot made
+// by hand
+#[test]
+fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("plans");
+    let (a, b) = (work.join("a"), work.join("b"));
+    for folder in [&a, &b] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("file.txt"), "0").unwrap();
+    }
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    let path = |folder: &PathBuf| folder.to_string_lossy().into_owned();
+    let (only_a, a_and_b) = (vec![path(&a)], vec![path(&a), path(&b)]);
+    let plan = |id, paths| Plan {
+        id,
+        host: "annas-laptop",
+        paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let (documents, everything, twin) = (plan(1, &only_a), plan(2, &a_and_b), plan(3, &only_a));
+    let runs = Runs::default();
+    restic.init().unwrap();
+    let mut newest = String::new();
+    for round in 1..=3 {
+        std::fs::write(a.join("file.txt"), round.to_string()).unwrap();
+        newest = run_restic(&runs, &restic, &documents, false, |_| {})
+            .unwrap()
+            .snapshot_id;
+        // the others are newer than the newest of the plan
+        for other in [&everything, &twin] {
+            run_restic(&runs, &restic, other, false, |_| {}).unwrap();
+        }
+    }
+    // one made by hand, of the computer and the path, without a tag
+    let by_hand = restic
+        .command()
+        .args(["backup", "--host", "annas-laptop"])
+        .arg(&a)
+        .output()
+        .unwrap();
+    assert!(by_hand.status.success());
+
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    assert_eq!(
+        restic.expire(&documents, &keep, &|command| command
+            .output()
+            .map_err(failed)),
+        Ok(2)
+    );
+    let snapshots = crate::core::snapshots::list(&restic).unwrap();
+    let of = |tag: &str| {
+        snapshots
+            .iter()
+            .filter(|snapshot| snapshot.tags.iter().any(|each| each == tag))
+            .count()
+    };
+    assert_eq!(
+        (of("sak-plan-1"), of("sak-plan-2"), of("sak-plan-3")),
+        (1, 3, 3)
+    );
+    assert_eq!(
+        snapshots
+            .iter()
+            .filter(|snapshot| snapshot.tags.is_empty())
+            .count(),
+        1
+    );
+    // a second time there is nothing to remove
+    assert_eq!(
+        restic.expire(&documents, &keep, &|command| command
+            .output()
+            .map_err(failed)),
+        Ok(0)
+    );
+
+    // a restore takes the newest of the plan, though the others are newer and have its path
+    let chosen = crate::core::restore::newest_of(&snapshots, &documents).unwrap();
+    assert_eq!(chosen.id, newest);
+    let target = work.join("restored");
+    assert_eq!(restic.restore(&chosen.id, &target), Ok(vec![]));
+    let below = |folder: &PathBuf| target.join(folder.strip_prefix("/").unwrap());
+    assert_eq!(
+        std::fs::read_to_string(below(&a).join("file.txt")).unwrap(),
+        "3"
+    );
+    assert!(!below(&b).exists());
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("cancel");
+    let source = work.join("documents");
+    std::fs::create_dir_all(&source).unwrap();
+    // random, so restic needs a while for it
+    let mut random = vec![0u8; 256 * 1024 * 1024];
+    getrandom::fill(&mut random).unwrap();
+    std::fs::write(source.join("big.bin"), &random).unwrap();
+    drop(random);
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let paths = vec![source.to_string_lossy().into_owned()];
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let path_files = || -> std::collections::BTreeSet<PathBuf> {
+        std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.starts_with("sak-backup-") && name.ends_with(".paths")
+            })
+            .collect()
+    };
+    let before = path_files();
+
+    let runs = Runs::default();
+    // cancelled once restic runs
+    let canceller = std::thread::spawn({
+        let runs = runs.clone();
+        move || {
+            while runs.0.child.lock().unwrap().is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            cancel(&runs);
+        }
+    });
+    assert_eq!(
+        run_restic(&runs, &restic, &plan, true, |_| {}),
+        Err(RunError::Cancelled)
+    );
+    canceller.join().unwrap();
+    // the file of the paths is gone with its run; another test may have one of its own meanwhile
+    let left: Vec<_> = path_files()
+        .difference(&before)
+        .filter(|path| path.exists())
+        .cloned()
+        .collect();
+    assert!(
+        left.iter().all(|path| !std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .contains(&paths[0])),
+        "{left:?}"
+    );
+
+    // the next run backs up all of it, and restic finds the repository fine
+    let summary = run_restic(&runs, &restic, &plan, false, |_| {}).unwrap();
+    assert_eq!(summary.snapshot_id.len(), 64);
+    let check = restic.command().arg("check").output().unwrap();
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn a_repository_is_locked_for_one_sakbackup_at_a_time() {
+    let dir = std::env::temp_dir().join(format!(
+        "sakbackup-locks-test-{}-{}",
+        std::process::id(),
+        Instant::now().elapsed().as_nanos()
+    ));
+    let account = "https://api.example.org/restic/3/";
+    let held = lock_in(&dir, account).unwrap();
+    // another sakbackup (another open of the file) is refused, another repository is not
+    assert_eq!(
+        lock_in(&dir, account).unwrap_err(),
+        RunError::RunningElsewhere
+    );
+    let other = lock_in(&dir, "https://api.example.org/restic/4/").unwrap();
+    // the run ends, its lock goes with it
+    drop(held);
+    let again = lock_in(&dir, account).unwrap();
+    drop((other, again));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_cancel_before_restic_is_seen_and_the_run_is_one_until_it_ends() {
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    // the instance is asked, no restic runs yet: a second one is refused, a cancel counts
+    assert!(runs.is_running());
+    assert!(matches!(runs.begin(), Err(RunError::Running)));
+    cancel(&runs);
+    assert!(run.cancelled());
+    assert_eq!(
+        run.output(&mut Command::new("true")).unwrap_err(),
+        RunError::Cancelled
+    );
+    drop(run);
+    assert!(!runs.is_running());
+    // the next run begins without the cancel of the last one
+    assert!(!runs.begin().unwrap().cancelled());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancel_stops_a_command_of_the_expiry() {
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    let canceller = std::thread::spawn({
+        let runs = runs.clone();
+        move || {
+            while runs.0.child.lock().unwrap().is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            cancel(&runs);
+        }
+    });
+    let started = Instant::now();
+    let mut command = Command::new("sleep");
+    command.arg("30");
+    assert_eq!(run.output(&mut command).unwrap_err(), RunError::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    canceller.join().unwrap();
+    assert!(runs.0.child.lock().unwrap().is_none());
+    // without a cancel it gives the output of the command
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    let mut command = Command::new("echo");
+    command.arg("forgotten");
+    let output = run.output(&mut command).unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "forgotten\n");
+}
+
+#[test]
+fn one_run_at_a_time() {
+    let runs = Runs::default();
+    runs.0.starting.store(true, Ordering::SeqCst);
+    assert_eq!(
+        run_restic(
+            &runs,
+            &Restic {
+                program: std::path::Path::new("restic"),
+                repository: "/nowhere",
+                password: "p",
+            },
+            &Plan {
+                id: 1,
+                host: "h",
+                paths: &[],
+                excludes: &crate::core::excludes::NO_EXCLUDES,
+            },
+            false,
+            |_| {}
+        ),
+        Err(RunError::Running)
+    );
+}

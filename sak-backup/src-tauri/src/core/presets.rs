@@ -2,6 +2,7 @@
 //! copy into its excludes, which it then keeps as its own. The app offers those of the system it runs
 //! on, the one of the backup plans it changes (BACKUP-5)
 
+use crate::core::excludes::lines;
 use rust_i18n::t;
 use serde::Serialize;
 
@@ -56,19 +57,24 @@ pub fn preset(system: System, id: &str) -> Option<Preset> {
     presets(system).into_iter().find(|preset| preset.id == id)
 }
 
-/// the preset as lines of excludes: its name as a comment, then its patterns
-pub fn as_excludes(preset: &Preset) -> String {
-    std::iter::once(format!("### {}", preset.name))
-        .chain(preset.patterns.iter().map(|pattern| pattern.to_string()))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn lines(text: &'static str) -> Vec<&'static str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
+/// `excludes` with the preset at its end: its name as a comment, then its patterns that are not
+/// there yet; as it is when all are
+pub fn add(excludes: &str, preset: &Preset) -> String {
+    let there = lines(excludes);
+    let missing: Vec<&str> = preset
+        .patterns
+        .iter()
+        .copied()
+        .filter(|pattern| !there.contains(pattern))
+        .collect();
+    if missing.is_empty() {
+        return excludes.to_string();
+    }
+    let added = format!("### {}\n{}", preset.name, missing.join("\n"));
+    match excludes.trim_end() {
+        "" => added,
+        before => format!("{before}\n\n{added}"),
+    }
 }
 
 fn file(system: System, id: &str) -> &'static str {
@@ -131,11 +137,19 @@ mod tests {
     fn a_preset_is_copied_with_its_name_as_a_comment() {
         let caches = preset(System::Linux, "caches").unwrap();
         assert_eq!(caches.name, "Caches and trash");
-        let excludes = as_excludes(&caches);
+        let excludes = add("", &caches);
         assert!(
             excludes.starts_with("### Caches and trash\n$HOME/.cache\n"),
             "{excludes}"
         );
+        // only what is missing, after a blank line; nothing when all is there
+        assert_eq!(add(&excludes, &caches), excludes);
+        let added = add("$HOME/.cache\n\n", &caches);
+        assert!(
+            added.starts_with("$HOME/.cache\n\n### Caches and trash\n"),
+            "{added}"
+        );
+        assert_eq!(added.matches("$HOME/.cache\n").count(), 1, "{added}");
         assert_eq!(preset(System::Linux, "nothing"), None);
     }
 }

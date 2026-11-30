@@ -5,19 +5,25 @@
 // the texts of locales/, generated from `desktop_shared` of i18n/texts.yml
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod address;
 pub mod api;
 pub mod checks;
 pub mod cli;
 pub mod command_tests;
+#[cfg(feature = "tauri")]
+pub mod commands;
 pub mod desktop;
 pub mod encoding;
 pub mod errors;
 pub mod i18n;
+pub mod install;
 pub mod instances;
+pub mod loopback;
 pub mod secrets;
 pub mod session;
 pub mod sigstore;
 pub mod update;
+#[cfg(feature = "tauri")]
 pub mod window;
 
 /// the version of SAK the app is built as (`VERSION` of the build, build.rs): the tag of a release

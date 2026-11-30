@@ -4,10 +4,11 @@
 //! and its cosign signature by the release workflow at the tag (`sigstore::signer_at_tag`), offline
 //! against the trusted root of sigstore built into the app, so no host but github sees the update. A build that
 //! is no release (`latest`) asks nothing. The command line of an app runs `run`, its window the
-//! commands `version`, `check_update` and `install_update` (ui/update.js)
+//! commands `version`, `check_update` and `install_update` of `commands` (ui/update.js)
 
-use crate::encoding::{hex, random_hex};
+use crate::encoding::hex;
 use crate::errors::with_causes;
+use crate::install::{Install, write_and_replace, write_beside};
 use crate::sigstore::{self, Identity, SIGNER_ISSUER, Signed};
 use reqwest::Client;
 use rust_i18n::t;
@@ -20,40 +21,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 pub const RECEIVER: &str = "github.com";
-
-/// how the app was installed, which decides what its update replaces: the binary of the zip, an
-/// AppImage of linux (the file `$APPIMAGE`, the binary runs from its read-only mount), or a deb or
-/// an rpm (the binary in `/usr/bin`, the package manager's: the update only says that there is one)
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Install {
-    Binary,
-    AppImage(PathBuf),
-    Package,
-}
-
-impl Install {
-    /// the install of the running app
-    pub fn this() -> Install {
-        Install::of(
-            std::env::var_os("APPIMAGE").map(PathBuf::from),
-            std::env::current_exe().ok(),
-        )
-    }
-
-    /// by `$APPIMAGE`, which the runtime of an AppImage sets, and by where the binary is; linux only
-    fn of(appimage: Option<PathBuf>, exe: Option<PathBuf>) -> Install {
-        if !cfg!(target_os = "linux") {
-            return Install::Binary;
-        }
-        if let Some(path) = appimage.filter(|path| path.is_absolute()) {
-            return Install::AppImage(path);
-        }
-        if exe.is_some_and(|exe| exe.starts_with("/usr/bin")) {
-            return Install::Package;
-        }
-        Install::Binary
-    }
-}
 
 /// a desktop app as its release has it; an app keeps one and hands it to its window (`manage`).
 /// Its version is the one of the build (`crate::VERSION`)
@@ -241,14 +208,7 @@ pub struct UpdateResponse {
     installed: bool,
 }
 
-/// the commands of the footer of the window (ui/update.js), for the `App` the window manages; the
-/// footer asks github only when the user clicks, its button names github first. The restart after
-/// an install is the app's own command `restart`: it knows what must not be stopped
-#[tauri::command]
-pub fn version(app: tauri::State<'_, App>) -> VersionResponse {
-    version_of(&app)
-}
-
+/// what the footer of the window shows before it asks github
 pub fn version_of(app: &App) -> VersionResponse {
     VersionResponse {
         app: app.name,
@@ -257,23 +217,23 @@ pub fn version_of(app: &App) -> VersionResponse {
     }
 }
 
-#[tauri::command]
-pub async fn check_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, String> {
-    let status = check(&app).await?;
+/// `check` as the footer of the window shows it
+pub async fn check_response(app: &App) -> Result<UpdateResponse, String> {
+    let status = check(app).await?;
     Ok(UpdateResponse {
-        message: status.message(&app),
+        message: status.message(app),
         newest: newer(&status),
         installed: false,
     })
 }
 
-/// the new version runs from the next start of the app
-#[tauri::command]
-pub async fn install_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, String> {
-    let status = install(&app).await?;
+/// `install` as the footer of the window shows it; the new version runs from the next start of the
+/// app
+pub async fn install_response(app: &App) -> Result<UpdateResponse, String> {
+    let status = install(app).await?;
     let newest = newer(&status);
     Ok(UpdateResponse {
-        message: status.installed_message(&app),
+        message: status.installed_message(app),
         installed: newest.is_some(),
         newest,
     })
@@ -642,67 +602,10 @@ fn unzip(zip: &[u8], name: &str, binary: &str) -> Result<Vec<u8>, String> {
     Ok(binary)
 }
 
-/// writes the binary to a temporary executable file that `replace` puts in place of the running one
-fn write_and_replace(
-    app: &App,
-    binary: &[u8],
-    replace: &(dyn Fn(&Path) -> std::io::Result<()> + Sync),
-) -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("{}-update-{}", app.name, random_hex::<16>()?));
-    let result = (|| {
-        std::fs::write(&path, binary)?;
-        executable(&path)?;
-        replace(&path)
-    })();
-    let _ = std::fs::remove_file(&path);
-    result.map_err(|error| {
-        let target = std::env::current_exe().unwrap_or_default();
-        t!(
-            "common.update.not_replaced",
-            app = app.name,
-            path = target.display().to_string(),
-            error = error.to_string()
-        )
-        .to_string()
-    })
-}
-
-/// a file that does not run as this process (another binary of the zip, the AppImage): written
-/// beside `target`, executable, and renamed over it, so a failed write leaves the old one
-fn write_beside(app: &App, target: &Path, binary: &[u8]) -> Result<(), String> {
-    let staged = target.with_extension("update");
-    let result = std::fs::write(&staged, binary)
-        .and_then(|()| executable(&staged))
-        .and_then(|()| std::fs::rename(&staged, target));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
-    result.map_err(|error| {
-        t!(
-            "common.update.not_replaced",
-            app = app.name,
-            path = target.display().to_string(),
-            error = error.to_string()
-        )
-        .to_string()
-    })
-}
-
-/// rwxr-xr-x on unix; windows knows a program by its name
-fn executable(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encoding::random_hex;
 
     /// sakadmin as a release of the tests has it
     const APP: App = App::new("sakadmin", "sak-admin-cli");
@@ -949,33 +852,6 @@ mod tests {
             *replaced.lock().unwrap(),
             vec![b"the new sakadmin".to_vec()]
         );
-    }
-
-    #[test]
-    fn the_install_is_an_appimage_a_package_or_the_binary_of_the_zip() {
-        let exe = |path: &str| Some(PathBuf::from(path));
-        let of = Install::of;
-        if cfg!(target_os = "linux") {
-            assert_eq!(
-                of(
-                    Some("/home/a/sakbackup.AppImage".into()),
-                    exe("/tmp/.mount_x/usr/bin/sakbackup")
-                ),
-                Install::AppImage("/home/a/sakbackup.AppImage".into())
-            );
-            assert_eq!(of(None, exe("/usr/bin/sakbackup")), Install::Package);
-            // a relative $APPIMAGE is none the runtime sets
-            assert_eq!(
-                of(
-                    Some("x.AppImage".into()),
-                    exe("/home/a/.local/bin/sakbackup")
-                ),
-                Install::Binary
-            );
-            assert_eq!(of(None, exe("/usr/local/bin/sakbackup")), Install::Binary);
-        } else {
-            assert_eq!(of(None, exe("/usr/bin/sakbackup")), Install::Binary);
-        }
     }
 
     #[tokio::test]

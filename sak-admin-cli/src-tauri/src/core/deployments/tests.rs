@@ -173,7 +173,11 @@ fn config_show_refuses_a_wrong_password_before_any_request() {
     // no address and no key come out of it, so nothing is sent
     assert_eq!(
         config_endpoint(&deployment, "alpha", "another password here").err(),
-        Some(t!("common.deployments.wrong_password", name = "alpha").to_string())
+        Some(
+            t!("common.deployments.wrong_password", name = "alpha")
+                .to_string()
+                .into()
+        )
     );
 }
 
@@ -184,12 +188,8 @@ fn a_deployment_without_dns_records_has_no_api_and_says_so() {
     assert_eq!(
         config_endpoint(&deployment, "alpha", password).err(),
         Some(
-            t!(
-                "common.config.no_root_domain",
-                name = "alpha",
-                hint = crate::core::i18n::hint(crate::core::i18n::Hint::RootDomain)
-            )
-            .to_string()
+            SakadminError::from(t!("common.config.no_root_domain", name = "alpha").to_string())
+                .with_hint(Hint::RootDomain)
         )
     );
 }
@@ -202,7 +202,11 @@ fn config_show_refuses_a_deployment_with_nothing_to_check_the_password_against()
     };
     assert_eq!(
         config_endpoint(&deployment, "alpha", "a password of sixteen").err(),
-        Some(t!("common.deployments.unverifiable", name = "alpha").to_string())
+        Some(
+            t!("common.deployments.unverifiable", name = "alpha")
+                .to_string()
+                .into()
+        )
     );
 }
 
@@ -361,7 +365,7 @@ async fn a_deploy_is_completed_only_when_something_is_not_given_and_a_failed_rea
 fn a_backend_that_does_not_answer_is_the_error_when_its_settings_are_needed() {
     let unread = |user_mode| Detected {
         user_mode,
-        unread: Some("connection refused".to_string()),
+        unread: Some("connection refused".to_string().into()),
         ..Detected::default()
     };
     // multi user on the label, the mail server unknown: the cause, not "invalid smtp host"
@@ -792,15 +796,13 @@ fn smtp(host: &str, port: u16) -> Smtp {
 #[test]
 fn multi_user_has_a_mail_server_and_maybe_an_admin_single_user_neither() {
     let error = |result: Result<Users, SakadminError>| match result {
-        Err(error) => error.message,
+        Err(error) => error,
         Ok(users) => panic!("{:?}", users.mode()),
     };
     assert_eq!(
         error(users(None, None, None)),
-        t!(
-            "common.deployments.no_user_mode",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::UserMode)
-        )
+        SakadminError::from(t!("common.deployments.no_user_mode").to_string())
+            .with_hint(Hint::UserMode)
     );
     // single user has no e-mail login: a mail server is not used, an address is refused
     assert!(matches!(
@@ -817,10 +819,8 @@ fn multi_user_has_a_mail_server_and_maybe_an_admin_single_user_neither() {
             None,
             Some("admin@example.org")
         )),
-        t!(
-            "common.deployments.admin_email_single",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::AdminEmailSingle)
-        )
+        SakadminError::from(t!("common.deployments.admin_email_single").to_string())
+            .with_hint(Hint::AdminEmailSingle)
     );
     assert_eq!(
         error(users(
@@ -828,10 +828,8 @@ fn multi_user_has_a_mail_server_and_maybe_an_admin_single_user_neither() {
             None,
             Some("admin@example.org")
         )),
-        t!(
-            "common.deployments.invalid_smtp_host",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpHost)
-        )
+        SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
+            .with_hint(Hint::SmtpHost)
     );
     assert_eq!(
         error(users(
@@ -840,6 +838,8 @@ fn multi_user_has_a_mail_server_and_maybe_an_admin_single_user_neither() {
             None
         )),
         t!("common.deployments.invalid_smtp_port")
+            .to_string()
+            .into()
     );
     assert_eq!(
         error(users(
@@ -847,10 +847,8 @@ fn multi_user_has_a_mail_server_and_maybe_an_admin_single_user_neither() {
             Some(&smtp("mail.example.org", 587)),
             Some("admin")
         )),
-        t!(
-            "common.deployments.invalid_admin_email",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::AdminEmail)
-        )
+        SakadminError::from(t!("common.deployments.invalid_admin_email").to_string())
+            .with_hint(Hint::AdminEmail)
     );
     let Ok(Users::Multi {
         smtp: server,
@@ -916,7 +914,9 @@ fn a_value_with_a_line_break_is_refused() {
     with_break.password = "secret\nSAK_ADMIN_PASSWORD_HASH=x".to_string();
     assert_eq!(
         check_smtp(&with_break),
-        Err(t!("common.deployments.invalid_smtp_value").to_string())
+        Err(t!("common.deployments.invalid_smtp_value")
+            .to_string()
+            .into())
     );
 }
 
@@ -932,27 +932,30 @@ fn a_mail_server_needs_a_host_and_a_port() {
     assert!(check_smtp(&from("")).is_ok());
     assert_eq!(
         check_smtp(&from("sak at example.org")),
-        Err(t!(
-            "common.deployments.invalid_smtp_from",
-            from = "sak at example.org",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpFrom)
+        Err(SakadminError::from(
+            t!(
+                "common.deployments.invalid_smtp_from",
+                from = "sak at example.org"
+            )
+            .to_string()
         )
-        .to_string())
+        .with_hint(Hint::SmtpFrom))
     );
     assert!(check_smtp(&smtp(" smtp.example.org ", 465)).is_ok());
     assert_eq!(
         check_smtp(&smtp("", 587)),
-        Err(t!(
-            "common.deployments.invalid_smtp_host",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpHost)
+        Err(
+            SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
+                .with_hint(Hint::SmtpHost)
         )
-        .to_string())
     );
     assert!(check_smtp(&smtp("smtp example.org", 587)).is_err());
     assert!(check_smtp(&smtp(&"a".repeat(MAX_HOST_LEN + 1), 587)).is_err());
     assert_eq!(
         check_smtp(&smtp("smtp.example.org", 0)),
-        Err(t!("common.deployments.invalid_smtp_port").to_string())
+        Err(t!("common.deployments.invalid_smtp_port")
+            .to_string()
+            .into())
     );
 }
 
@@ -1041,6 +1044,38 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
     assert!(other.message.contains("timeout"));
 }
 
+#[tokio::test]
+async fn a_failed_request_to_the_provider_says_its_cause() {
+    // a port nothing listens on: the connection is refused
+    let address = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let api = HetznerApi::with_base_url("token", &format!("http://{address}")).with_retry(
+        sak_cloud::hetzner::api::Backoff::new(
+            1,
+            std::time::Duration::from_millis(1),
+            std::time::Duration::from_millis(1),
+        ),
+    );
+    let refused = || async { api.ssh_keys().get(7).await.unwrap_err() };
+    let mut error: &dyn std::error::Error = &refused().await;
+    while let Some(source) = error.source() {
+        error = source;
+    }
+    let cause = error.to_string();
+    assert!(!refused().await.to_string().contains(&cause), "{cause}");
+
+    let listed = failed(ProviderType::Hetzner, refused().await);
+    assert!(listed.contains(&cause), "{listed}");
+    let planned = cloud_failure(
+        "common.deployments.plan_failed",
+        ProviderType::Hetzner,
+        refused().await.into(),
+    );
+    assert!(planned.message.contains(&cause), "{}", planned.message);
+}
+
 #[test]
 fn a_deploy_keeps_the_dns_mode_and_root_domain_of_the_deployment_unless_given() {
     let labeled = || Some("pelle.io".to_string());
@@ -1075,12 +1110,14 @@ fn a_deploy_keeps_the_dns_mode_and_root_domain_of_the_deployment_unless_given() 
     );
     assert_eq!(
         resolve_dns("beta", Intent::Deploy, None, None, None, None),
-        Err(t!(
-            "common.deployments.deploy_without_root_domain",
-            name = "beta",
-            hint = crate::core::i18n::hint(crate::core::i18n::Hint::RootDomain)
+        Err(SakadminError::from(
+            t!(
+                "common.deployments.deploy_without_root_domain",
+                name = "beta"
+            )
+            .to_string()
         )
-        .to_string())
+        .with_hint(Hint::RootDomain))
     );
     assert!(resolve_dns("beta", Intent::Deploy, None, Some("  "), None, None).is_err());
 }

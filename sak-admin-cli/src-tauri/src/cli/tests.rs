@@ -215,7 +215,7 @@ fn config_show_takes_the_name_and_password_and_prints_no_secret() {
     let local = Detected {
         source: Some(SettingsSource::Local),
         deployed_at: Some("2026-11-01T12:00:00+00:00".to_string()),
-        unread: Some("no answer".to_string()),
+        unread: Some("no answer".to_string().into()),
         ..detected.clone()
     };
     let first = &shown_lines("alpha", &local)[0];

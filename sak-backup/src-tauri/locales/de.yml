@@ -8,6 +8,9 @@ common:
       scratch: "Hilfsdateien von Editoren und System"
       downloads: "Downloads"
     unsupported: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Backup-Plan dann erneut."
+    file_too_large: "Die Datei ist größer als %{max} Bytes, mehr kann ein Backup-Plan nicht aufnehmen."
+    file_not_text: "Die Datei ist keine Textdatei."
+    file_unreadable: "%{file} kann nicht gelesen werden: %{error}"
   checks:
     restic:
       name: "restic suchen"
@@ -37,7 +40,6 @@ cli:
   snapshot_deleted: "Snapshot %{id} von %{repository} gelöscht."
   plan_changed: "Backup-Plan %{name} geändert."
   no_change: "Gib --keep-*, --exclude, --exclude-file, --preset oder --[no-]exclude-caches an, um den Backup-Plan zu ändern."
-  exclude_file_unreadable: "%{file} kann nicht gelesen werden: %{error}"
   excludes_caches_on: "und die als Cache markierten Ordner (CACHEDIR.TAG)"
   plan_deleted: "Backup-Plan %{name} gelöscht. Sein Repository und seine Snapshots bleiben."
   plan_other_computer: "Dieser Backup-Plan gehört zum Computer %{host}; lösche ihn dort."
@@ -76,8 +78,6 @@ ui:
     import: "Datei importieren…"
     done: "Fertig"
     close: "Schließen"
-    file_too_large: "Die Datei ist größer als %{max} Bytes, mehr kann ein Backup-Plan nicht aufnehmen."
-    file_not_text: "Die Datei ist keine Textdatei."
   tray:
     show: "SAK Restic Backup anzeigen"
     quit: "Beenden"

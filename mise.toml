@@ -181,9 +181,12 @@ for ui in sak-admin-cli/ui sak-backup/ui; do
   cp sak-theme/tokens.css sak-theme/bootstrap.css sak-theme/fonts.css sak-theme/components.css "$ui/theme/"
   cp -r sak-theme/fonts "$ui/theme/fonts"
   cp -r sak-theme/icons "$ui/theme/icons"
-  cp -r sak-theme/images/sakadmin "$ui/theme/images"
+  mkdir "$ui/theme/images"
   cp -r sak-desktop-shared/ui "$ui/shared"
 done
+# each app its own icon.svg; the logos of the providers are sakadmin's only
+cp -r sak-theme/images/sakadmin/. sak-admin-cli/ui/theme/images/
+cp sak-theme/images/web/icons/backups.svg sak-backup/ui/theme/images/icon.svg
 """
 
 # the tauri command line of sak-admin-cli/package.json, exactly as its lockfile has it, with its
@@ -804,6 +807,8 @@ set -e
 (cd src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/::integration::/)')
 (cd cloud && cargo nextest run --locked --no-fail-fast -E 'kind(lib)')
 (cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast)
+# all but the commands of the window builds without tauri (DESKTOP-6)
+(cd ../sak-desktop-shared && cargo check --locked --all-targets --no-default-features)
 (cd ../sak-backup/src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/(^|::)integration::/)')
 """
 

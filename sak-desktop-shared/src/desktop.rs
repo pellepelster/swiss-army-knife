@@ -4,7 +4,7 @@
 //! one. Written when the window opens and its content differs, so it follows the binary when it
 //! moves; a failure leaves the window as it is
 
-use crate::update::Install;
+use crate::install::Install;
 use std::path::{Path, PathBuf};
 
 /// what the desktop shows of an app

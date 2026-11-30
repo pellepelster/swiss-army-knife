@@ -2,11 +2,11 @@
 //! manages a `SessionManager` (`session_manager`) and an `InstanceStore` (`instance_store`) and
 //! lists the commands in its `generate_handler!`, e.g. `sak_desktop_shared::window::login`
 
+use crate::address::Address;
 use crate::instances::{FILE_NAME, InstanceStore};
+use crate::loopback::Pages;
 use crate::secrets::Keychain;
-use crate::session::{
-    Address, LOGIN_TIMEOUT, LoginError, Pages, RestoreError, SessionManager, User,
-};
+use crate::session::{LOGIN_TIMEOUT, LoginError, SessionManager, User, restore_message};
 use rust_i18n::t;
 use std::sync::Arc;
 use tauri::ipc::Channel;
@@ -130,11 +130,6 @@ pub fn pages(app: &str) -> Pages {
     }
 }
 
-/// the text of a session that was not taken up again
-pub fn restore_message(error: &RestoreError) -> String {
-    t!(format!("ui.login.restore.{}", error.kind())).to_string()
-}
-
 /// the text of a sign-in that failed
 pub fn message(error: &LoginError) -> String {
     let key = format!("ui.login.error.{}", error.kind());
@@ -144,6 +139,7 @@ pub fn message(error: &LoginError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::RestoreError;
 
     #[test]
     fn every_error_of_a_sign_in_has_a_text() {

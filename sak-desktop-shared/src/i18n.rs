@@ -37,6 +37,7 @@ pub fn placeholders(text: &str) -> BTreeSet<String> {
 /// language of the page (`<html lang>`) and its texts, those below `ui.` and `common.` in the
 /// locales of the app, english for the ones missing in the language, with the ones of this crate
 /// (the sign-in) when `shared` is true
+#[cfg(feature = "tauri")]
 #[macro_export]
 #[allow(clippy::crate_in_macro_def)]
 macro_rules! ui_text_commands {

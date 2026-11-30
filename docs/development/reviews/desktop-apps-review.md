@@ -63,7 +63,26 @@ forgets the token again when it was stopped; the window remembers the instance w
 the backup and the restore of sakadmin are `core::backup::perform_backup` and `perform_restore`; the command line keeps
 its lines and its confirmation (checked by the unit tests and the build; the run itself is in the e2e tests on
 Hetzner, which did not run). `DA-24`: all of it; `UX-13` points to the new `DESKTOP-4`, the footer is made by `update.js`,
-the icon of sakadmin's views by its `app.js`, and `$`, `invoke`, `Channel` and `element` come from `views.js`.
+the icon of sakadmin's views by its `app.js`, and `$`, `invoke`, `Channel` and `element` come from `views.js`. `DA-31`: the messages of a
+failed call of the provider have the causes of the error (`with_causes`), also those of the check of a token. Left: the
+error of a deployment that can not be compared (`state` in `sak-admin-cli/cloud`) is still without them. `DA-51`: the
+modules are split, the code only moved (compared line by line), but for the rows of a plan, which are built in
+`plan.rs` from one base row: `queries.rs`, `prepare.rs` and `apply.rs` of sakadmin's deployments; `args.rs`,
+`progress.rs` and `messages.rs` of sakbackup's command line, `runs.rs` and `progress.rs` of its core; `address.rs`,
+`loopback.rs` and `install.rs` (the part of `DA-50`) of the shared crate. Left as they are: sakadmin's `provision.rs`,
+`maintenance.rs`, `ssh.rs`, `cli/args.rs` and `create.js`, large but each about one thing. `DA-41`: `desktop:ui`
+gives each app its own images; the `icon.svg` of sakbackup is `web/icons/backups.svg`, which its other icons are
+rendered from, and it gets no logos of the providers. `DA-45`: the core of
+sakbackup uses tokio and prints nothing; a keychain that fails in a run goes to what the window or the command line
+gives (`PasswordStore::keychain`), a failed "Forget the password" is an error (this part of `DA-37`). An error of
+sakadmin names its `Hint`, also the one of a pending reboot, and the command line and the window each say it
+(`hint_text`); core has no text of `cli.*`. `ssh_config.rs` stays in core (`DESKTOP-6`), with texts of `common.*`. The
+shared crate builds without its default feature `tauri`, which `admin-cli:test:unit` checks; its commands are in
+`commands.rs` and `window.rs`. `DA-46`: `core::plans` has the values of a plan (`PlanValues`, `Keeps`), when the excludes go
+along and `ExcludesUnsupported`; an update reads the plan first, so the excludes are sent to every SAK instance that
+answers them. A file of excludes is read in core with its limits (`excludes::read_file`), also for `--exclude-file`, and
+a preset is added in core (`presets::add`), only what is missing. Left: the window counts the patterns itself while
+the user types (`patternLines`).
 
 ## What is good
 
@@ -105,14 +124,6 @@ page reports a change that never goes away.
 Fix: `changes` (resources with an action, without `RunsWhenForced`) and `destroys` (`DA-26`) computed in core on
 `PlanResponse`; the faces show those.
 
-#### `DA-31` The errors of the provider lose their cause (read)
-
-`failed`, `message` and `cloud_failure` (`manager.rs:250-282`) format with `to_string()`; a request error of the
-Hetzner api then prints without its inner cause (DNS, TLS, refused). `config.rs:204` and `images.rs:310` already use
-`with_causes`.
-
-Fix: `sak_desktop_shared::errors::with_causes` in the three helpers.
-
 ### sakbackup
 
 #### `DA-36` `sakbackup plan set` changes a plan of another computer (read, checked)
@@ -124,13 +135,13 @@ without a check (`cli/mod.rs:381-425`); the window checks in JS only (`plans.js`
 Fix: the check in `core::api::update_plan` and `delete_plan` (read the plan, refuse with `OtherComputer`), as
 `prepare` does for a run (`run.rs:202-207`).
 
-#### `DA-37` "Forget the password" says it is forgotten when the keychain failed (read)
+#### `DA-37` A password that could not be kept is not said (read)
 
-`PasswordStore::delete` only logs its error (`core/passwords.rs:97-102`, `:114-117`), `passwords::forget` always answers
-`Ok` (`passwords.rs:139-147`), and the window says it is forgotten (`repositories.js:63-67`); `set` fails the same
-silent way when "remember" is ticked (`BACKUP-3`).
+A failed "Forget the password" is said since `DA-45`. Left: `PasswordStore::set` only reports its error to the
+standard error, so when "remember" is ticked and the keychain fails, the window does not say that the password is not
+kept (`BACKUP-3`).
 
-Fix: `delete` and `set` answer a `Result`; a failed `forget` is `RunError::Failed`.
+Fix: the answer of a run says that the password was not kept.
 
 #### `DA-38` The snapshots page names a snapshot's plan by its paths, not by its tag (read)
 
@@ -160,15 +171,6 @@ a test with restic's output of a lock.
 
 ### Shared
 
-#### `DA-41` sakbackup's window shows sakadmin's icon (read, checked)
-
-`desktop:ui` copies `sak-theme/images/sakadmin` into the `theme/images` of both apps (`mise.toml`, `desktop:ui`); the
-splash, the header and the shared sign-in of sakbackup load `theme/images/icon.svg`, which is sakadmin's. The window
-has neither the new icon of sakbackup nor a reason to get sakadmin's provider logos.
-
-Fix: the loop of `desktop:ui` maps each app to its images (`sak-backup/ui` to `sakbackup`), with an `icon.svg` in
-`sak-theme/images/sakbackup/` (or the pages use its `icon.png`).
-
 #### `DA-42` An inherited `$APPIMAGE` makes the update overwrite another program (read, checked)
 
 `Install::of` takes any absolute `$APPIMAGE` as the app's own AppImage (`sak-desktop-shared/src/update.rs:44-55`). The
@@ -190,32 +192,6 @@ never cancels a sign-in.
 ## Could fix
 
 ### Architecture
-
-#### `DA-45` What belongs to a face is in core (read)
-
-- sakbackup: `core/passwords.rs:110` uses `tauri::async_runtime::spawn_blocking` and prints with `eprintln!`, against
-  "nothing here knows tauri" (`core/mod.rs:3-4`); the command line uses tauri's `block_on` (`cli/mod.rs:288`, `:297`).
-- sakadmin: core uses `cli.*` texts in code the window runs too (`ssh.rs:260`, `:263`, `:284`; `manager.rs:424`), and
-  picks texts for a face in two ways (`i18n::FRONTEND` in `core/i18n.rs:34-46`, `reboot_hint` in `maintenance.rs:208`);
-  `ssh_config.rs` is the command line's only.
-- shared: tauri and its opener are hard dependencies of the crate (`Cargo.toml:11-12`); the tauri commands sit in the
-  same files as the logic (`update.rs` `version`/`check_update`/`install_update`, `checks.rs` `quit`, all of
-  `window.rs`), so the crate's own tests compile webkitgtk, and the crate does not keep `DESKTOP-6` itself.
-
-Fix: tokio instead of tauri's runtime in sakbackup's core, errors returned instead of printed; `common.*` texts and one
-hint enum the faces render in sakadmin; a default feature `tauri` in the shared crate gating `window`, the commands of
-the update and of the checks, and `ui_text_commands!`.
-
-#### `DA-46` The body of a backup plan is built twice, by the command line and by the window (read)
-
-When to send the excludes (`cli/mod.rs:359-366`, `:399-421`; `plans.js:606-616`), how an old SAK instance shows
-(`excludes_message`, `cli/mod.rs:796-810`; `isMalformed`, `plans.js:635-637`), the default keeps (`default_keep`,
-`cli/mod.rs:125-127`; `NEW_PLAN_KEEPS`, `plans.js:330`), the lines of the patterns (`Excludes::lines`; `patternLines`)
-and adding a preset (`presets::as_excludes`; `addPreset`, which already differ). The limit of 64 KiB and the UTF-8 check
-of a file of excludes exist in the window only (`gui/commands.rs:178-189`), not for `--exclude-file`.
-
-Fix: `core::plans` with typed plan values (build and merge with keeps and excludes, `sends_excludes`, reading a file of
-excludes) and an `ExcludesUnsupported` error; the window commands take typed values instead of a `Value`.
 
 #### `DA-47` The windows get errors in several shapes (read)
 
@@ -240,25 +216,11 @@ Fix: move it into sakadmin, or name it as a crate of its own.
 
 `session`, `window`, `api`, `secrets`, `instances` and the session part of `cli` are used by sakbackup only; sakadmin
 compiles keyring with zbus for nothing, and its page gets `login.js` and all `ui.login.*` texts (its command tests list
-`login.js` as unused, `sak-admin-cli/src-tauri/src/gui/mod.rs:95`). `Install` lives in `update.rs` but `desktop.rs`
-depends on it, and the writing of files of the update is install logic (`update.rs:635-701`).
+`login.js` as unused, `sak-admin-cli/src-tauri/src/gui/mod.rs:95`).
 
-Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5`/the README saying so; `install.rs` with `Install` and the
-writing of files.
+Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5`/the README saying so.
 
 ### Size and duplication
-
-#### `DA-51` Modules that grew too big (read)
-
-- sakadmin `core/deployments/manager.rs` (1206 lines, no tests of its own): queries, checks of a request, the layout of
-  the keys and cloud-init, the rows of a plan (the same 10-field `PlannedResource` three times, `:626-680`) and the
-  apply. Split into `queries.rs`, `prepare.rs`, `apply.rs`, the rows into `plan.rs`. Also large: `provision.rs` (688
-  lines of code), `maintenance.rs` (535), `ssh.rs` (418), `cli/args.rs` (541), `ui/create.js` (545).
-- sakbackup `cli/mod.rs` (1078): into `cli/args.rs`, `cli/progress.rs`, `cli/messages.rs`, the plan building to core
-  (`DA-46`); `core/run.rs` (876): `Runs` to `core/runs.rs`, `parse` and `Rate` to `core/progress.rs`, the integration
-  tests to a file of their own.
-- shared `session.rs` (1527): `address.rs`, `loopback.rs` (the callback server, about 250 lines and its tests),
-  `session.rs`; `update.rs` (1250): with `install.rs` (`DA-50`) and the commands (`DA-45`) near 450.
 
 #### `DA-52` Small things written twice (read)
 

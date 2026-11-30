@@ -22,8 +22,10 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     DESKTOP_ENTRY.install();
     tauri::Builder::default()
-        .manage(crate::core::run::Runs::default())
-        .manage(crate::core::passwords::PasswordStore::default())
+        .manage(crate::core::runs::Runs::default())
+        .manage(crate::core::passwords::PasswordStore::keychain(|error| {
+            eprintln!("the keychain failed: {error}")
+        }))
         // what the commands of the update compare and replace (sak_desktop_shared::update)
         .manage(crate::core::APP)
         .setup(|app| {
@@ -51,21 +53,23 @@ pub fn run() {
             sak_desktop_shared::window::login,
             sak_desktop_shared::window::cancel_login,
             sak_desktop_shared::window::logout,
-            sak_desktop_shared::update::version,
-            sak_desktop_shared::update::check_update,
-            sak_desktop_shared::update::install_update,
+            sak_desktop_shared::commands::version,
+            sak_desktop_shared::commands::check_update,
+            sak_desktop_shared::commands::install_update,
             commands::restart,
             commands::run_checks,
-            sak_desktop_shared::checks::quit,
+            sak_desktop_shared::commands::quit,
             commands::host,
             commands::repositories,
             commands::create_repository,
             commands::plans,
             commands::create_plan,
             commands::update_plan,
+            commands::new_plan_keeps,
             commands::delete_plan,
             commands::delete_repository,
             commands::exclude_presets,
+            commands::add_exclude_preset,
             commands::read_excludes,
             commands::pick_paths,
             commands::pick_folder,

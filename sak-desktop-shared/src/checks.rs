@@ -172,22 +172,6 @@ fn not_finished(error: impl std::fmt::Display) -> String {
     t!("common.checks.not_finished", error = error.to_string()).to_string()
 }
 
-/// an event of the checks to the splash screen of the window
-pub fn send<N: Serialize + Clone>(
-    on_event: &tauri::ipc::Channel<CheckEvent<N>>,
-    event: CheckEvent<N>,
-) -> Result<(), String> {
-    on_event
-        .send(event)
-        .map_err(|e| t!("common.checks.splash_not_updated", error = e.to_string()).to_string())
-}
-
-/// the quit of the splash screen: exit code 1 after a check failed, else 0
-#[tauri::command]
-pub fn quit(app: tauri::AppHandle, failed: bool) {
-    app.exit(if failed { 1 } else { 0 });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

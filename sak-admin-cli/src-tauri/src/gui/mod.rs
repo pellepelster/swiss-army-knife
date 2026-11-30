@@ -10,7 +10,11 @@ pub mod state;
 pub mod update;
 
 use crate::core::deployments::DeploymentManager;
+use crate::core::error::SakadminError;
+use crate::core::i18n::Hint;
 use crate::core::providers::ProviderTokens;
+use rust_i18n::t;
+use serde::{Serialize, Serializer};
 
 /// the entry of sakadmin in the desktop of linux
 #[cfg(target_os = "linux")]
@@ -21,6 +25,19 @@ const DESKTOP_ENTRY: sak_desktop_shared::desktop::DesktopEntry =
         comment: "Create, update and back up your Swiss Army Knife",
         icon: include_bytes!("../../../../sak-theme/images/tauri/icon.png"),
     };
+
+/// how the user does in the window what `hint` names: a field of the form or a page, or the command
+/// line where the window cannot
+pub(crate) fn hint_text(hint: &Hint) -> String {
+    t!(format!("ui.hint.{}", hint.key()), name = hint.name()).to_string()
+}
+
+/// the page gets only the text, with the hint of the window
+impl Serialize for SakadminError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.text(hint_text))
+    }
+}
 
 /// runs the window until it closes; then a provisioning that runs stops and its files go
 pub fn run() {
@@ -52,7 +69,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             checks::run_checks,
-            sak_desktop_shared::checks::quit,
+            sak_desktop_shared::commands::quit,
             i18n::locale,
             i18n::ui_texts,
             providers::list_provider_types,
@@ -73,9 +90,9 @@ pub fn run() {
             deployments::quit_working,
             deployments::check_deployment_password,
             maintenance::run_maintenance,
-            sak_desktop_shared::update::version,
-            sak_desktop_shared::update::check_update,
-            sak_desktop_shared::update::install_update,
+            sak_desktop_shared::commands::version,
+            sak_desktop_shared::commands::check_update,
+            sak_desktop_shared::commands::install_update,
             update::restart
         ])
         .build(tauri::generate_context!())

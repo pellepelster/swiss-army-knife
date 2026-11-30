@@ -9,7 +9,6 @@ use crate::core::error::SakadminError;
 use crate::core::maintenance::{self, Line};
 use crate::core::providers::ProviderTokens;
 use crate::gui::state::RunningWork;
-use rust_i18n::t;
 use serde::Deserialize;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -71,7 +70,7 @@ pub async fn run_maintenance(
     );
     // the view has no cancel; this keeps a restart from stopping it halfway
     let answer = running.run(work, "common.deployments.cancelled").await?;
-    Ok(answer.lines(name, &t!("ui.maintenance.reboot_hint")))
+    Ok(answer.lines(name, &crate::gui::hint_text))
 }
 
 #[cfg(test)]

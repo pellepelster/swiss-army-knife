@@ -6,7 +6,7 @@
 use crate::core::checks::{self, CheckEvent, Next, ProviderTokensCheck};
 use crate::core::container::ContainerRuntime;
 use crate::core::providers::ProviderTokens;
-use sak_desktop_shared::checks::send;
+use sak_desktop_shared::commands::send;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 

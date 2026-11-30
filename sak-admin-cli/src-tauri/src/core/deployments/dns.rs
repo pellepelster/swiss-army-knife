@@ -107,7 +107,7 @@ pub(super) fn resolve_dns(
     given_domain: Option<&str>,
     labeled_mode: Option<DnsMode>,
     labeled_domain: Option<String>,
-) -> Result<(DnsMode, Option<String>), String> {
+) -> Result<(DnsMode, Option<String>), SakadminError> {
     let given_domain = given_domain
         .map(str::trim)
         .filter(|domain| !domain.is_empty())
@@ -117,12 +117,10 @@ pub(super) fn resolve_dns(
         Intent::Create => Ok((given_mode.unwrap_or_default(), given_domain)),
         Intent::Deploy => {
             let domain = given_domain.or(labeled_domain).ok_or_else(|| {
-                t!(
-                    "common.deployments.deploy_without_root_domain",
-                    name = name,
-                    hint = crate::core::i18n::hint(crate::core::i18n::Hint::RootDomain)
+                SakadminError::from(
+                    t!("common.deployments.deploy_without_root_domain", name = name).to_string(),
                 )
-                .to_string()
+                .with_hint(Hint::RootDomain)
             })?;
             Ok((
                 given_mode.or(labeled_mode).unwrap_or_default(),

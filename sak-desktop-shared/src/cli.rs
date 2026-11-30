@@ -3,10 +3,11 @@
 //! (scripts and tests), else the sign-in of the window kept in the keychain for the address used
 //! last (DESKTOP-1), and the texts of what failed
 
+use crate::address::Address;
 use crate::api::ApiError;
 use crate::instances::{FILE_NAME, InstanceStore};
 use crate::secrets::Keychain;
-use crate::session::{Address, LOGIN_TIMEOUT, RestoreError, SessionManager};
+use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
 use std::path::PathBuf;
 use std::sync::Arc;
 

@@ -1,23 +1,28 @@
 //! the sak deployments at the providers: the resources grouped by their name label and diffed
 //! against the resource group of a deployment, planned and applied from its name and password
 
+mod apply;
 mod detect;
 mod dns;
 mod input;
 mod manager;
 mod password;
 mod plan;
+mod prepare;
 mod progress;
+mod queries;
 #[cfg(test)]
 mod tests;
 
 use crate::core::ansible_roles::{AnsibleRoles, AnsibleRolesProvisioner, is_provisioning};
+use crate::core::config::with_causes;
 use crate::core::container::ContainerRuntime;
 use crate::core::error::{
     EXIT_DOMAIN_TAKEN, EXIT_MIXED_DNS_MODES, EXIT_NOT_OWNED, EXIT_RECREATE_REFUSED, EXIT_USAGE,
     SakadminError,
 };
 use crate::core::events::{AnsibleEvent, task_name};
+use crate::core::i18n::Hint;
 use crate::core::keys::DerivedKey;
 use crate::core::providers::{ProviderType, ProviderTypeResponse};
 use crate::core::provision::ProvisionRun;
@@ -27,7 +32,9 @@ pub use input::*;
 pub use manager::*;
 pub use password::*;
 pub use plan::*;
+pub use prepare::*;
 pub use progress::*;
+pub use queries::*;
 use rust_i18n::t;
 use sak_cloud::api::{Applied, ApplyEvent, DiffStatus, ResourceDiff};
 use sak_cloud::api::{Lookup, Resource};

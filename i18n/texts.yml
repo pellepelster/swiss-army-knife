@@ -917,14 +917,14 @@ admin_cli:
         en: "The resources of the SAK instance %{name} are in different locations: %{resources}. SAK does not guess where to deploy."
         de: "Die Ressourcen der SAK-Instanz %{name} sind an verschiedenen Standorten: %{resources}. SAK rät nicht, wohin es ausrollt."
       deploy_without_root_domain:
-        en: "The SAK instance %{name} has no root domain on its resources. %{hint}"
-        de: "Die SAK-Instanz %{name} hat keine Root-Domain auf ihren Ressourcen. %{hint}"
+        en: "The SAK instance %{name} has no root domain on its resources."
+        de: "Die SAK-Instanz %{name} hat keine Root-Domain auf ihren Ressourcen."
       records_in_the_way:
         en: "The names of the SAK instance are used by records of another owner: %{records}"
         de: "Die Namen der SAK-Instanz sind schon durch Einträge eines anderen Besitzers belegt: %{records}"
       smtp_password_needed:
-        en: "The mail server of the running SAK instance has a password its backend does not reveal. %{hint}"
-        de: "Der Mailserver der laufenden SAK-Instanz hat ein Passwort, das ihr Backend nicht verrät. %{hint}"
+        en: "The mail server of the running SAK instance has a password its backend does not reveal."
+        de: "Der Mailserver der laufenden SAK-Instanz hat ein Passwort, das ihr Backend nicht verrät."
       settings_kept:
         en: "The settings of the SAK instance are kept in %{path}, encrypted with its password."
         de: "Die Einstellungen der SAK-Instanz liegen in %{path}, verschlüsselt mit ihrem Passwort."
@@ -938,11 +938,11 @@ admin_cli:
         en: "%{error}. SAK changes and deletes only resources with the label sak.pelle.io/name and the password hash of the SAK instance; nothing was changed."
         de: "%{error}. SAK ändert und löscht nur Ressourcen mit dem Label sak.pelle.io/name und dem Passwort-Hash der SAK-Instanz; es wurde nichts geändert."
       no_user_mode:
-        en: "Choose who signs in: single, one user who signs in with the password of the SAK instance, or multi, users who sign in by e-mail. %{hint}"
-        de: "Wähle, wer sich anmeldet: single, ein Benutzer, der sich mit dem Passwort der SAK-Instanz anmeldet, oder multi, Benutzer, die sich per E-Mail anmelden. %{hint}"
+        en: "Choose who signs in: single, one user who signs in with the password of the SAK instance, or multi, users who sign in by e-mail."
+        de: "Wähle, wer sich anmeldet: single, ein Benutzer, der sich mit dem Passwort der SAK-Instanz anmeldet, oder multi, Benutzer, die sich per E-Mail anmelden."
       invalid_smtp_host:
-        en: "Multiple users need a mail server with a host name without blanks, for example smtp.example.org. %{hint}"
-        de: "Mehrere Benutzer brauchen einen Mailserver mit einem Hostnamen ohne Leerzeichen, zum Beispiel smtp.example.org. %{hint}"
+        en: "Multiple users need a mail server with a host name without blanks, for example smtp.example.org."
+        de: "Mehrere Benutzer brauchen einen Mailserver mit einem Hostnamen ohne Leerzeichen, zum Beispiel smtp.example.org."
       invalid_smtp_port:
         en: "The port of the mail server is a number from 1 to 65535."
         de: "Der Port des Mailservers ist eine Zahl von 1 bis 65535."
@@ -950,14 +950,14 @@ admin_cli:
         en: "A value of the mail server contains a line break."
         de: "Ein Wert des Mailservers enthält einen Zeilenumbruch."
       invalid_smtp_from:
-        en: "The sender address %{from} is not an e-mail address. %{hint}"
-        de: "Die Absenderadresse %{from} ist keine E-Mail-Adresse. %{hint}"
+        en: "The sender address %{from} is not an e-mail address."
+        de: "Die Absenderadresse %{from} ist keine E-Mail-Adresse."
       invalid_admin_email:
-        en: "The e-mail address of the admin is not valid, it must look like admin@example.org. %{hint}"
-        de: "Die E-Mail-Adresse des Admins ist ungültig, sie muss wie admin@example.org aussehen. %{hint}"
+        en: "The e-mail address of the admin is not valid, it must look like admin@example.org."
+        de: "Die E-Mail-Adresse des Admins ist ungültig, sie muss wie admin@example.org aussehen."
       admin_email_single:
-        en: "A single user SAK instance has no e-mail login, its admin signs in with the password. %{hint}"
-        de: "Eine SAK-Instanz mit einem Benutzer hat keine Anmeldung per E-Mail, ihr Admin meldet sich mit dem Passwort an. %{hint}"
+        en: "A single user SAK instance has no e-mail login, its admin signs in with the password."
+        de: "Eine SAK-Instanz mit einem Benutzer hat keine Anmeldung per E-Mail, ihr Admin meldet sich mit dem Passwort an."
       unnamed: { en: "an entry without a SAK name", de: "ein Eintrag ohne SAK-Namen" }
       no_zones:
         en: "The project has no DNS zone. Create the zone of the root domain first, SAK does not create it."
@@ -1013,8 +1013,8 @@ admin_cli:
         en: "The backend at %{url} answered %{status}."
         de: "Das Backend unter %{url} hat %{status} geantwortet."
       no_root_domain:
-        en: "The SAK instance %{name} has no DNS records, so its API is not known. %{hint}"
-        de: "Die SAK-Instanz %{name} hat keine DNS-Einträge, darum ist ihre API nicht bekannt. %{hint}"
+        en: "The SAK instance %{name} has no DNS records, so its API is not known."
+        de: "Die SAK-Instanz %{name} hat keine DNS-Einträge, darum ist ihre API nicht bekannt."
       shown_running:
         en: "The settings for a redeploy of %{name}, as the running SAK instance reports them"
         de: "Die Einstellungen für ein erneutes Ausrollen von %{name}, laut der laufenden SAK-Instanz"
@@ -1097,6 +1097,19 @@ admin_cli:
       updated: { en: "updated", de: "aktualisiert" }
       destroyed: { en: "destroyed", de: "gelöscht" }
     ssh:
+      no_server: { en: "The SAK instance %{name} has no server.", de: "Die SAK-Instanz %{name} hat keinen Server." }
+      not_started:
+        en: "%{runtime} could not start the container of the ssh session: %{error}"
+        de: "%{runtime} konnte den Container der ssh-Sitzung nicht starten: %{error}"
+      config_exists:
+        en: "%{path} exists, sakadmin does not replace files. Delete it or choose another directory, nothing was written."
+        de: "%{path} existiert, sakadmin überschreibt keine Dateien. Lösche sie oder gib ein anderes Verzeichnis an, es wurde nichts geschrieben."
+      config_bad_directory:
+        en: "The directory %{path} has a quote or a line break in its name, an ssh configuration cannot name it. Choose another directory."
+        de: "Das Verzeichnis %{path} hat ein Anführungszeichen oder einen Zeilenumbruch im Namen, eine ssh-Konfiguration kann nicht darauf verweisen. Gib ein anderes Verzeichnis an."
+      config_not_written:
+        en: "%{path} could not be written: %{error}"
+        de: "%{path} konnte nicht geschrieben werden: %{error}"
       failed: { en: "ssh to the server failed: %{error}", de: "ssh zum Server ist fehlgeschlagen: %{error}" }
     sak_backend:
       no_script:
@@ -1189,6 +1202,9 @@ admin_cli:
       smtp_from:
         en: "Set it correctly with --smtp-from, or leave it out for noreply@<root domain>."
         de: "Gib sie richtig mit --smtp-from an, oder lass sie weg, dann gilt noreply@<Root-Domain>."
+      reboot:
+        en: "A reboot is pending, run sakadmin maintenance reboot %{name}."
+        de: "Ein Neustart steht an, führe sakadmin maintenance reboot %{name} aus."
     destroyed:
       en: "The SAK instance %{name} is destroyed, its data volume stays."
       de: "Die SAK-Instanz %{name} ist gelöscht, ihr Daten-Volume bleibt."
@@ -1222,25 +1238,12 @@ admin_cli:
       en: "Connecting to root@%{host}, the server of %{name}…"
       de: "Verbinde mit root@%{host}, dem Server von %{name}…"
     ssh_ended: { en: "ssh ended with exit code %{code}.", de: "ssh endete mit Exit-Code %{code}." }
-    ssh_no_server: { en: "The SAK instance %{name} has no server.", de: "Die SAK-Instanz %{name} hat keinen Server." }
-    ssh_not_started:
-      en: "%{runtime} could not start the container of the ssh session: %{error}"
-      de: "%{runtime} konnte den Container der ssh-Sitzung nicht starten: %{error}"
     ssh_config_written:
       en: "ssh configuration of %{name} written. Connect with: ssh -F \"%{config}\" %{name}"
       de: "ssh-Konfiguration von %{name} geschrieben. Verbinden mit: ssh -F \"%{config}\" %{name}"
     ssh_config_key:
       en: "%{path} is the ssh key of %{name}, not encrypted: it gives root access to the server. Delete the directory when you no longer need it."
       de: "%{path} ist der SSH-Key von %{name}, unverschlüsselt: er gibt Root-Zugriff auf den Server. Lösche das Verzeichnis, wenn du es nicht mehr brauchst."
-    ssh_config_exists:
-      en: "%{path} exists, sakadmin does not replace files. Delete it or choose another directory, nothing was written."
-      de: "%{path} existiert, sakadmin überschreibt keine Dateien. Lösche sie oder gib ein anderes Verzeichnis an, es wurde nichts geschrieben."
-    ssh_config_bad_directory:
-      en: "The directory %{path} has a quote or a line break in its name, an ssh configuration cannot name it. Choose another directory."
-      de: "Das Verzeichnis %{path} hat ein Anführungszeichen oder einen Zeilenumbruch im Namen, eine ssh-Konfiguration kann nicht darauf verweisen. Gib ein anderes Verzeichnis an."
-    ssh_config_not_written:
-      en: "%{path} could not be written: %{error}"
-      de: "%{path} konnte nicht geschrieben werden: %{error}"
     backup_done:
       en: "Backup of %{name} written to %{path} (%{size})."
       de: "Sicherung von %{name} nach %{path} geschrieben (%{size})."
@@ -1260,10 +1263,6 @@ admin_cli:
     restore_no_terminal:
       en: "No terminal to confirm the restore: use --yes to replace the data of %{name}."
       de: "Kein Terminal, um die Wiederherstellung zu bestätigen: gib --yes an, um die Daten von %{name} zu ersetzen."
-    maintenance:
-      reboot_hint:
-        en: "A reboot is pending, run sakadmin maintenance reboot %{name}."
-        de: "Ein Neustart steht an, führe sakadmin maintenance reboot %{name} aus."
   ui:
     hint:
       user_mode: { en: "Choose it in the form.", de: "Wähle ihn im Formular." }
@@ -1281,6 +1280,9 @@ admin_cli:
         en: "The window cannot ask for it: deploy it once with sakadmin deploy and SAK_SMTP_PASSWORD."
         de: "Das Fenster kann nicht danach fragen: rolle sie einmal mit sakadmin deploy und SAK_SMTP_PASSWORD aus."
       smtp_from: { en: "Correct the sender address in the form.", de: "Korrigiere die Absenderadresse im Formular." }
+      reboot:
+        en: "A reboot is pending: Maintenance, Reboot reboots the server."
+        de: "Ein Neustart steht an: Wartung, Neu starten startet den Server neu."
     quit: { en: "Quit", de: "Beenden" }
     update:
       restart_while_running:
@@ -1371,9 +1373,6 @@ admin_cli:
         en: "Stopping the SAK instance and rebooting its server…"
         de: "Stoppe die SAK-Instanz und starte ihren Server neu…"
       finished: { en: "Finished.", de: "Fertig." }
-      reboot_hint:
-        en: "A reboot is pending: Maintenance, Reboot reboots the server."
-        de: "Ein Neustart steht an: Wartung, Neu starten startet den Server neu."
     password:
       title: { en: "Password", de: "Passwort" }
       intro: { en: "The password of the SAK instance", de: "Das Passwort der SAK-Instanz" }
@@ -2310,6 +2309,11 @@ sak_backup:
       unsupported:
         en: "This SAK instance does not know excludes yet. Update it with sakadmin, then save the backup plan again."
         de: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Backup-Plan dann erneut."
+      file_too_large:
+        en: "The file is larger than %{max} bytes, the most a backup plan takes."
+        de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Backup-Plan nicht aufnehmen."
+      file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
+      file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
     checks:
       restic:
         name: { en: "Find restic", de: "restic suchen" }
@@ -2356,10 +2360,6 @@ sak_backup:
       import: { en: "Import file…", de: "Datei importieren…" }
       done: { en: "Done", de: "Fertig" }
       close: { en: "Close", de: "Schließen" }
-      file_too_large:
-        en: "The file is larger than %{max} bytes, the most a backup plan takes."
-        de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Backup-Plan nicht aufnehmen."
-      file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
     # the icon in the tray of the panel and its menu (gui/tray.rs)
     tray:
       show: { en: "Show SAK Restic Backup", de: "SAK Restic Backup anzeigen" }
@@ -2603,7 +2603,6 @@ sak_backup:
     no_change:
       en: "Use --keep-*, --exclude, --exclude-file, --preset or --[no-]exclude-caches to change the backup plan."
       de: "Gib --keep-*, --exclude, --exclude-file, --preset oder --[no-]exclude-caches an, um den Backup-Plan zu ändern."
-    exclude_file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
     excludes_caches_on:
       en: "and the folders marked as caches (CACHEDIR.TAG)"
       de: "und die als Cache markierten Ordner (CACHEDIR.TAG)"

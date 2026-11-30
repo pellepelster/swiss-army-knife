@@ -29,7 +29,8 @@ when the system prefers dark, the accent green of the rack-led icon, IBM Plex Sa
   - `web/`: the favicons and `icons/` (the app icons as svg and png, also for the manifests), copied into
     sak-frontend by its `angular.json`. The docs site uses `favicon.svg`.
   - `sources/`: the sources of the png icons, not shipped.
-  - `sakadmin/`: the SAK icon and `providers/` (the logo of each cloud provider), copied by `mise run desktop:ui`.
+  - `sakadmin/`: the SAK icon and `providers/` (the logo of each cloud provider), copied into the window of sakadmin
+    by `mise run desktop:ui`. The window of sakbackup gets `web/icons/backups.svg` as its icon.
   - `tauri/`: the icons of the sakadmin installers and windows (`sak-admin-cli/src-tauri/tauri.conf.json`).
   - `sakbackup/`: the icons of sakbackup, rendered from `web/icons/backups.svg` by `tauri icon` for its installers and
     window (`sak-backup/src-tauri/tauri.conf.json`), and the two icons of its tray (`tray.png`, `tray-run.png`, 64

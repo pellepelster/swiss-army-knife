@@ -4,6 +4,7 @@
 //! in when there is a user
 
 use crate::core::deployments::{Smtp, check_smtp, is_address};
+use crate::core::error::SakadminError;
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
 use lettre::transport::smtp::authentication::Credentials;
@@ -25,14 +26,14 @@ pub struct TestMail<'a> {
 
 /// sends the test e-mail with the mail server: what the user reads when the mail server took it,
 /// the reason when it did not
-pub async fn send_test(smtp: &Smtp, mail: &TestMail<'_>) -> Result<String, String> {
+pub async fn send_test(smtp: &Smtp, mail: &TestMail<'_>) -> Result<String, SakadminError> {
     check_smtp(smtp)?;
     let to = mail.to.trim();
     if !is_address(to) {
-        return Err(t!("common.smtp.invalid_to", to = to).to_string());
+        return Err(t!("common.smtp.invalid_to", to = to).to_string().into());
     }
     if smtp.from.trim().is_empty() && mail.root_domain.trim().is_empty() {
-        return Err(t!("common.smtp.no_root_domain").to_string());
+        return Err(t!("common.smtp.no_root_domain").to_string().into());
     }
     let from: Mailbox = smtp
         .sender(mail.root_domain)
@@ -67,7 +68,7 @@ pub async fn send_test(smtp: &Smtp, mail: &TestMail<'_>) -> Result<String, Strin
     let transport: AsyncSmtpTransport<Tokio1Executor> = builder.build();
     match transport.send(message).await {
         Ok(_) => Ok(t!("common.smtp.sent", host = host, to = to).to_string()),
-        Err(error) => Err(reason(smtp, &error)),
+        Err(error) => Err(reason(smtp, &error).into()),
     }
 }
 
@@ -168,7 +169,10 @@ mod tests {
     #[tokio::test]
     async fn a_server_without_starttls_gets_no_mail() {
         let port = server_without_starttls().await;
-        let error = send_test(&smtp(port, true), &MAIL).await.unwrap_err();
+        let error = send_test(&smtp(port, true), &MAIL)
+            .await
+            .unwrap_err()
+            .message;
         assert!(error.starts_with(&prefix("common.smtp.failed")), "{error}");
         assert!(error.contains("STARTTLS"), "{error}");
         assert!(!error.contains("secret"), "{error}");
@@ -180,7 +184,10 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             listener.local_addr().unwrap().port()
         };
-        let error = send_test(&smtp(port, false), &MAIL).await.unwrap_err();
+        let error = send_test(&smtp(port, false), &MAIL)
+            .await
+            .unwrap_err()
+            .message;
         assert!(
             error.starts_with(&prefix("common.smtp.unreachable")),
             "{error}"
@@ -197,7 +204,8 @@ mod tests {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .message;
         assert_eq!(error, t!("common.smtp.invalid_to", to = "nobody"));
         let error = send_test(
             &smtp(1, true),
@@ -207,7 +215,8 @@ mod tests {
             },
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .message;
         assert_eq!(error, t!("common.smtp.no_root_domain"));
     }
 
@@ -224,10 +233,8 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             error,
-            t!(
-                "common.deployments.invalid_smtp_host",
-                hint = crate::core::i18n::hint(crate::core::i18n::Hint::SmtpHost)
-            )
+            SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
+                .with_hint(crate::core::i18n::Hint::SmtpHost)
         );
     }
 }

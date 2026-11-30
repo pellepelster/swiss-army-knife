@@ -111,8 +111,9 @@ fn failed(error: reqwest::Error) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::address::Address;
     use crate::secrets::Memory;
-    use crate::session::{Address, LOGIN_TIMEOUT};
+    use crate::session::LOGIN_TIMEOUT;
     use std::sync::Arc;
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};

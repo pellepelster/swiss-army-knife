@@ -67,54 +67,64 @@ impl Passwords for MemoryPasswords {
     }
 }
 
-/// the store of the window, away from the async threads as the Secret Service may wait for d-bus;
-/// a failure of the keychain is logged and is no password, the window then asks
+/// the passwords, away from the async threads as the Secret Service may wait for d-bus. A keychain
+/// that fails to read or to keep a password stops nothing: the failure goes to `report`, which the
+/// window and the command line each give, and the password is asked for
 #[derive(Clone)]
-pub struct PasswordStore(pub Arc<dyn Passwords>);
-
-impl Default for PasswordStore {
-    fn default() -> Self {
-        PasswordStore(Arc::new(Keychain::new(SERVICE)))
-    }
+pub struct PasswordStore {
+    passwords: Arc<dyn Passwords>,
+    report: fn(&str),
 }
 
 impl PasswordStore {
+    /// the passwords in the keychain of the system
+    pub fn keychain(report: fn(&str)) -> Self {
+        PasswordStore::new(Arc::new(Keychain::new(SERVICE)), report)
+    }
+
+    fn new(passwords: Arc<dyn Passwords>, report: fn(&str)) -> Self {
+        PasswordStore { passwords, report }
+    }
+
     pub async fn get(&self, repository: &str) -> Option<String> {
         self.blocking(repository, |passwords, repository| {
             passwords.get(repository)
         })
         .await
-        .flatten()
+        .unwrap_or_else(|error| {
+            (self.report)(&error);
+            None
+        })
     }
 
     pub async fn set(&self, repository: &str, password: String) {
-        self.blocking(repository, move |passwords, repository| {
-            passwords.set(repository, &password)
-        })
-        .await;
+        let kept = self
+            .blocking(repository, move |passwords, repository| {
+                passwords.set(repository, &password)
+            })
+            .await;
+        if let Err(error) = kept {
+            (self.report)(&error);
+        }
     }
 
-    pub async fn delete(&self, repository: &str) {
+    /// the one failure the user must know: the password is still kept
+    pub async fn delete(&self, repository: &str) -> Result<(), String> {
         self.blocking(repository, |passwords, repository| {
             passwords.delete(repository)
         })
-        .await;
+        .await
     }
 
     async fn blocking<T: Send + 'static>(
         &self,
         repository: &str,
         operation: impl FnOnce(&dyn Passwords, &str) -> Result<T, String> + Send + 'static,
-    ) -> Option<T> {
-        let (passwords, repository) = (self.0.clone(), repository.to_string());
-        tauri::async_runtime::spawn_blocking(move || operation(passwords.as_ref(), &repository))
+    ) -> Result<T, String> {
+        let (passwords, repository) = (self.passwords.clone(), repository.to_string());
+        tokio::task::spawn_blocking(move || operation(passwords.as_ref(), &repository))
             .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result)
-            .inspect_err(|error| {
-                eprintln!("the keychain failed, the password is asked for: {error}")
-            })
-            .ok()
+            .map_err(|error| error.to_string())?
     }
 }
 
@@ -142,8 +152,7 @@ pub async fn forget(
     repository_id: u64,
 ) -> Result<(), RunError> {
     let account = crate::core::restic::base(sessions, repository_id)?.to_string();
-    passwords.delete(&account).await;
-    Ok(())
+    passwords.delete(&account).await.map_err(failed)
 }
 
 /// the password a call gives: typed, or none for the one of SAK_BACKUP_REPO_PASSWORD or the kept
@@ -189,7 +198,7 @@ pub(crate) async fn run_with<T: Send + 'static>(
     remember: bool,
     run: impl FnOnce(&str) -> Result<T, RunError> + Send + 'static,
 ) -> Result<T, RunError> {
-    let (result, password) = tauri::async_runtime::spawn_blocking(move || {
+    let (result, password) = tokio::task::spawn_blocking(move || {
         let result = run(&password);
         (result, password)
     })
@@ -232,7 +241,7 @@ mod tests {
         // the variable would win over a kept one; the tests run without it
         assert!(env_password().is_none());
         let memory = Arc::new(MemoryPasswords::default());
-        let passwords = PasswordStore(memory.clone());
+        let passwords = PasswordStore::new(memory.clone(), |error| panic!("{error}"));
         let account = "https://api.example.org/restic/7/";
         let typed = || ("typed".to_string(), Source::Typed);
         assert_eq!(password_of(&passwords, account, None).await, None);
@@ -295,7 +304,7 @@ mod tests {
             password_of(&passwords, account, None).await,
             Some(("another".to_string(), Source::Kept))
         );
-        passwords.delete(account).await;
+        passwords.delete(account).await.unwrap();
         assert_eq!(password_of(&passwords, account, None).await, None);
         // one of the variable is told apart
         let refused = run_with(
@@ -307,5 +316,34 @@ mod tests {
         )
         .await;
         assert_eq!(refused, Err(RunError::WrongEnvironmentPassword));
+    }
+
+    /// a keychain that does not answer
+    struct Failing;
+
+    impl Passwords for Failing {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err("locked".to_string())
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
+            Err("locked".to_string())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("locked".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_keychain_is_reported_stops_no_run_and_does_not_say_it_forgot() {
+        static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let passwords = PasswordStore::new(Arc::new(Failing), |error| {
+            REPORTED.lock().unwrap().push(error.to_string())
+        });
+        assert_eq!(password_of(&passwords, "r", None).await, None);
+        let typed = ("typed".to_string(), Source::Typed);
+        let done = run_with(&passwords, "r", typed, true, |_| Ok(1)).await;
+        assert_eq!(done, Ok(1));
+        assert_eq!(*REPORTED.lock().unwrap(), ["locked", "locked"]);
+        assert_eq!(passwords.delete("r").await, Err("locked".to_string()));
     }
 }
