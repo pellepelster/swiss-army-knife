@@ -41,6 +41,8 @@ export async function showSnapshots() {
   shell.page('page-snapshots');
   list.replaceChildren();
   setStatus(status, '');
+  // not before the backup plans are loaded: the list names the snapshots by them
+  submit.disabled = true;
   try {
     host = await thisHost();
     const [repositories, loaded] = await Promise.all([invoke('repositories'), invoke('plans')]);
@@ -57,19 +59,14 @@ export async function showSnapshots() {
   }
 }
 
-// the backup plan of the user a snapshot is of: the same computer and the same paths
-function planOf(snapshot) {
-  const paths = [...snapshot.paths].sort().join('\n');
-  return plans.find((each) => each.host === snapshot.hostname && [...each.paths].sort().join('\n') === paths);
-}
-
 function snapshotRow(snapshot) {
   // the time in the locale of the user (UX-5)
   const time = new Date(snapshot.time).toLocaleString();
   const id = badge(snapshot.shortId);
   id.classList.add('sak-mono');
   const badges = [id, badge(snapshot.hostname === host ? text('ui.snapshots.this_computer') : snapshot.hostname)];
-  const plan = planOf(snapshot);
+  // the backup plan it is of, as rust tells it; none when that is not known or the plan is gone
+  const plan = plans.find((each) => each.id === snapshot.planId);
   if (plan) badges.push(badge(plan.name));
   const detail = rowDetail(snapshot.paths.join(', '), snapshot.paths.join('\n'));
   const copy = copyEntry(text('ui.snapshots.copy_id'), snapshot.id, status, text('ui.snapshots.copied', { id: snapshot.shortId }));

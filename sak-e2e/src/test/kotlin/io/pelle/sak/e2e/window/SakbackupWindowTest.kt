@@ -437,4 +437,41 @@ class SakbackupWindowTest {
             assertThat(again).hasCount(0)
         }
     }
+
+    @Test
+    fun `a snapshot has the name of the plan rust says, not of one with its paths`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            // the plan home (3) and one with the same computer and paths; a snapshot of each, one of a
+            // plan that is gone and one that is of none, all with these paths
+            context.answering(
+                """
+                (() => {
+                  const plan = (id, name) => ({ id, name, repositoryId: 1, host: 'annas-laptop', paths: ['/home/anna'] });
+                  const snapshot = (shortId, planId) => ({
+                    id: shortId.repeat(8), shortId, time: '2026-11-30T10:00:00+01:00', hostname: 'annas-laptop',
+                    paths: ['/home/anna'], tags: [], summary: null, planId,
+                  });
+                  return {
+                    plans: async () => [plan(3, 'home'), plan(4, 'twin')],
+                    snapshots: async () => ({
+                      initialized: true,
+                      snapshots: [snapshot('aaaaaaaa', 4), snapshot('bbbbbbbb', 3), snapshot('cccccccc', 9), snapshot('dddddddd', null)],
+                    }),
+                  };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=snapshots]").click()
+            page.locator("#snapshots-submit").click()
+            val rows = page.locator("#snapshots-list > li")
+            assertThat(rows).hasCount(4)
+            for ((index, named) in listOf("twin", "home", null, null).withIndex()) {
+                for (name in listOf("home", "twin")) {
+                    val badge = rows.nth(index).getByText(name, com.microsoft.playwright.Locator.GetByTextOptions().setExact(true))
+                    assertThat(badge).hasCount(if (name == named) 1 else 0)
+                }
+            }
+        }
+    }
 }

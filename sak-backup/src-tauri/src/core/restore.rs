@@ -4,7 +4,7 @@
 //! the content of the snapshot; a file added since stays
 
 use crate::core::passwords::{Given, PasswordStore, choose, run_with};
-use crate::core::restic::{PLAN_TAG, Plan};
+use crate::core::restic::Plan;
 use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::Runs;
 use crate::core::snapshots::{Snapshot, list};
@@ -58,15 +58,7 @@ pub async fn restore(
 /// another plan, whatever paths it shares (BACKUP-8)
 pub(crate) fn newest_of<'a>(snapshots: &'a [Snapshot], plan: &Plan) -> Option<&'a Snapshot> {
     let tag = plan.tag();
-    let mut paths: Vec<&str> = plan.paths.iter().map(String::as_str).collect();
-    paths.sort_unstable();
-    let before_tags = |snapshot: &&Snapshot| {
-        let mut of_snapshot: Vec<&str> = snapshot.paths.iter().map(String::as_str).collect();
-        of_snapshot.sort_unstable();
-        snapshot.hostname == plan.host
-            && of_snapshot == paths
-            && !snapshot.tags.iter().any(|tag| tag.starts_with(PLAN_TAG))
-    };
+    let before_tags = |snapshot: &&Snapshot| snapshot.may_be_of(plan.host, plan.paths);
     snapshots
         .iter()
         .find(|snapshot| snapshot.tags.contains(&tag))
@@ -86,6 +78,7 @@ mod tests {
             paths: paths.iter().map(|path| path.to_string()).collect(),
             tags: tags.iter().map(|tag| tag.to_string()).collect(),
             summary: None,
+            plan_id: None,
         }
     }
 

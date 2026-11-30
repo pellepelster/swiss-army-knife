@@ -99,7 +99,11 @@ of a new repository before it is created, apart from the kept one (`PasswordStor
 between is taken up by the next use. The window tells a keychain it can not read from one without a password, asks
 before it creates a repository then, and says when the password of a deleted repository may still be there. A deploy of
 sakadmin with a password of a mail server stops before it changes anything when its settings are not kept. The keychain
-of linux was tried (`the_keychain_of_this_computer_keeps_a_secret`), the ones of macOS and windows were not.
+of linux was tried (`the_keychain_of_this_computer_keeps_a_secret`), the ones of macOS and windows were not. `DA-38`:
+core tells the backup plan of a snapshot (`plan_id`) by its tag, without one by the rule of a restore
+(`Snapshot::may_be_of`) and only when one plan can be it; the page looks it up by its id. Its button waits for the
+plans now: pressed before, no snapshot had a name. Every new snapshot has the
+tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
 
@@ -132,14 +136,6 @@ of linux was tried (`the_keychain_of_this_computer_keeps_a_secret`), the ones of
 ### sakadmin
 
 ### sakbackup
-
-#### `DA-38` The snapshots page names a snapshot's plan by its paths, not by its tag (read)
-
-`planOf` (`snapshots.js:192-195`) matches host and paths; core knows the plan of a snapshot by `sak-plan-<id>`
-(`restic.rs:105-111`, `restore.rs:52-67`). Two plans with the same paths get the wrong name.
-
-Fix: `plan_id` on the snapshot, parsed in core from the tag with the fallback of `newest_of`; the page looks the plan up
-by id.
 
 #### `DA-39` "Restore where the files were" can not work on windows (read, checked)
 
@@ -321,7 +317,8 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
 of the whole suite: `restic check` found a lock 3 s old after the next backup. It passed alone three times and in the
 suite again. It failed the same way once more under load after `DA-32`, and passed on the next run. Not traced: the lock
 names the process of the second backup, which had ended. Once more on 2026-11-30 in the whole suite, next to other
-builds; then it passed 16 times alone and 4 times in the suite, half of each before and after `DA-37`.
+builds; then it passed 16 times alone and 4 times in the suite, half of each before and after `DA-37`. And once more
+in the whole suite that day: the lock was 3 s old again.
 
 #### `DA-63` A sign-out does not say that its token may still be in the keychain (read)
 
