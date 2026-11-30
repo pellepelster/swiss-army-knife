@@ -185,11 +185,14 @@ fn the_location_of_the_environment_is_a_known_one_or_an_error_and_never_another_
 #[test]
 fn the_page_has_the_default_sender_once_and_the_same() {
     let pages = [
+        include_str!("../../../../../ui/create-mail.js"),
         include_str!("../../../../../ui/create.js"),
+        include_str!("../../../../../ui/create-domain.js"),
+        include_str!("../../../../../ui/create-prefill.js"),
         include_str!("../../../../../ui/deployment.js"),
     ];
     let code = pages.map(|page| page.matches("`noreply@").count());
-    assert_eq!(code, [1, 0]);
+    assert_eq!(code, [1, 0, 0, 0, 0]);
     let sender = default_sender("${rootDomain}");
     assert!(pages[0].contains(&format!("`{sender}`")), "{sender}");
 }

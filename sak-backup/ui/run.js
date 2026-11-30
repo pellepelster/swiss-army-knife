@@ -5,6 +5,7 @@
 // One run at a time; it goes on while another page is open, and its row opens its page again
 import { withPassword } from './password-dialog.js';
 import { signedOut } from './rows.js';
+import { NotAsked, asOwner, isOthers, isOwn } from './run-owner.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { errorOf, errorText, failedText } from './shared/errors.js';
 import { $, Channel, invoke, setFailure, setStatus, text } from './shared/views.js';
@@ -74,16 +75,12 @@ export function isRunning() {
 // the id of the backup plan restic runs for, null while none of this user runs: another user, also
 // of another instance, may have a plan of the same id
 export function runningPlan() {
-  return running && isOwn() ? shown.plan.id : null;
+  return running && isOwn(shown, shell.user()) ? shown.plan.id : null;
 }
 
-function isOwn() {
-  return shown !== null && shown.owner === shell.user();
-}
-
-// whether someone else is signed in than the one of the run, not only nobody
-function isOthers() {
-  return shown !== null && shell.user() !== null && !isOwn();
+// whether the run of the page is one of another user (run-owner.js)
+function isShownOthers() {
+  return isOthers(shown, shell.user());
 }
 
 // how far the run is, 0 to 100, null when it does not say (style.css: .row-running)
@@ -133,7 +130,7 @@ function progressText(event) {
 // nothing of the run of another user stays on its page, and no row is its one; for the one who
 // signs in. A run that goes on does so without its page
 export function forgetOthersRun() {
-  if (isOthers()) clearRun();
+  if (isShownOthers()) clearRun();
   changed();
 }
 
@@ -151,7 +148,7 @@ function clearRun() {
 
 // the run is over: nothing of it for another user; while nobody is signed in it stays for its user
 function runEnded() {
-  if (isOthers()) clearRun();
+  if (isShownOthers()) clearRun();
   else if (shell.user() === null) shell.afterSignIn(shown.owner, showRun);
 }
 
@@ -205,7 +202,7 @@ async function asRun(button, said, work) {
 async function backUp(password, init, remember) {
   const onEvent = new Channel();
   onEvent.onmessage = (event) => {
-    if (isOthers()) return;
+    if (isShownOthers()) return;
     if (event.kind === 'initializing') {
       setStatus(status, text('ui.plans.run_initializing'));
     } else if (event.kind === 'progress') {
@@ -255,38 +252,18 @@ async function backUp(password, init, remember) {
   }
 }
 
-// a run whose user is not signed in any more: the password is not asked for. `started` is whether
-// its call was made, `failure` what it failed with then, which can be anything
-class NotAsked extends Error {
-  constructor(started, failure) {
-    super();
-    this.started = started;
-    this.failure = failure;
-  }
-}
-
 // a run on its page with the password it needs (`withPassword`): back to the backup plans when the
 // user cancelled, else its failure on the page (UX-15), `failed` is the key of its text. Each call is
-// one of the user who started the run: the id of the plan would be one of another user, and nobody
-// else is asked for the password
+// one of the user who started the run (`asOwner`)
 async function withRunPassword(options, call, failed) {
   const mine = shown;
-  const isMine = () => mine.owner === shell.user();
-  const asMine = async (...given) => {
-    if (!isMine()) throw new NotAsked(false);
-    try {
-      return await call(...given);
-    } catch (failure) {
-      throw isMine() ? failure : new NotAsked(true, failure);
-    }
-  };
   try {
-    const done = await withPassword(options, asMine);
-    if (done === null && isMine()) shell.open('plans');
+    const done = await withPassword(options, asOwner(mine, shell.user, call));
+    if (done === null && isOwn(mine, shell.user())) shell.open('plans');
   } catch (caught) {
     const notAsked = caught instanceof NotAsked;
     // of another user, or cleared for one; nothing to say when it did not start
-    if (shown !== mine || isOthers() || (notAsked && !caught.started)) return;
+    if (shown !== mine || isShownOthers() || (notAsked && !caught.started)) return;
     const failure = notAsked ? caught.failure : caught;
     const said = runFailure(failure, shell, mine.repository, failed);
     if (said !== null) setFailure(status, said);
