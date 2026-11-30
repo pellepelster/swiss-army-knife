@@ -96,14 +96,18 @@ pub(super) fn program(version: &str) -> PathBuf {
     program
 }
 
-/// over https only, also where github leads on to; tried again when the network fails
+/// over https only, also where github leads on to; tried again when the network or the answer fails
 fn download(url: &str) -> Vec<u8> {
-    let get = async || -> reqwest::Result<Vec<u8>> {
+    let get = async || -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let client = reqwest::Client::builder()
             .https_only(true)
             .timeout(Duration::from_secs(120))
             .build()?;
-        let answer = client.get(url).send().await?.error_for_status()?;
+        let answer = client.get(url).send().await?;
+        // error_for_status takes only 400 to 599 for an error, github also answers 618
+        if !answer.status().is_success() {
+            return Err(format!("answered {}", answer.status()).into());
+        }
         Ok(answer.bytes().await?.to_vec())
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();

@@ -276,12 +276,11 @@ Lines without the tests of the file:
 #### `DA-103` What the workflow does not run (read)
 
 Only the tests with the releases of restic run on macOS and windows. The window tests, the integration tests of the
-apps, `desktop:test:keychain`, clippy and `cargo fmt --check` run in no job. A download of a tool that fails once
-fails the job: on 2026-11-30 the install of cosign failed in four jobs, in one of them again when it was run again,
-and a tool of the AppImage in one.
+apps, `desktop:test:keychain`, clippy and `cargo fmt --check` run in no job. The tools that `mise-action` itself
+installs (java, node) are tried once; the others, and those of the AppImage, up to five times (`tool:install`).
 
 Fix: the tests of the shared crate in the macOS and windows jobs; the window, integration and keychain tests in a
-job; clippy with `-D warnings`; `curl --retry` in `desktop:build`, and a retry for the tools that mise installs.
+job; clippy with `-D warnings`; `tool:install` also for java and node.
 
 #### `DA-104` The linux apps need a glibc that their packages do not name (read)
 

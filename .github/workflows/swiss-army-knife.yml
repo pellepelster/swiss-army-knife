@@ -149,7 +149,7 @@ jobs:
       - run: mise run ${{ matrix.tasks }}:test
       # a tag as <VERSION>-rc, main as latest; signed as the workflow at the tag or at main
       - if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        run: mise install cosign && mise run ${{ matrix.tasks }}:push
+        run: mise run tool:install cosign && mise run ${{ matrix.tasks }}:push
         env:
           # empty for a tag: the push tasks push <VERSION>-rc
           SAK_PUSH_TAG: ${{ github.ref_type != 'tag' && 'latest' || '' }}
@@ -185,7 +185,7 @@ jobs:
       - run: mise run ${{ matrix.image }}:image:test
       # a tag as <VERSION>-rc, main as latest; signed as the workflow at the tag or at main
       - if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        run: mise install cosign && mise run ${{ matrix.image }}:image:push
+        run: mise run tool:install cosign && mise run ${{ matrix.image }}:image:push
         env:
           # empty for a tag: the push tasks push <VERSION>-rc
           SAK_PUSH_TAG: ${{ github.ref_type != 'tag' && 'latest' || '' }}
@@ -238,7 +238,7 @@ jobs:
           install: false
           cache_save_post: true
       # the tauri command line comes with desktop:build, by the lockfile of sak-admin-cli (admin-cli:install)
-      - run: mise install rust node
+      - run: mise run tool:install rust node
       # as in test-unit: by the version of rust and the lockfile, saved by a push to main only
       - id: rust
         run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
@@ -252,7 +252,7 @@ jobs:
           key: rust-${{ matrix.app }}-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run desktop:build ${{ matrix.dir }} ${{ matrix.platform }}
       - if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        run: mise install cosign && mise run desktop:sign ${{ matrix.dir }} ${{ matrix.platform }}
+        run: mise run tool:install cosign && mise run desktop:sign ${{ matrix.dir }} ${{ matrix.platform }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -320,7 +320,7 @@ jobs:
           install: false
           cache_save_post: true
       # node copies sak-theme, nextest runs the tests
-      - run: mise install rust node github:nextest-rs/nextest
+      - run: mise run tool:install rust node github:nextest-rs/nextest
       # as in test-unit: by the version of rust and the lockfile, saved by a push to main only
       - id: rust
         run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
@@ -487,7 +487,7 @@ jobs:
           name: linux-packages-sak-backup
           path: sak-backup/build
       - run: ls -l sak-admin-cli/build sak-backup/build
-      - run: mise install cosign
+      - run: mise run tool:install cosign
       - run: mise run admin-cli:release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

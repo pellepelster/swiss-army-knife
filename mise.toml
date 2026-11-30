@@ -230,6 +230,24 @@ depends = ["admin-cli:install", "desktop:ui", "tools:image:build", "canary:image
 dir = "{{config_root}}/sak-admin-cli"
 run = "npx --no-install tauri build -- --locked"
 
+# `mise install`, up to five times, for the workflow: GitHub answers a download now and then with the
+# status 618 and a page of its own. Programs in rust like mise take only 400 to 599 for an error: they
+# do not try again, and the page is e.g. the signature that does not verify. Each time everything is
+# verified as always; when it never does, this fails. curl needs --retry-all-errors for that status
+[tasks."tool:install"]
+description = "Install tools with mise, trying again when a download fails"
+usage = 'arg "<tools>" var=#true help="the tools, e.g. cosign"'
+shell = "bash -e -c"
+run = '''
+for try in 1 2 3 4 5; do
+  # no quotes: one word for each tool
+  mise install $usage_tools && exit 0
+  echo "installing $usage_tools failed, try $try of 5" >&2
+  [ "$try" = 5 ] || sleep "${SAK_RETRY_DELAY:-$((try * 10))}"
+done
+exit 1
+'''
+
 # every task runs cargo with --locked (sak-desktop-shared/tests/workspace.rs): the crates have one
 # Cargo.lock, and one that is not current fails here instead of being resolved anew
 
@@ -293,7 +311,7 @@ appimage_tools() {
   done
   while read -r file url downloaded cached; do
     if ! echo "$cached  $cache/$file" | sha256sum --check --status 2>/dev/null; then
-      curl -fsSL -o "$cache/$file.part" "$url"
+      curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors -o "$cache/$file.part" "$url"
       echo "$downloaded  $cache/$file.part" | sha256sum --check --quiet
       if [ "$cached" != "$downloaded" ]; then
         printf '\000\000\000' | dd of="$cache/$file.part" bs=1 seek=8 conv=notrunc status=none
