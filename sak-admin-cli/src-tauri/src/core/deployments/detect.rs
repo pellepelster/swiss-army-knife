@@ -167,8 +167,10 @@ fn acme_ca_of(directory: Option<&str>) -> AcmeCa {
     }
 }
 
-/// a deploy completed from `detected`; when it still lacks the user mode, or the admin and mail
-/// server of multi user, the error is why the deployment could not be read, not a missing value
+/// a deploy completed from `detected`; when it still lacks the user mode, the mail server or the
+/// admin of multi user, or the acme ca, the error is why the deployment could not be read, not a
+/// missing value. Settings of multi user without an admin say that it has none; without them it is
+/// not known, and a deploy would remove it
 pub(super) fn completed_from(
     deployment: DeploymentRequest,
     detected: &Detected,
@@ -177,7 +179,11 @@ pub(super) fn completed_from(
     let deployment = complete(deployment, detected, smtp_password)?;
     let lacking = match deployment.user_mode {
         None => true,
-        Some(UserMode::Multi) => deployment.smtp.is_none() || deployment.admin_email.is_none(),
+        Some(UserMode::Multi) => {
+            deployment.smtp.is_none()
+                || (deployment.admin_email.is_none()
+                    && (detected.user_mode != Some(UserMode::Multi) || detected.smtp.is_none()))
+        }
         Some(UserMode::Single) => false,
     };
     match &detected.unread {
@@ -185,6 +191,16 @@ pub(super) fn completed_from(
             hint: error.hint.clone(),
             ..t!(
                 "common.deployments.settings_unread",
+                name = deployment.name,
+                error = error.message
+            )
+            .to_string()
+            .into()
+        }),
+        Some(error) if deployment.acme_ca.is_none() => Err(SakadminError {
+            hint: error.hint.clone(),
+            ..t!(
+                "common.deployments.acme_ca_unread",
                 name = deployment.name,
                 error = error.message
             )

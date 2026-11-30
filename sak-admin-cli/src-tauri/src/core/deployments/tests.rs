@@ -393,12 +393,56 @@ fn a_backend_that_does_not_answer_is_the_error_when_its_settings_are_needed() {
         }),
         ..deploy()
     };
-    assert!(completed_from(given, &unread(Some(UserMode::Multi)), "").is_ok());
+    let complete = |deployment: &DeploymentRequest, acme_ca, detected: &Detected| {
+        let deployment = DeploymentRequest {
+            acme_ca,
+            user_mode: deployment.user_mode,
+            admin_email: deployment.admin_email.clone(),
+            smtp: deployment.smtp.clone(),
+            ..deploy()
+        };
+        completed_from(deployment, detected, "").map_err(|error| error.message)
+    };
+    let production = Some(AcmeCa::Production);
+    assert!(complete(&given, production, &unread(Some(UserMode::Multi))).is_ok());
     let single = DeploymentRequest {
         user_mode: Some(UserMode::Single),
         ..deploy()
     };
-    assert!(completed_from(single, &unread(None), "").is_ok());
+    assert!(complete(&single, production, &unread(None)).is_ok());
+    // the acme ca is never guessed
+    for deployment in [&given, &single] {
+        let Err(error) = complete(deployment, None, &unread(None)) else {
+            panic!("completed without the acme ca");
+        };
+        assert!(
+            error.contains("connection refused") && error.contains("--acme-ca"),
+            "{error}"
+        );
+    }
+
+    // the settings this machine kept have no admin: it has none. Without them it is not known, and
+    // a deploy would remove it
+    let kept = Detected {
+        unread: Some("connection refused".to_string().into()),
+        ..Detected::from_local(LocalSettings {
+            admin_email: None,
+            ..kept()
+        })
+    };
+    let Ok(completed) = complete(&deploy(), None, &kept) else {
+        panic!("not completed from the settings without an admin");
+    };
+    assert_eq!(completed.admin_email, None);
+    assert_eq!(completed.acme_ca, kept.acme_ca);
+    assert!(completed.smtp.is_some());
+    let no_admin = DeploymentRequest {
+        admin_email: None,
+        ..given
+    };
+    for user_mode in [None, Some(UserMode::Multi)] {
+        assert!(complete(&no_admin, production, &unread(user_mode)).is_err());
+    }
 }
 
 #[test]
@@ -1188,28 +1232,49 @@ fn the_location_of_the_environment_is_a_known_one_or_an_error_and_never_another_
 }
 
 #[test]
-fn a_destroy_says_that_the_settings_are_still_there_and_where() {
-    use super::apply::settings_deleted;
-    let work = std::env::temp_dir().join(format!("sak-not-deleted-{}", std::process::id()));
-    // a folder is no file that can be deleted, whoever runs the test
+fn a_destroy_deletes_only_the_settings_its_password_opens_and_says_what_stays() {
+    use super::apply::delete_settings;
+    let work = std::env::temp_dir().join(format!("sak-settings-{}", std::process::id()));
     let path = work.join("config.json");
-    std::fs::create_dir_all(&path).unwrap();
-    let error = settings_deleted("alpha", crate::core::local::delete_file(&path)).unwrap_err();
-    assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
-    for part in ["alpha and its data are deleted", path.to_str().unwrap()] {
-        assert!(error.message.contains(part), "{}", error.message);
-    }
-    assert!(path.exists());
+    std::fs::create_dir_all(&work).unwrap();
+    let key = |password| crate::core::keys::local_settings_key("alpha", password).unwrap();
+    let (right, wrong) = (key("a password of sixteen"), key("another one of sixteen"));
+    let write = || {
+        let encrypted = age::encrypt(&right.identity().to_public(), b"{}").unwrap();
+        std::fs::write(&path, encrypted).unwrap();
+    };
+    let stays = |key, parts: &[&str]| {
+        let error = delete_settings("alpha", &path, key).unwrap_err();
+        assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
+        for part in parts {
+            assert!(error.message.contains(part), "{}", error.message);
+        }
+        assert!(path.exists());
+    };
 
-    // deleted, then gone already
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::write(&path, "{}").unwrap();
-    for _ in 0..2 {
-        let deleted = crate::core::local::delete_file(&path);
-        assert_eq!(settings_deleted("alpha", deleted), Ok(()));
+    // e.g. the token of another project: never told to delete the file without a check
+    write();
+    stays(
+        &wrong,
+        &["right project and password", path.to_str().unwrap()],
+    );
+
+    // deleted, then gone already, whatever the password
+    for key in [&right, &right, &wrong] {
+        assert_eq!(delete_settings("alpha", &path, key), Ok(()));
         assert!(!path.exists());
     }
     std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_file_that_cannot_be_deleted_is_named() {
+    let work = std::env::temp_dir().join(format!("sak-not-deleted-{}", std::process::id()));
+    // a folder is no file that can be deleted, whoever runs the test
+    std::fs::create_dir_all(&work).unwrap();
+    let error = crate::core::local::delete_file(&work).unwrap_err();
+    assert!(error.contains(work.to_str().unwrap()), "{error}");
+    std::fs::remove_dir(&work).unwrap();
 }
 
 // the form shows the sender while the root domain is chosen, so the page has it too
@@ -1303,6 +1368,7 @@ async fn a_destroy_plans_without_refusing_a_volume_smaller_than_today() {
         stale_records: Vec::new(),
         purpose,
         left_out: Vec::new(),
+        local_key: crate::core::keys::local_settings_key("alpha", "a password of sixteen").unwrap(),
     };
     let deploy = prepared(Purpose::Deploy {
         provisioning: Provisioning {
@@ -1314,8 +1380,6 @@ async fn a_destroy_plans_without_refusing_a_volume_smaller_than_today() {
             api_public_key: String::new(),
             admin_password_hash: String::new(),
             force: false,
-            local_key: crate::core::keys::local_settings_key("alpha", "a password of sixteen")
-                .unwrap(),
         },
     });
     let destroy = prepared(Purpose::Destroy { delete_data: false });
@@ -1387,6 +1451,7 @@ async fn the_plan_of_a_destroy_shows_a_second_server_it_leaves() {
             name: "sak-example1-2".to_string(),
             labels: Default::default(),
         }],
+        local_key: crate::core::keys::local_settings_key("alpha", "a password of sixteen").unwrap(),
     };
     let plan = DeploymentManager
         .plan_prepared(prepared, &ContainerRuntime::default())

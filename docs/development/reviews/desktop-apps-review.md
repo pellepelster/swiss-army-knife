@@ -17,46 +17,12 @@ architecture; what is wrong; which edge case is not handled; what is there twice
 function is too large; which test is missing.
 
 How sure a finding is: **read** (traced in the code, not run), **suspected** (depends on how a library, restic, the
-webview, the api of Hetzner or a runner behaves). The decisive lines of the findings `DA-66` to `DA-92` were read a
-second time; the others were read once.
+webview, the api of Hetzner or a runner behaves). The decisive lines of some findings were read a second
+time, the others were read once: check a finding against the code before its fix.
 
 ## Should fix
 
 ### sakadmin
-
-#### `DA-66` A multi user deployment without an admin cannot be deployed while its backend is down (read)
-
-The admin address is optional for multi user. `completed_from` (`core/deployments/detect.rs`) and `incomplete`
-(`queries.rs`) still count a missing one as lacking. When the backend does not answer, the settings come from this
-machine with `unread` set, and the deploy fails with `settings_unread`, although nothing is missing. This is the
-deploy that repairs the deployment.
-
-Fix: remove `admin_email.is_none()` from both. A test with local settings, `unread` and no admin.
-
-#### `DA-67` A deploy that cannot read the acme ca takes production (read)
-
-`users_and_acme_ca` (`prepare.rs`) has `deployment.acme_ca.unwrap_or_default()`, and `completed_from` does not look
-at the acme ca. With a backend that does not answer and no settings on this machine, a deployment with staging
-certificates is deployed with production.
-
-Fix: for a deploy, an unknown acme ca with `unread` is lacking; only a create takes the default.
-
-#### `DA-68` A deploy that stops after the provisioning never sets the version label (read)
-
-`apply_prepared` (`apply.rs`) removes the stale dns records, then calls `after_provisioning` only when the roles ran.
-When it fails or is cancelled in between, the next deploy finds the roles unchanged: the server keeps the version
-label of before and nobody waits for the api, until a forced deploy.
-
-Fix: set the label after `apply_resources`, or on each deploy when it is not the version of sakadmin.
-
-#### `DA-69` A destroy with its data of a name that is not in the project deletes the local settings (read)
-
-`location_of` (`prepare.rs`) accepts a destroy of a name it does not find, and checks the password only when records
-with a hash are left. `apply_prepared` then deletes `~/.sak/<name>/config.json`. With the token of another project,
-any password deletes the settings of a deployment that lives. They are the only copy of the password of the mail
-server when the backend is down.
-
-Fix: delete them only when the password opens them, or when something of the deployment was found.
 
 #### `DA-70` The config form opens before the settings are loaded (read)
 
@@ -211,8 +177,8 @@ Fix: `Cancelled` only when restic did not end with a snapshot.
 - `error_of` takes the last line when no line starts with `Fatal: `: a stack trace of restic 0.16.4 shows as
   "It failed: runtime/asm_amd64.s:1695".
 
-Fix: remove each `RESTIC_*` but a list; refuse such a path when the plan is made; an absolute target; the line of
-`panic:` for a stack trace.
+Fix: remove each `RESTIC_*` but a list; refuse such a path when the plan is made; an absolute target; for a
+stack trace the error before it ("failed to load snapshot …"), not its last line.
 
 #### `DA-88` The window does not follow a run everywhere (read)
 
@@ -411,10 +377,11 @@ Lines without the tests of the file:
 
 Only the tests with the releases of restic run on macOS and windows. The window tests, the integration tests of the
 apps, `desktop:test:keychain`, clippy and `cargo fmt --check` run in no job. A download of a tool that fails once
-fails the job: the install of cosign and a tool of the AppImage failed on 2026-11-30 and passed when run again.
+fails the job: on 2026-11-30 the install of cosign failed in four jobs, in one of them again when it was run again,
+and a tool of the AppImage in one.
 
 Fix: the tests of the shared crate in the macOS and windows jobs; the window, integration and keychain tests in a
-job; clippy with `-D warnings`; `curl --retry` in `desktop:build`.
+job; clippy with `-D warnings`; `curl --retry` in `desktop:build`, and a retry for the tools that mise installs.
 
 #### `DA-104` The linux apps need a glibc that their packages do not name (read)
 

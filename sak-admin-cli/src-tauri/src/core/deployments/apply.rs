@@ -115,7 +115,8 @@ impl DeploymentManager {
                 // with its data the deployment is gone; else a create of the name finds them again
                 if *delete_data {
                     let name = &prepared.spec.name;
-                    return settings_deleted(name, crate::core::local::delete_settings(name));
+                    let path = crate::core::local::settings_path(name)?;
+                    return delete_settings(name, &path, &prepared.local_key);
                 }
                 return Ok(());
             }
@@ -126,14 +127,19 @@ impl DeploymentManager {
         let provisioned = self
             .apply_resources(&prepared, planned, container, on_event)
             .await?;
+        // before anything else can fail: the markers say that it is provisioned, so a next deploy
+        // sets the label no more
+        let address = match provisioned {
+            true => Some(self.set_version(&prepared).await?),
+            false => None,
+        };
         self.remove_records(&prepared, on_event)
             .await
             .map_err(|error| {
                 cloud_failure("common.deployments.create_failed", prepared.provider, error)
             })?;
-        if provisioned {
-            self.after_provisioning(&prepared, provisioning, on_event)
-                .await?;
+        if let Some(address) = address {
+            wait_until_it_answers(&prepared, provisioning, address, on_event).await?;
         }
         Ok(())
     }
@@ -241,14 +247,11 @@ impl DeploymentManager {
         Ok(provisioned.load(Ordering::SeqCst))
     }
 
-    /// sets the version label of the server, then waits until the deployment answers through its
-    /// ingress with its certificate. A backend that did not start or a missing certificate fails
-    async fn after_provisioning(
+    /// sets the version label of the server; its address, none when it has none
+    pub(super) async fn set_version(
         &self,
         prepared: &Prepared,
-        provisioning: &Provisioning,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> Result<(), SakadminError> {
+    ) -> Result<Option<std::net::IpAddr>, SakadminError> {
         let server = prepared
             .runtime
             .api
@@ -259,7 +262,6 @@ impl DeploymentManager {
             .ok_or_else(|| {
                 t!("common.deployments.not_found", name = prepared.spec.name).to_string()
             })?;
-        // before the wait, which a next deploy does not repeat: its markers say it is provisioned
         set_server_labels(
             &prepared.runtime.api,
             server.id,
@@ -267,28 +269,11 @@ impl DeploymentManager {
         )
         .await
         .map_err(|error| failed(prepared.provider, error))?;
-        let address = server
+        Ok(server
             .public_net
             .ipv4
             .as_ref()
-            .and_then(|ip| ip.ip.parse::<std::net::IpAddr>().ok());
-        let api = crate::core::config::api_url(&crate::core::deployments::model::base_domain(
-            &prepared.spec.name,
-            prepared.spec.dns_mode,
-            &provisioning.root_domain,
-        ));
-        on_event(DeploymentEvent::Provisioning {
-            message: t!("common.deployments.waiting_for_api", url = api.as_str()).to_string(),
-        });
-        crate::core::config::wait_for_api(
-            &api,
-            address,
-            acme_trust(provisioning.acme_ca),
-            crate::core::config::API_WAIT,
-            std::time::Duration::from_secs(5),
-        )
-        .await?;
-        Ok(())
+            .and_then(|ip| ip.ip.parse::<std::net::IpAddr>().ok()))
     }
 
     /// removes the stale dns records, with an event when each starts and when it is done
@@ -316,6 +301,33 @@ impl DeploymentManager {
     }
 }
 
+/// waits until the deployment answers through its ingress with its certificate. A backend that did
+/// not start or a missing certificate fails
+async fn wait_until_it_answers(
+    prepared: &Prepared,
+    provisioning: &Provisioning,
+    address: Option<std::net::IpAddr>,
+    on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
+) -> Result<(), SakadminError> {
+    let api = crate::core::config::api_url(&crate::core::deployments::model::base_domain(
+        &prepared.spec.name,
+        prepared.spec.dns_mode,
+        &provisioning.root_domain,
+    ));
+    on_event(DeploymentEvent::Provisioning {
+        message: t!("common.deployments.waiting_for_api", url = api.as_str()).to_string(),
+    });
+    crate::core::config::wait_for_api(
+        &api,
+        address,
+        acme_trust(provisioning.acme_ca),
+        crate::core::config::API_WAIT,
+        std::time::Duration::from_secs(5),
+    )
+    .await?;
+    Ok(())
+}
+
 /// keeps the settings on this machine, encrypted for the password (`local`), for the config form
 /// when the deployment does not answer. With the password of a mail server in them, a deploy goes on
 /// only when they are kept, checked; without it a failed write only says so
@@ -340,19 +352,32 @@ fn keep_settings(
         deployed_at: Some(chrono::Utc::now().to_rfc3339()),
     };
     let written =
-        crate::core::local::write_settings(&prepared.spec.name, &provisioning.local_key, &settings);
+        crate::core::local::write_settings(&prepared.spec.name, &prepared.local_key, &settings);
     let message = settings_message(&settings, written)?;
     on_event(DeploymentEvent::Provisioning { message });
     Ok(())
 }
 
-/// how a destroy with its data ends: it is done, but settings that are still on this machine are an
-/// error, which stays on the page. They are encrypted, and can hold the password of a mail server
-pub(super) fn settings_deleted(
+/// how a destroy with its data ends: its settings on this machine go, which are encrypted and can
+/// hold the password of a mail server. Only those `key` opens: a destroy also ends well when it finds
+/// nothing, e.g. with the token of another project, and they can be of a deployment that is there.
+/// Settings that stay are an error, which stays on the page
+pub(super) fn delete_settings(
     name: &str,
-    deleted: Result<(), String>,
+    path: &std::path::Path,
+    key: &crate::core::keys::BackupKey,
 ) -> Result<(), SakadminError> {
-    deleted.map_err(|error| {
+    crate::core::local::check_opens(path, key).map_err(|error| {
+        SakadminError::from(
+            t!(
+                "common.deployments.settings_not_opened",
+                name = name,
+                error = error
+            )
+            .to_string(),
+        )
+    })?;
+    crate::core::local::delete_file(path).map_err(|error| {
         t!(
             "common.deployments.settings_not_deleted",
             name = name,

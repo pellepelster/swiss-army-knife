@@ -996,6 +996,15 @@ admin_cli:
         incomplete: { en: "incomplete", de: "unvollständig" }
         changed: { en: "has changes", de: "hat Änderungen" }
         unknown: { en: "unknown", de: "unbekannt" }
+      acme_ca_unread:
+        en: "Where %{name} gets its certificates from could not be read from its backend: %{error} Deploy it on the command line with --acme-ca production or --acme-ca staging, as it has it now."
+        de: "Woher %{name} seine Zertifikate bekommt, konnte nicht aus dem Backend gelesen werden: %{error} Rolle es auf der Kommandozeile mit --acme-ca production oder --acme-ca staging aus, so wie es jetzt eingestellt ist."
+      no_acme_ca:
+        en: "It is not known where %{name} gets its certificates from. Deploy it on the command line with --acme-ca production or --acme-ca staging, as it has it now."
+        de: "Es ist nicht bekannt, woher %{name} seine Zertifikate bekommt. Rolle es auf der Kommandozeile mit --acme-ca production oder --acme-ca staging aus, so wie es jetzt eingestellt ist."
+      settings_not_opened:
+        en: "Nothing of %{name} is left in the project, but its settings on this computer were kept because they do not open with this password. Check that this is the right project and password before you delete them. %{error}"
+        de: "Im Projekt ist nichts mehr von %{name} vorhanden, aber die Einstellungen auf diesem Computer wurden behalten, weil sie sich mit diesem Passwort nicht öffnen lassen. Prüfe, ob Projekt und Passwort stimmen, bevor du sie löschst. %{error}"
       settings_unread:
         en: "The user mode, the admin and the mail server of %{name} could not be read from its backend: %{error}"
         de: "Der Benutzermodus, der Admin und der Mailserver von %{name} konnten nicht aus ihrem Backend gelesen werden: %{error}"

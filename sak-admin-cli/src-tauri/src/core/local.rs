@@ -168,12 +168,12 @@ fn read_plain(path: &Path, key: &BackupKey) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(plain))
 }
 
-/// deletes the settings of the deployment, e.g. with a destroy that deletes its data; none is fine.
-/// The error names the file
-pub fn delete_settings(name: &str) -> Result<(), String> {
-    delete_file(&settings_path(name)?)
+/// whether `key` opens the settings at `path`; none is fine. The error names the file
+pub(crate) fn check_opens(path: &Path, key: &BackupKey) -> Result<(), String> {
+    read_plain(path, key).map(|plain| drop(plain.map(Zeroizing::new)))
 }
 
+/// deletes the file, none is fine. The error names it
 pub(crate) fn delete_file(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {

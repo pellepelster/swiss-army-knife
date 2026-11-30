@@ -30,6 +30,9 @@ pub struct Prepared {
     pub(super) purpose: Purpose<Provisioning>,
     /// a second server, ssh key or firewall: the plan shows it, nothing changes it
     pub(super) left_out: Vec<crate::core::deployments::model::LeftOut>,
+    /// the key of the settings on this machine (`local`): a create or deploy keeps them with it, a
+    /// destroy deletes only those it opens
+    pub(super) local_key: crate::core::keys::BackupKey,
 }
 
 /// what a plan or an apply is for: a create and a deploy with `P`, what they provision with; a
@@ -153,8 +156,6 @@ pub(super) struct Provisioning {
     pub(super) admin_password_hash: String,
     /// the playbook runs even when the provisioning is up to date
     pub(super) force: bool,
-    /// the key the settings are kept with on this machine after the apply (`local`)
-    pub(super) local_key: crate::core::keys::BackupKey,
 }
 
 impl Prepared {
@@ -314,7 +315,6 @@ impl DeploymentManager {
                 api_public_key: keys.api_public_key,
                 admin_password_hash: crate::core::keys::admin_password_hash(name, password)?,
                 force: deployment.force,
-                local_key: crate::core::keys::local_settings_key(name, password)?,
             })
         })?;
         Ok(Prepared {
@@ -324,6 +324,7 @@ impl DeploymentManager {
             stale_records,
             purpose,
             left_out,
+            local_key: crate::core::keys::local_settings_key(name, password)?,
         })
     }
 }
@@ -384,13 +385,20 @@ pub(super) fn hetzner_api(
     Ok((*provider, Arc::new(HetznerApi::new(token))))
 }
 
-/// the purpose with who signs in, and the acme ca (production by default), as the request has
-/// them; a deploy is completed before (`completed`)
+/// the purpose with who signs in, and the acme ca, as the request has them. Only a create takes
+/// production by default: a deploy is completed before (`completed`), and never changes it
 fn users_and_acme_ca(
     deployment: &DeploymentRequest,
 ) -> Result<(Purpose<Users>, AcmeCa), SakadminError> {
     let user_mode = deployment.user_mode;
-    let acme_ca = deployment.acme_ca.unwrap_or_default();
+    let acme_ca = match (deployment.acme_ca, deployment.intent) {
+        (None, Intent::Deploy) => {
+            return Err(t!("common.deployments.no_acme_ca", name = deployment.name)
+                .to_string()
+                .into());
+        }
+        (acme_ca, _) => acme_ca.unwrap_or_default(),
+    };
     let users = || {
         users(
             user_mode,
