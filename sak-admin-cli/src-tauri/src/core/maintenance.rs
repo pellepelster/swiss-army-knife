@@ -265,34 +265,27 @@ pub async fn perform(
         )
         .to_string(),
     );
+    let server = Server {
+        manager,
+        tokens,
+        runtime,
+        target,
+        name,
+        password,
+    };
     match action {
-        Action::Status => {
-            let mut on_server = on_line;
-            Ok(Answer::Status(
-                limited(STATUS_TIMEOUT, move || {
-                    status(runtime, &target, &mut on_server)
-                })
-                .await?,
-            ))
-        }
+        Action::Status => Ok(Answer::Status(
+            server.run(STATUS_TIMEOUT, on_line, status).await?,
+        )),
         Action::Update {
             restart_services,
             reboot_server,
         } => {
-            let mut on_server = on_line.clone();
-            let server = target.clone();
-            let update = limited(UPDATE_TIMEOUT, move || {
-                update(runtime, &server, &mut on_server)
-            })
-            .await?;
+            let update = server.run(UPDATE_TIMEOUT, on_line.clone(), update).await?;
             let then = if reboot_server && update.reboot_pending {
-                let reboot = reboot_and_wait(
-                    manager, tokens, runtime, target, name, password, true, true, on_line,
-                )
-                .await?;
-                Some(reboot)
+                Some(server.reboot(true, true, on_line).await?)
             } else if restart_services {
-                Some(restart(runtime, target, on_line).await?)
+                Some(server.restart(on_line).await?)
             } else {
                 None
             };
@@ -301,59 +294,76 @@ pub async fn perform(
                 then: then.map(Box::new),
             })
         }
-        Action::RestartServices => restart(runtime, target, on_line).await,
-        Action::Reboot { if_pending, wait } => {
-            reboot_and_wait(
-                manager, tokens, runtime, target, name, password, if_pending, wait, on_line,
-            )
-            .await
-        }
+        Action::RestartServices => server.restart(on_line).await,
+        Action::Reboot { if_pending, wait } => server.reboot(if_pending, wait, on_line).await,
     }
 }
 
-async fn restart(
-    runtime: &'static str,
-    target: Arc<SshTarget>,
-    mut on_server: impl FnMut(String) + Send + 'static,
-) -> Result<Answer, SakadminError> {
-    Ok(Answer::RestartServices(
-        limited(RESTART_TIMEOUT, move || {
-            restart_services(runtime, &target, &mut on_server)
-        })
-        .await?,
-    ))
-}
-
-/// the reboot, with `if_pending` only when one is pending; with `wait` until the deployment
-/// answers again
-#[allow(clippy::too_many_arguments)]
-async fn reboot_and_wait(
-    manager: &DeploymentManager,
+/// the server of a maintenance, and what finds it again after a reboot
+struct Server<'a> {
+    manager: &'a DeploymentManager,
     tokens: Vec<(ProviderType, String)>,
     runtime: &'static str,
     target: Arc<SshTarget>,
-    name: &str,
-    password: &str,
-    if_pending: bool,
-    wait: bool,
-    on_line: impl FnMut(String) + Send + Clone + 'static,
-) -> Result<Answer, SakadminError> {
-    let mut on_server = on_line.clone();
-    let reboot = limited(REBOOT_TIMEOUT, move || {
-        reboot(runtime, &target, if_pending, &mut on_server)
-    })
-    .await?;
-    if !(reboot.rebooting && wait) {
-        return Ok(Answer::Reboot {
-            reboot,
-            back: false,
-        });
+    name: &'a str,
+    password: &'a str,
+}
+
+impl Server<'_> {
+    /// `command` on the server, at most for `limit` (`limited`)
+    async fn run<T: Send + 'static>(
+        &self,
+        limit: Duration,
+        mut on_line: impl FnMut(String) + Send + 'static,
+        command: impl FnOnce(&str, &SshTarget, &mut (dyn FnMut(String) + Send)) -> Result<T, String>
+        + Send
+        + 'static,
+    ) -> Result<T, String> {
+        let (runtime, target) = (self.runtime, self.target.clone());
+        limited(limit, move || command(runtime, &target, &mut on_line)).await
     }
-    // the wait takes minutes, what it waits for is said first
-    let mut on_step = on_line;
-    on_step(reboot_line(name, &reboot).text);
-    wait_after_reboot(manager, tokens, name, password, &mut on_step).await?;
-    Ok(Answer::Reboot { reboot, back: true })
+
+    async fn restart(
+        &self,
+        on_line: impl FnMut(String) + Send + 'static,
+    ) -> Result<Answer, SakadminError> {
+        Ok(Answer::RestartServices(
+            self.run(RESTART_TIMEOUT, on_line, restart_services).await?,
+        ))
+    }
+
+    /// the reboot, with `if_pending` only when one is pending; with `wait` until the deployment
+    /// answers again
+    async fn reboot(
+        self,
+        if_pending: bool,
+        wait: bool,
+        on_line: impl FnMut(String) + Send + Clone + 'static,
+    ) -> Result<Answer, SakadminError> {
+        let command =
+            move |runtime: &str, target: &SshTarget, on_line: &mut (dyn FnMut(String) + Send)| {
+                reboot(runtime, target, if_pending, on_line)
+            };
+        let reboot = self.run(REBOOT_TIMEOUT, on_line.clone(), command).await?;
+        if !(reboot.rebooting && wait) {
+            return Ok(Answer::Reboot {
+                reboot,
+                back: false,
+            });
+        }
+        // the wait takes minutes, what it waits for is said first
+        let mut on_step = on_line;
+        on_step(reboot_line(self.name, &reboot).text);
+        wait_after_reboot(
+            self.manager,
+            self.tokens,
+            self.name,
+            self.password,
+            &mut on_step,
+        )
+        .await?;
+        Ok(Answer::Reboot { reboot, back: true })
+    }
 }
 
 /// a line of an answer; `warn` for one that asks for something to be done
@@ -748,7 +758,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_timeout_stops_the_session_of_its_command_not_another_run() {
-        use crate::core::provision::{stopped, track_container};
+        use crate::core::runs::{stopped, track_container};
         // a provisioning at the same time
         track_container("true", "sakadmin-run-other");
         let (started, session) = std::sync::mpsc::channel();

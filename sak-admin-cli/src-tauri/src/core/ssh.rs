@@ -4,13 +4,13 @@
 //! ssh-agent in the container through the stdin of `ssh-add`; the session is a second `exec`, so it
 //! can have the terminal of sakadmin. The host key derived from the password is the only known host,
 //! so the server is verified, not trusted on first use. The container goes afterwards, also on a
-//! termination (`provision::stop_runs`) and when its `Sessions` are stopped. `run_streaming` runs
+//! termination (`runs::stop_runs`) and when its `Sessions` are stopped. `run_streaming` runs
 //! a command with a stream instead of the terminal (backup, restore)
 
 use crate::core::container;
 use crate::core::encoding::random_hex;
 use crate::core::keys::DerivedKey;
-use crate::core::provision::{
+use crate::core::runs::{
     remove_container, stop_container, stopped, track_container, untrack_container,
 };
 use rust_i18n::t;

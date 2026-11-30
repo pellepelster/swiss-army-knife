@@ -98,6 +98,10 @@ impl DiscoveredDeployment {
         Ok(Some(*location))
     }
 
+    fn leave_out(&mut self, kind: ResourceKind, name: String, labels: Labels) {
+        self.left_out.push(LeftOut { kind, name, labels });
+    }
+
     /// the location of each of its server, volume and primary ips, in this order
     pub(super) fn locations(&self) -> Vec<(String, Location)> {
         let mut found: Vec<(String, Location)> = Vec::new();
@@ -152,57 +156,41 @@ pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
         let Some(deployment) = of(&mut deployments, &server.labels) else {
             continue;
         };
-        if deployment.server.is_some() {
-            deployment.left_out.push(LeftOut {
-                kind: ResourceKind::Server,
-                name: server.name.clone(),
-                labels: server.labels.clone(),
-            });
-            continue;
+        if deployment.server.is_none() {
+            deployment.server = Some(server.into());
+        } else {
+            deployment.leave_out(ResourceKind::Server, server.name, server.labels);
         }
-        deployment.server = Some(server.into());
     }
     for key in api.ssh_keys().list(&query).await? {
         let Some(deployment) = of(&mut deployments, &key.labels) else {
             continue;
         };
-        if deployment.ssh_key.is_some() {
-            deployment.left_out.push(LeftOut {
-                kind: ResourceKind::SshKey,
-                name: key.name.clone(),
-                labels: key.labels.clone(),
-            });
-            continue;
+        if deployment.ssh_key.is_none() {
+            deployment.ssh_key = Some(key.into());
+        } else {
+            deployment.leave_out(ResourceKind::SshKey, key.name, key.labels);
         }
-        deployment.ssh_key = Some(key.into());
     }
     for firewall in api.firewalls().list(&query).await? {
         let Some(deployment) = of(&mut deployments, &firewall.labels) else {
             continue;
         };
-        if deployment.firewall.is_some() {
-            deployment.left_out.push(LeftOut {
-                kind: ResourceKind::Firewall,
-                name: firewall.name.clone(),
-                labels: firewall.labels.clone(),
-            });
-            continue;
+        if deployment.firewall.is_none() {
+            deployment.firewall = Some(HetznerFirewallRuntime::from_firewall(firewall));
+        } else {
+            deployment.leave_out(ResourceKind::Firewall, firewall.name, firewall.labels);
         }
-        deployment.firewall = Some(HetznerFirewallRuntime::from_firewall(firewall));
     }
     for volume in api.volumes().list(&query).await? {
         let Some(deployment) = of(&mut deployments, &volume.labels) else {
             continue;
         };
-        if volume.name != declared(&deployment.name, DATA_VOLUME_SUFFIX) {
-            deployment.left_out.push(LeftOut {
-                kind: ResourceKind::Volume,
-                name: volume.name.clone(),
-                labels: volume.labels.clone(),
-            });
-            continue;
+        if volume.name == declared(&deployment.name, DATA_VOLUME_SUFFIX) {
+            deployment.data_volume = Some(volume.into());
+        } else {
+            deployment.leave_out(ResourceKind::Volume, volume.name, volume.labels);
         }
-        deployment.data_volume = Some(volume.into());
     }
     for ip in api.primary_ips().list(&query).await? {
         let Some(deployment) = of(&mut deployments, &ip.labels) else {
@@ -213,17 +201,22 @@ pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
         } else if ip.name == declared(&deployment.name, IPV6_SUFFIX) {
             deployment.ipv6 = Some(ip.into());
         } else {
-            deployment.left_out.push(LeftOut {
-                kind: ResourceKind::PrimaryIp,
-                name: ip.name.clone(),
-                labels: ip.labels.clone(),
-            });
+            deployment.leave_out(ResourceKind::PrimaryIp, ip.name, ip.labels);
         }
     }
-    // the root domain and the dns mode: the zone with the records of the deployment
+    find_domains(api, &query, &mut deployments).await?;
+    Ok(deployments.into_values().collect())
+}
+
+/// the root domain and the dns mode of each deployment: the zone with its records
+async fn find_domains(
+    api: &HetznerApi,
+    query: &ListQuery,
+    deployments: &mut BTreeMap<String, DiscoveredDeployment>,
+) -> Result<()> {
     let zones = api.zones();
     for zone in zones.list(&ListQuery::new()).await? {
-        for rrset in zones.rrsets(&zone.name).list(&query).await? {
+        for rrset in zones.rrsets(&zone.name).list(query).await? {
             let Some(deployment) = rrset
                 .labels
                 .get(NAME_LABEL)
@@ -236,7 +229,7 @@ pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
             }
         }
     }
-    Ok(deployments.into_values().collect())
+    Ok(())
 }
 
 /// `sak-<name><suffix>`; names are unique per kind in a project, so one resource has it at most

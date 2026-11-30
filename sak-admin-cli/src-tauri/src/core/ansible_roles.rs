@@ -239,7 +239,7 @@ impl Provisioner<AnsibleRoles> for AnsibleRolesProvisioner {
         let runtime = self.runtime.clone();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         // a cancel from here on stops it, also before its container is tracked
-        let since = crate::core::provision::stops();
+        let since = crate::core::runs::stops();
         let provisioning = tokio::task::spawn_blocking(move || {
             ProvisionManager.provision(&runtime, &run, since, &mut |output| {
                 let _ = sender.send(output);

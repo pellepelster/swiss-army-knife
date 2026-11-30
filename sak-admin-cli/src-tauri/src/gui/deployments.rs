@@ -278,7 +278,7 @@ pub fn cancel_apply(running: State<'_, RunningWork>) {
     running.cancel();
     // in order with the other commands and at once: what the user starts next is not stopped, the
     // runtime is not waited for (DA-53)
-    crate::core::provision::begin_stop();
+    crate::core::runs::begin_stop();
 }
 
 /// quits while a work runs, after the page asked: the work stops as cancel stops it (DA-29). The
@@ -286,12 +286,12 @@ pub fn cancel_apply(running: State<'_, RunningWork>) {
 #[tauri::command]
 pub fn quit_working(app: AppHandle, running: State<'_, RunningWork>) {
     running.close();
-    crate::core::provision::begin_stop();
+    crate::core::runs::begin_stop();
     for window in app.webview_windows().values() {
         let _ = window.hide();
     }
     std::thread::spawn(move || {
-        crate::core::provision::wait_for_removals();
+        crate::core::runs::wait_for_removals();
         app.exit(0);
     });
 }

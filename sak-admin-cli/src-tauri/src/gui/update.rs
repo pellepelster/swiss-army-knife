@@ -15,6 +15,6 @@ pub async fn restart(app: AppHandle, running: State<'_, RunningWork>) -> Result<
     }
     // not on the main thread, a runtime that does not answer would hold up the window. The exit
     // handler runs too then and stops again, which does not wait a second time
-    let _ = tauri::async_runtime::spawn_blocking(crate::core::provision::stop_runs).await;
+    let _ = tauri::async_runtime::spawn_blocking(crate::core::runs::stop_runs).await;
     app.restart()
 }

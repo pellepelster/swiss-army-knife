@@ -57,7 +57,7 @@ pub(crate) fn hint_text(hint: &crate::core::i18n::Hint) -> String {
 /// runs the command and gives the exit code of the process
 pub fn run(command: Command) -> i32 {
     // ctrl+c stops a provisioning and removes the files of its run
-    crate::core::provision::stop_runs_on_signal();
+    crate::core::runs::stop_runs_on_signal();
     // an update needs neither a token nor the checks
     // `ssh` passes on the exit code of the command on the server, so a failure of sakadmin itself is
     // 255, as ssh has it, and never one of the codes of the table

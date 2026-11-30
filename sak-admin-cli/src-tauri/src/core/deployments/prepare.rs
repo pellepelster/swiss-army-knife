@@ -246,11 +246,7 @@ impl DeploymentManager {
         let name = checked_request(deployment)?;
         let (password, intent) = (deployment.password.as_str(), deployment.intent);
         let (provider, api) = hetzner_api(&tokens)?;
-        let existing = discover(&api)
-            .await
-            .map_err(|error| failed(provider, error))?
-            .into_iter()
-            .find(|deployment| deployment.name == name);
+        let existing = existing(&api, provider, name).await?;
         let (purpose, acme_ca) = users_and_acme_ca(deployment)?;
         let (dns_mode, root_domain) = resolve_dns(
             name,
@@ -307,18 +303,8 @@ impl DeploymentManager {
             check_records_in_the_way(&listings, &spec)?;
         }
         // not for a destroy: the argon2id of the admin password is slow
-        let purpose = purpose.then(|settings| {
-            Ok::<_, SakadminError>(Provisioning {
-                root_domain: settings.root_domain,
-                users: settings.users,
-                acme_ca,
-                client_key: keys.client_key,
-                host_key: keys.host_key,
-                api_public_key: keys.api_public_key,
-                admin_password_hash: crate::core::keys::admin_password_hash(name, password)?,
-                force: deployment.force,
-            })
-        })?;
+        let purpose =
+            purpose.then(|settings| provisioning(deployment, name, settings, keys, acme_ca))?;
         Ok(Prepared {
             provider,
             runtime,
@@ -329,6 +315,39 @@ impl DeploymentManager {
             local_key: crate::core::keys::local_settings_key(name, password)?,
         })
     }
+}
+
+/// the deployment `name` as the project has it, none when it has none
+async fn existing(
+    api: &HetznerApi,
+    provider: ProviderType,
+    name: &str,
+) -> Result<Option<DiscoveredDeployment>, SakadminError> {
+    Ok(discover(api)
+        .await
+        .map_err(|error| failed(provider, error))?
+        .into_iter()
+        .find(|deployment| deployment.name == name))
+}
+
+/// what a create or deploy provisions the server with, from its checked settings and its keys
+fn provisioning(
+    deployment: &DeploymentRequest,
+    name: &str,
+    settings: Settings,
+    keys: Keys,
+    acme_ca: AcmeCa,
+) -> Result<Provisioning, SakadminError> {
+    Ok(Provisioning {
+        root_domain: settings.root_domain,
+        users: settings.users,
+        acme_ca,
+        client_key: keys.client_key,
+        host_key: keys.host_key,
+        api_public_key: keys.api_public_key,
+        admin_password_hash: crate::core::keys::admin_password_hash(name, &deployment.password)?,
+        force: deployment.force,
+    })
 }
 
 /// the checks that need nothing of the project: the name, the location and the password. Gives

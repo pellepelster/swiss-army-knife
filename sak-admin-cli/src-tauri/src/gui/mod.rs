@@ -43,7 +43,7 @@ impl Serialize for SakadminError {
 
 /// runs the window until it closes; then a provisioning that runs stops and its files go
 pub fn run() {
-    crate::core::provision::stop_runs_on_signal();
+    crate::core::runs::stop_runs_on_signal();
     // the icon of the window in the taskbar and the dock
     #[cfg(target_os = "linux")]
     DESKTOP_ENTRY.install();
@@ -101,7 +101,7 @@ pub fn run() {
         .expect("sakadmin failed to start")
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
-                crate::core::provision::stop_runs();
+                crate::core::runs::stop_runs();
             }
         });
 }
