@@ -225,7 +225,7 @@ pub fn mismatches(
 
 /// the scripts of the page: `<name>.js` of `ui` and `shared/<name>.js`, each with its source,
 /// sorted
-fn scripts(ui: &Path) -> Vec<(String, String)> {
+pub(crate) fn scripts(ui: &Path) -> Vec<(String, String)> {
     let mut scripts = Vec::new();
     for (directory, prefix) in [(ui.to_path_buf(), ""), (ui.join("shared"), "shared/")] {
         let entries = std::fs::read_dir(&directory)

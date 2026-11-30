@@ -2749,6 +2749,8 @@ desktop_shared:
         en: "%{app} at %{path} could not be replaced: %{error}"
         de: "%{app} unter %{path} konnte nicht ersetzt werden: %{error}"
   ui:
+    # a failure without any text of its own (ui/errors.js)
+    unexpected_error: { en: "Something went wrong.", de: "Etwas ist schiefgelaufen." }
     update:
       version: { en: "%{app} %{version}", de: "%{app} %{version}" }
       check: { en: "Check for updates", de: "Nach Updates suchen" }

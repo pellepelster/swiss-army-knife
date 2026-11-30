@@ -2,6 +2,7 @@
 // core/checks) on its splash screen: <main class="view splash" id="view-splash"> with #checks,
 // #checks-error and #splash-quit, checks.css. The commands run_checks and quit. After a failure the
 // splash screen stays, quit is the only action
+import { errorText } from './errors.js';
 import { Channel, invoke } from './views.js';
 
 // the checkmarks stay a moment before the next view
@@ -9,7 +10,7 @@ const SHOWN_DONE_MS = 600;
 
 const list = document.getElementById('checks');
 const said = document.getElementById('checks-said');
-const errorText = document.getElementById('checks-error');
+const errorElement = document.getElementById('checks-error');
 const quitButton = document.getElementById('splash-quit');
 const rows = new Map();
 // quit after a failure ends with exit code 1
@@ -21,8 +22,8 @@ quitButton.addEventListener('click', () => invoke('quit', { failed }));
 function fail(error) {
   failed = true;
   if (![...rows.values()].some((item) => item.dataset.state === 'failed')) {
-    errorText.textContent = String(error);
-    errorText.hidden = false;
+    errorElement.textContent = errorText(error);
+    errorElement.hidden = false;
   }
   quitButton.classList.replace('btn-outline-secondary', 'btn-primary');
   quitButton.disabled = false;

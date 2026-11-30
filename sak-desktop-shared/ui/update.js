@@ -4,6 +4,7 @@
 // while it runs, and the result of a check for 10 seconds. The
 // commands version, check_update and install_update are the ones of sak-desktop-shared (update.rs),
 // restart is the app's own
+import { errorText } from './errors.js';
 import { $, element, invoke, setFailure, setStatus, text } from './views.js';
 
 // the footer below every view (DESKTOP-4), made here for every app at the end of the body
@@ -53,7 +54,7 @@ async function check() {
     newest = answer.newest;
     show(newest ? 'install' : 'check', answer.message, { transient: true });
   } catch (error) {
-    show('check', String(error), { failed: true, transient: true });
+    show('check', errorText(error), { failed: true, transient: true });
   }
 }
 
@@ -68,7 +69,7 @@ async function install() {
       show('check', answer.message);
     }
   } catch (error) {
-    show('install', String(error), { failed: true });
+    show('install', errorText(error), { failed: true });
   }
 }
 
@@ -77,7 +78,7 @@ async function restart() {
   try {
     await invoke('restart');
   } catch (error) {
-    show('restart', String(error), { failed: true });
+    show('restart', errorText(error), { failed: true });
   }
 }
 
@@ -93,6 +94,6 @@ export async function showVersion() {
     show('check', '');
   } catch (error) {
     button.disabled = true;
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
   }
 }

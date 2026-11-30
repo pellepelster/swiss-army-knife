@@ -27,6 +27,7 @@ cli:
   update:
     hint: "Führe %{app} update aus, um es zu installieren."
 ui:
+  unexpected_error: "Etwas ist schiefgelaufen."
   update:
     version: "%{app} %{version}"
     check: "Nach Updates suchen"

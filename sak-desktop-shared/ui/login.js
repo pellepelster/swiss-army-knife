@@ -1,6 +1,7 @@
 // the sign-in of a desktop app, the same in each (the commands of sak-desktop-shared/src/window.rs):
 // the icon, the title and the intro of the app above the SAK address and the button that signs in
 // through the browser. The view builds itself into the body on its first show
+import { errorText } from './errors.js';
 import { Channel, element, invoke, setFailure, setStatus, show, text } from './views.js';
 
 let view = null;
@@ -60,7 +61,7 @@ function build() {
       options.onSignedIn(user);
     } catch (error) {
       waiting(false);
-      setFailure(status, String(error));
+      setFailure(status, errorText(error));
       address.focus();
     }
   });
@@ -99,7 +100,7 @@ export async function startSession(login) {
     }
     await showLogin(login);
   } catch (failure) {
-    await showLogin(login, String(failure));
+    await showLogin(login, errorText(failure));
   }
 }
 

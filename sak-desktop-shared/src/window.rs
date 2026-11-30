@@ -5,6 +5,7 @@
 use crate::address::Address;
 use crate::instances::{FILE_NAME, InstanceStore};
 use crate::loopback::Pages;
+use crate::response::{ErrorResponse, codes};
 use crate::secrets::{Keychain, Secrets};
 use crate::session::{LOGIN_TIMEOUT, LoginError, SessionManager, User, restore_message};
 use rust_i18n::t;
@@ -34,7 +35,7 @@ pub fn session_manager<R: tauri::Runtime>(app: &tauri::App<R>) -> SessionManager
 pub async fn restore_session(
     sessions: State<'_, SessionManager>,
     instances: State<'_, InstanceStore>,
-) -> Result<Option<User>, String> {
+) -> Result<Option<User>, ErrorResponse> {
     if let Some(user) = sessions.user() {
         return Ok(Some(user));
     }
@@ -45,7 +46,7 @@ pub async fn restore_session(
     sessions
         .restore(address, api)
         .await
-        .map_err(|error| restore_message(&error))
+        .map_err(|error| ErrorResponse::new(codes::SESSION_NOT_RESTORED, restore_message(&error)))
 }
 
 /// the addresses the app signed in at, the one used last first
@@ -64,8 +65,8 @@ pub async fn login(
     address: String,
     // gets the code the window shows while the browser asks, the page shows the same (SEC-31)
     on_code: Channel<String>,
-) -> Result<User, String> {
-    let address = Address::parse(&address).map_err(|error| message(&error))?;
+) -> Result<User, ErrorResponse> {
+    let address = Address::parse(&address).map_err(|error| login_failed(&error))?;
     let pages = pages(&app.package_info().name);
     let (user, api) = sessions
         .sign_in(address.clone(), pages, |url, code| {
@@ -77,7 +78,7 @@ pub async fn login(
                 .map_err(|error| error.to_string())
         })
         .await
-        .map_err(|error| message(&error))?;
+        .map_err(|error| login_failed(&error))?;
     // the window shows one instance: the tokens the keychain still has of the others go, the
     // user could not sign out of them (SEC-35)
     for other in instances.addresses() {
@@ -107,7 +108,7 @@ pub fn cancel_login(sessions: State<'_, SessionManager>) {
 
 /// forgets the session, in memory and in the keychain
 #[tauri::command]
-pub async fn logout(sessions: State<'_, SessionManager>) -> Result<(), String> {
+pub async fn logout(sessions: State<'_, SessionManager>) -> Result<(), ErrorResponse> {
     sessions.logout().await;
     Ok(())
 }
@@ -128,6 +129,10 @@ pub fn pages(app: &str) -> Pages {
             t!("ui.login.browser.interfered", app = app).to_string(),
         ),
     }
+}
+
+fn login_failed(error: &LoginError) -> ErrorResponse {
+    ErrorResponse::new(codes::LOGIN_FAILED, message(error))
 }
 
 /// the text of a sign-in that failed

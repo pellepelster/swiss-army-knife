@@ -2,6 +2,7 @@
 //! no tauri; the ones of the sign-in are in `window`. An app lists them in its `generate_handler!`
 
 use crate::checks::CheckEvent;
+use crate::response::{ErrorResponse, codes};
 use crate::update::{self, App, UpdateResponse, VersionResponse};
 use rust_i18n::t;
 use serde::Serialize;
@@ -15,13 +16,17 @@ pub fn version(app: tauri::State<'_, App>) -> VersionResponse {
 }
 
 #[tauri::command]
-pub async fn check_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, String> {
-    update::check_response(&app).await
+pub async fn check_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, ErrorResponse> {
+    update::check_response(&app)
+        .await
+        .map_err(|text| ErrorResponse::new(codes::UPDATE_FAILED, text))
 }
 
 #[tauri::command]
-pub async fn install_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, String> {
-    update::install_response(&app).await
+pub async fn install_update(app: tauri::State<'_, App>) -> Result<UpdateResponse, ErrorResponse> {
+    update::install_response(&app)
+        .await
+        .map_err(|text| ErrorResponse::new(codes::UPDATE_FAILED, text))
 }
 
 /// the quit of the splash screen: exit code 1 after a check failed, else 0
