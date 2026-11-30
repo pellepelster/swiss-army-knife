@@ -27,56 +27,19 @@ pub struct Snapshot {
     /// what restic 0.17 and later tell of the backup; none of an older restic
     #[serde(default)]
     pub summary: Option<SnapshotSummary>,
-    /// the backup plan it is of (`plan_of`), also one that is gone; none when that is not known.
+    /// the backup plan it is of (`tagged_plan`), also one that is gone; none without its tag.
     /// restic does not tell it
     #[serde(skip_deserializing)]
     pub plan_id: Option<u64>,
 }
 
 impl Snapshot {
-    /// the backup plan its tag names; none for one made by hand or before the snapshots had tags
+    /// the backup plan its tag names; none without one, e.g. made by hand
     pub(crate) fn tagged_plan(&self) -> Option<u64> {
         self.tags
             .iter()
             .find_map(|tag| tag.strip_prefix(PLAN_TAG)?.parse().ok())
     }
-
-    /// whether it can be one of the plan of `host` and `paths` from before the snapshots had tags:
-    /// the tag of no plan, the computer and exactly the paths, in any order
-    pub(crate) fn may_be_of(&self, host: &str, paths: &[String]) -> bool {
-        let sorted = |paths: &[String]| {
-            let mut paths = paths.to_vec();
-            paths.sort_unstable();
-            paths
-        };
-        self.hostname == host
-            && !self.tags.iter().any(|tag| tag.starts_with(PLAN_TAG))
-            && sorted(&self.paths) == sorted(paths)
-    }
-}
-
-/// the backup plan of a snapshot: the one of its tag, whatever its paths are now; without a tag the
-/// only one of `plans` it can be of (`Snapshot::may_be_of`), as a restore takes it. None when more
-/// than one can be, so it never gets the name of another
-fn plan_of(snapshot: &Snapshot, plans: &[PlanPaths]) -> Option<u64> {
-    if let Some(tagged) = snapshot.tagged_plan() {
-        return Some(tagged);
-    }
-    let mut of = plans
-        .iter()
-        .filter(|plan| snapshot.may_be_of(&plan.host, &plan.paths));
-    match (of.next(), of.next()) {
-        (Some(only), None) => Some(only.id),
-        _ => None,
-    }
-}
-
-/// what tells a backup plan of the api from another for its snapshots
-#[derive(Deserialize)]
-struct PlanPaths {
-    id: u64,
-    host: String,
-    paths: Vec<String>,
 }
 
 /// the summary of the backup of a snapshot, as far as the window shows it
@@ -103,14 +66,6 @@ pub async fn snapshots(
     repository_id: u64,
     given: Given,
 ) -> Result<Snapshots, RunError> {
-    let plans = crate::core::api::plans(sessions)
-        .await?
-        .into_iter()
-        // only the ones of the repository: a snapshot is never of a plan of another one
-        .filter(|plan| plan["repositoryId"].as_u64() == Some(repository_id))
-        .map(serde_json::from_value)
-        .collect::<Result<Vec<PlanPaths>, _>>()
-        .map_err(failed)?;
     let listed = with_restic(sessions, passwords, repository_id, given, None, |restic| {
         list(restic, &uncancelled)
     })
@@ -118,7 +73,7 @@ pub async fn snapshots(
     let initialized = listed.is_some();
     let mut snapshots = listed.unwrap_or_default();
     for snapshot in &mut snapshots {
-        snapshot.plan_id = plan_of(snapshot, &plans);
+        snapshot.plan_id = snapshot.tagged_plan();
     }
     Ok(Snapshots {
         initialized,
@@ -318,50 +273,27 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_is_of_the_plan_of_its_tag_else_of_the_only_one_it_can_be_of() {
-        let snapshot = |host: &str, paths: &[&str], tags: &[&str]| -> Snapshot {
+    fn a_snapshot_is_of_the_plan_of_its_tag_only() {
+        let snapshot = |tags: &[&str]| -> Snapshot {
             serde_json::from_value(serde_json::json!({
-                "id": "f7dfa4f1aa", "short_id": "f7dfa4f1", "time": "", "hostname": host,
-                "paths": paths, "tags": tags,
+                "id": "f7dfa4f1aa", "short_id": "f7dfa4f1", "time": "", "hostname": "laptop",
+                "paths": ["/a"], "tags": tags,
             }))
             .unwrap()
         };
-        let plan = |id, host: &str, paths: &[&str]| PlanPaths {
-            id,
-            host: host.to_string(),
-            paths: paths.iter().map(|path| path.to_string()).collect(),
-        };
-        // two plans with the same paths, one with others, one of another computer
-        let plans = [
-            plan(1, "laptop", &["/a"]),
-            plan(2, "laptop", &["/a"]),
-            plan(3, "laptop", &["/b", "/a"]),
-            plan(4, "desktop", &["/a"]),
-        ];
-        for (snapshot, expected) in [
-            // its tag tells the two apart, whatever other tags it has
-            (snapshot("laptop", &["/a"], &["sak", "sak-plan-1"]), Some(1)),
-            (
-                snapshot("laptop", &["/a"], &["sak-plan-2", "mine"]),
-                Some(2),
-            ),
-            // the paths or the computer of its plan changed since
-            (snapshot("old", &["/gone"], &["sak-plan-3"]), Some(3)),
-            // its plan is gone: never of another one with its paths
-            (snapshot("desktop", &["/a"], &["sak-plan-9"]), Some(9)),
-            // from before the tags: the only one it can be of, its paths in any order
-            (snapshot("laptop", &["/a", "/b"], &[]), Some(3)),
-            (snapshot("desktop", &["/a"], &["mine"]), Some(4)),
-            // two can be
-            (snapshot("laptop", &["/a"], &[]), None),
-            (snapshot("laptop", &["/c"], &[]), None),
+        for (tags, expected) in [
+            // whatever other tags it has
+            (&["sak", "sak-plan-1"][..], Some(1)),
+            (&["sak-plan-2", "mine"], Some(2)),
+            (&[], None),
+            (&["sak", "mine"], None),
             // a tag that only looks like the one of a plan
-            (snapshot("desktop", &["/a"], &["sak-plan-x"]), None),
+            (&["sak-plan-x"], None),
         ] {
-            assert_eq!(plan_of(&snapshot, &plans), expected, "{snapshot:?}");
+            assert_eq!(snapshot(tags).tagged_plan(), expected, "{tags:?}");
         }
         // to the window in its own name
-        let mut known = snapshot("laptop", &["/a"], &[]);
+        let mut known = snapshot(&[]);
         known.plan_id = Some(7);
         assert_eq!(serde_json::to_value(&known).unwrap()["planId"], 7);
     }

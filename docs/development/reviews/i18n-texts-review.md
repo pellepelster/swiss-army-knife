@@ -158,7 +158,7 @@ The link has three names: "login link" (`common.login.send_link`, `link_invalid`
 - German "zeigen" and "anzeigen" for the same buttons (`grocery.*.show_bought`, `sak_backup.ui.plans.run_show` against
   `sak_backup.ui.tray.show`, `sak_backup.ui.plans.excludes_show`, `sak_backup.ui.snapshots.show`).
 - German "Aufnahme stoppen" (`notes.web.recording.stop`) and "Aufnahme beenden" (`notes.android.recording_stop`).
-- sakbackup: "leave out" (`sak_backup.ui.excludes.title`) and "excludes" ("Edit excludes…", "does not know excludes");
+- sakbackup: "leave out" (`sak_backup.ui.excludes.title`) and "excludes" ("Edit excludes…");
   the program "SAK Backup" and "sakbackup" (`sak_backup.ui.plans.run_elsewhere`, `sak_backup.cli.not_signed_in`).
 - sakadmin: "update" and "upgrade" for the same thing (`admin_cli.common.maintenance.*`); "settings", "configuration" and
   "Config" for the configuration of a SAK instance (`admin_cli.common.config.*`, `admin_cli.ui.deployment.config.*`, the

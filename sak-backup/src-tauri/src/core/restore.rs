@@ -178,16 +178,12 @@ fn drive(path: &str) -> Option<char> {
 }
 
 /// the snapshot a restore of the plan takes, of `snapshots` with the newest first: the newest one
-/// with the tag of the plan; without one, the newest one of this computer and exactly the paths of
-/// the plan that has the tag of no plan, made before the snapshots had tags. Never a snapshot of
-/// another plan, whatever paths it shares (BACKUP-8)
+/// with the tag of the plan. Never another one, whatever paths it shares (BACKUP-8)
 pub(crate) fn newest_of<'a>(snapshots: &'a [Snapshot], plan: &Plan) -> Option<&'a Snapshot> {
     let tag = plan.tag();
-    let before_tags = |snapshot: &&Snapshot| snapshot.may_be_of(plan.host, plan.paths);
     snapshots
         .iter()
         .find(|snapshot| snapshot.tags.contains(&tag))
-        .or_else(|| snapshots.iter().find(before_tags))
 }
 
 #[cfg(test)]
@@ -223,21 +219,17 @@ mod tests {
             snapshot("c1", "laptop", &["/a"], &["sak-plan-9"]),
             snapshot("a2", "laptop", &["/a"], &["sak-plan-7"]),
             snapshot("a1", "laptop", &["/a"], &["sak-plan-7"]),
-            snapshot("old", "laptop", &["/a"], &[]),
+            snapshot("no-tag", "laptop", &["/a"], &[]),
         ];
         assert_eq!(newest_of(&snapshots, &plan).unwrap().id, "a2");
 
-        // from before the tags: this computer and exactly the paths, no tag of a plan
-        let before = [
-            snapshot("more", "laptop", &["/a", "/b"], &[]),
-            snapshot("other", "desktop", &["/a"], &[]),
+        // none with its tag: not the ones of this computer and exactly the paths
+        let others = [
             snapshot("c1", "laptop", &["/a"], &["sak-plan-9"]),
-            snapshot("mine", "laptop", &["/a"], &["by-hand"]),
-            snapshot("older", "laptop", &["/a"], &[]),
+            snapshot("by-hand", "laptop", &["/a"], &["by-hand"]),
+            snapshot("no-tag", "laptop", &["/a"], &[]),
         ];
-        assert_eq!(newest_of(&before, &plan).unwrap().id, "mine");
-        // none of the plan
-        assert!(newest_of(&before[..3], &plan).is_none());
+        assert!(newest_of(&others, &plan).is_none());
         assert!(newest_of(&[], &plan).is_none());
     }
 

@@ -514,16 +514,10 @@ fn restores_below_a_folder(local: &Local) {
     // the files themselves stay as they are
     assert_eq!(read(&files[0].0), "by hand");
 
+    // a plan without a snapshot does not take the one by hand, of this computer and these paths
     let other = restore_newest(&run, &local.restic(), &local.plan(99), Some(&target));
-    // without a tag of its own it takes the one by hand, of this computer and these paths
-    assert_eq!(other, Ok(vec![]));
-    assert_eq!(read(&below(&target, &files[0].0)), "by hand");
-    let none = Plan {
-        host: "another-computer",
-        ..local.plan(99)
-    };
-    let restored = restore_newest(&run, &local.restic(), &none, Some(&target));
-    assert_eq!(restored, Err(RunError::NoSnapshot));
+    assert_eq!(other, Err(RunError::NoSnapshot));
+    assert_eq!(read(&below(&target, &files[0].0)), files[0].1);
 }
 
 fn restores_where_the_files_were(local: &Local) {
