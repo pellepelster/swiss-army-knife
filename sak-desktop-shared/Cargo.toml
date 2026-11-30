@@ -56,3 +56,8 @@ secret-service = { version = "5.2.0", features = ["rt-async-io-crypto-rust"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6.5"
+
+# the Secret Service of a test whose prompt nobody answers (secrets/linux/fake.rs); in the lockfile
+# already, by secret-service
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io"] }

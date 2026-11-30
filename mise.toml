@@ -905,11 +905,15 @@ env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$wor
         string:org.freedesktop.secrets | grep -q "boolean true" && break
       sleep 0.1
     done
-    "$1" --ignored keychain_ --test-threads 1
+    SAK_TEST_KEYCHAIN_PROCESS="$keychain" "$1" --ignored keychain_ --test-threads 1
     code=$?
     kill "$keychain"
     exit "$code"
   ' sh "$program"
+# the fake one of the tests needs a d-bus without a keychain
+env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$work/data" \
+  XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" SAK_TEST_KEYCHAIN=fake \
+  dbus-run-session -- "$program" --ignored fake_ --test-threads 1
 '''
 
 # in docker: the vector configuration of the backend role, sak-backend as the role renders it

@@ -7,6 +7,7 @@
 mod linux;
 
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,45 @@ use zeroize::Zeroizing;
 
 /// how long a change of an entry waits for the one of another process
 const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// how long an operation of `Secrets` gets for all its steps together, with its wait for another one
+/// and, after a failure, the undo: each step alone could wait for a prompt
+const OPERATION_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 120 });
+/// what a step gets when that time is over, so the undo is still tried
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const LAST_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+thread_local! {
+    /// when the time of the operation that runs on this thread is over
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// how long a step that may take `limit` gets in the operation of this thread. Only linux can end a
+/// step that waits: the calls of the other keychains can not be cancelled
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn time_left(limit: Duration) -> Duration {
+    match DEADLINE.get() {
+        Some(deadline) => {
+            let left = deadline.saturating_duration_since(Instant::now());
+            limit.min(left.max(LAST_LIMIT))
+        }
+        None => limit,
+    }
+}
+
+/// runs `operation` on this thread with a new `OPERATION_LIMIT`
+fn with_deadline<T>(operation: impl FnOnce() -> T) -> T {
+    /// the threads are used again, also after a panic
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            DEADLINE.set(None);
+        }
+    }
+    DEADLINE.set(Some(Instant::now() + OPERATION_LIMIT));
+    let _reset = Reset;
+    operation()
+}
 
 /// where secrets are, by their account. `Secrets` is the way to change one: these operations check
 /// nothing
@@ -220,7 +260,7 @@ impl Secrets {
         operation: impl FnOnce(&Secrets, &str) -> T + Send + 'static,
     ) -> Result<T, String> {
         let (secrets, account) = (self.clone(), account.to_string());
-        tokio::task::spawn_blocking(move || operation(&secrets, &account))
+        tokio::task::spawn_blocking(move || with_deadline(|| operation(&secrets, &account)))
             .await
             .map_err(|error| error.to_string())
     }
@@ -464,6 +504,25 @@ mod tests {
         let secret = Zeroizing::new("new secret".to_string());
         let secrets = Secrets::new(place.clone());
         secrets.store(ACCOUNT, secret, on_failure).await
+    }
+
+    #[test]
+    fn the_steps_of_an_operation_share_its_time_and_the_last_ones_get_a_little() {
+        let long = OPERATION_LIMIT * 10;
+        assert_eq!(time_left(long), long);
+        with_deadline(|| {
+            assert!(time_left(long) <= OPERATION_LIMIT);
+            assert!(time_left(long) > OPERATION_LIMIT - Duration::from_secs(1));
+            assert_eq!(time_left(LAST_LIMIT / 2), LAST_LIMIT / 2);
+            DEADLINE.set(Some(Instant::now()));
+            assert_eq!(time_left(long), LAST_LIMIT);
+        });
+        // the thread is used again
+        assert_eq!(time_left(long), long);
+        assert!(
+            std::panic::catch_unwind(|| with_deadline(|| panic!("a failed operation"))).is_err()
+        );
+        assert_eq!(time_left(long), long);
     }
 
     #[tokio::test]

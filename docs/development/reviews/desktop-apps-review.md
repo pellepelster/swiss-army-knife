@@ -118,15 +118,6 @@ limit of the skipped files with "and n more".
 
 ### Shared
 
-#### `DA-89` No call of the Secret Service has a limit (read; the keychains, suspected)
-
-`secrets/linux.rs` connects, unlocks and waits for the prompt without a limit, and zbus has none. With a locked
-keychain and no prompt (ssh, a timer), `restore_session` does not return and no view shows; a sign-in hangs after
-the browser said "signed in"; a command of `sakbackup` hangs. A change that hangs holds `changing`, so each later
-one waits too.
-
-Fix: a limit around each operation, with "the keychain did not answer".
-
 #### `DA-90` A sign-out can leave its token, and says nothing (read)
 
 - `forget` and `forget_token` (`session.rs`) print a failed removal to the standard error only, which
