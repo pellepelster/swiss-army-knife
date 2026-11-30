@@ -17,6 +17,8 @@ mod core;
 mod gui;
 
 fn main() {
+    // SAFETY: the first thing of main, no other thread runs yet
+    unsafe { sak_desktop_shared::install::forget_inherited_appimage() };
     core::i18n::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if cli::is_command_line(&args) {

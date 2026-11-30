@@ -104,7 +104,10 @@ core tells the backup plan of a snapshot (`plan_id`) by its tag, without one by 
 (`Snapshot::may_be_of`) and only when one plan can be it; the page looks it up by its id. Its button waits for the
 plans now: pressed before, no snapshot had a name. `DA-40`:
 a locked repository is `RunError::Locked` with the process that has it, and its text says what `restic unlock` does and
-does not remove (tried with restic 0.16.4); of every other error the reason is said, not a hint after it. Every new snapshot has the
+does not remove (tried with restic 0.16.4); of every other error the reason is said, not a hint after it. `DA-42`: an
+app is an AppImage only when its binary is in `$APPDIR`, and it removes an `$APPIMAGE` and `$APPDIR` of another program
+first in its `main` (`install::forget_inherited_appimage`): the restart of tauri starts whatever `$APPIMAGE` is (read in
+tauri 2.12.7). Tried with a program that inherits them, not with an AppImage. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -148,16 +151,6 @@ there was not verified.
 Fix: the target an `Option<PathBuf>` in core, `None` for in place, the root of the platform decided there once.
 
 ### Shared
-
-#### `DA-42` An inherited `$APPIMAGE` makes the update overwrite another program (read, checked)
-
-`Install::of` takes any absolute `$APPIMAGE` as the app's own AppImage (`sak-desktop-shared/src/update.rs:44-55`). The
-variable is inherited: a zip binary started from a shell or an IDE that runs from an AppImage, or by the other app's
-AppImage, sees that file. The update then downloads the AppImage asset and renames it over that other program
-(`update.rs:441-443`), and the desktop entry starts it (`desktop.rs:31-37`).
-
-Fix: an AppImage only when `current_exe()` lies below `$APPDIR`, the mount the runtime sets; a test with `$APPIMAGE` set
-and the binary in `~/.local/bin`, expecting `Binary`.
 
 #### `DA-44` A late 401 signs out the new session (suspected)
 
@@ -285,8 +278,7 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
 - sakbackup: a restore or delete next to a backup (`DA-33` has a test of the lock only), the tray after a restore
   (`DA-34`); in the window: restore, the snapshots page and its delete, the texts of
   `runFailure`, a plan of another computer read only.
-- shared: a late 401 (`DA-44`), an inherited `$APPIMAGE` (`DA-42`),
-  a parallel install (`DA-57`).
+- shared: a late 401 (`DA-44`), a parallel install (`DA-57`).
 
 #### `DA-61` Fragile spots of the release (read; the first suspected)
 
@@ -371,5 +363,5 @@ sakbackup too; the installers of linux that `tauri.conf.json` configures are bui
 
 `sak-admin-cli/cloud` beyond what the core of sakadmin uses; the german texts; the windows in a running app
 (only in chromium on fixtures); whether a ruleset of the repository names the jobs of `desktop-apps`; the size of the
-caches of the workflow; whether tauri's `restart()` starts an AppImage again through `$APPIMAGE`; whether the name of
+caches of the workflow; whether the restart of an AppImage, through its `$APPIMAGE`, works; whether the name of
 the deb's desktop file matters for the icon of the taskbar on wayland.

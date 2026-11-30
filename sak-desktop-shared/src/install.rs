@@ -18,24 +18,52 @@ pub enum Install {
 impl Install {
     /// the install of the running app
     pub fn this() -> Install {
+        let var = |name| std::env::var_os(name).map(PathBuf::from);
+        // the system tells the binary without symbolic links, the mount can be below one
+        let real = |path: PathBuf| std::fs::canonicalize(&path).unwrap_or(path);
         Install::of(
-            std::env::var_os("APPIMAGE").map(PathBuf::from),
-            std::env::current_exe().ok(),
+            var("APPIMAGE"),
+            var("APPDIR").map(real),
+            std::env::current_exe().ok().map(real),
         )
     }
 
-    /// by `$APPIMAGE`, which the runtime of an AppImage sets, and by where the binary is; linux only
-    fn of(appimage: Option<PathBuf>, exe: Option<PathBuf>) -> Install {
+    /// by `$APPIMAGE` and `$APPDIR`, the file and the mount the runtime of an AppImage sets, and by
+    /// where the binary is; linux only. Both variables are inherited, e.g. from a terminal or an
+    /// editor that is an AppImage: they are of this app only when its binary is in the mount, else
+    /// the update would replace another program (DA-42)
+    fn of(appimage: Option<PathBuf>, appdir: Option<PathBuf>, exe: Option<PathBuf>) -> Install {
         if !cfg!(target_os = "linux") {
             return Install::Binary;
         }
-        if let Some(path) = appimage.filter(|path| path.is_absolute()) {
+        // every binary is below `/`, which is no mount of an AppImage
+        let mount = appdir.filter(|dir| dir.is_absolute() && dir.parent().is_some());
+        let in_mount = mount
+            .zip(exe.as_ref())
+            .is_some_and(|(mount, exe)| exe.starts_with(mount));
+        if let Some(path) = appimage.filter(|path| in_mount && path.is_absolute()) {
             return Install::AppImage(path);
         }
         if exe.is_some_and(|exe| exe.starts_with("/usr/bin")) {
             return Install::Package;
         }
         Install::Binary
+    }
+}
+
+/// removes the `$APPIMAGE` and `$APPDIR` of another program from the environment of this one: the
+/// restart of tauri starts whatever `$APPIMAGE` is, and the programs this one starts inherit them
+/// (DA-42). They stay when this app is an AppImage
+///
+/// # Safety
+///
+/// The first thing of `main`: no other thread may run, it could read the environment meanwhile
+pub unsafe fn forget_inherited_appimage() {
+    if cfg!(target_os = "linux") && !matches!(Install::this(), Install::AppImage(_)) {
+        for name in ["APPIMAGE", "APPDIR"] {
+            // SAFETY: no other thread runs, as the caller makes sure
+            unsafe { std::env::remove_var(name) };
+        }
     }
 }
 
@@ -101,30 +129,153 @@ fn executable(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_install_is_an_appimage_a_package_or_the_binary_of_the_zip() {
-        let exe = |path: &str| Some(PathBuf::from(path));
-        let of = Install::of;
-        if cfg!(target_os = "linux") {
+        let path = |path: &str| Some(PathBuf::from(path));
+        let appimage = || Install::AppImage("/home/a/sakbackup.AppImage".into());
+        let file = "/home/a/sakbackup.AppImage";
+        let mount = "/tmp/.mount_x";
+        for (appimage_var, appdir, exe, install) in [
+            (
+                path(file),
+                path(mount),
+                "/tmp/.mount_x/usr/bin/sakbackup",
+                appimage(),
+            ),
+            (None, None, "/usr/bin/sakbackup", Install::Package),
+            (None, None, "/usr/local/bin/sakbackup", Install::Binary),
+            // the variables of another program: the zip and the package stay what they are
+            (
+                path(file),
+                path(mount),
+                "/home/a/.local/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                path(file),
+                path(mount),
+                "/usr/bin/sakbackup",
+                Install::Package,
+            ),
+            // another mount whose name starts the same
+            (
+                path(file),
+                path(mount),
+                "/tmp/.mount_xy/usr/bin/sakbackup",
+                Install::Binary,
+            ),
+            // not what the runtime sets: one of the two, a relative one, or the root
+            (
+                path(file),
+                None,
+                "/tmp/.mount_x/usr/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                None,
+                path(mount),
+                "/tmp/.mount_x/usr/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                path("x.AppImage"),
+                path(mount),
+                "/tmp/.mount_x/usr/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                path(file),
+                path("tmp"),
+                "/tmp/.mount_x/usr/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                path(file),
+                path(""),
+                "/home/a/.local/bin/sakbackup",
+                Install::Binary,
+            ),
+            (
+                path(file),
+                path("/"),
+                "/home/a/.local/bin/sakbackup",
+                Install::Binary,
+            ),
+        ] {
+            let said = format!("{appimage_var:?} {appdir:?} {exe}");
             assert_eq!(
-                of(
-                    Some("/home/a/sakbackup.AppImage".into()),
-                    exe("/tmp/.mount_x/usr/bin/sakbackup")
-                ),
-                Install::AppImage("/home/a/sakbackup.AppImage".into())
+                Install::of(appimage_var, appdir, path(exe)),
+                install,
+                "{said}"
             );
-            assert_eq!(of(None, exe("/usr/bin/sakbackup")), Install::Package);
-            // a relative $APPIMAGE is none the runtime sets
-            assert_eq!(
-                of(
-                    Some("x.AppImage".into()),
-                    exe("/home/a/.local/bin/sakbackup")
-                ),
-                Install::Binary
-            );
-            assert_eq!(of(None, exe("/usr/local/bin/sakbackup")), Install::Binary);
-        } else {
-            assert_eq!(of(None, exe("/usr/bin/sakbackup")), Install::Binary);
         }
+        assert_eq!(Install::of(path(file), path(mount), None), Install::Binary);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn the_install_off_linux_is_the_binary_of_the_zip() {
+        let path = |path: &str| Some(PathBuf::from(path));
+        let of = Install::of(
+            path("/a.AppImage"),
+            path("/usr"),
+            path("/usr/bin/sakbackup"),
+        );
+        assert_eq!(of, Install::Binary);
+    }
+
+    /// the program `the_variables_of_another_appimage_are_forgotten_its_own_stay` starts: it says
+    /// what it is and what it passes on
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "started by the test of the inherited variables"]
+    fn started_with_the_variables_of_an_appimage() {
+        // SAFETY: the test starts it with one thread for its tests, this one; the thread that waits
+        // for it does not read the environment
+        unsafe { forget_inherited_appimage() };
+        let var = |name| std::env::var_os(name).is_some();
+        println!(
+            "{:?} {} {}",
+            Install::this(),
+            var("APPIMAGE"),
+            var("APPDIR")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_variables_of_another_appimage_are_forgotten_its_own_stay() {
+        let exe = std::env::current_exe().unwrap();
+        let own = exe.parent().unwrap().to_path_buf();
+        // the mount below a symbolic link, as with a temporary directory that is one
+        let link = std::env::temp_dir().join(format!(
+            "sak-appdir-{}-{}",
+            std::process::id(),
+            random_hex::<8>().unwrap()
+        ));
+        std::os::unix::fs::symlink(&own, &link).unwrap();
+        let file = "/home/a/other.AppImage";
+        let of_this = format!("{:?} true true", Install::AppImage(file.into()));
+        let started = |appdir: &Path| {
+            let output = std::process::Command::new(&exe)
+                .args(["--ignored", "--exact", "--nocapture", "--test-threads=1"])
+                .arg("install::tests::started_with_the_variables_of_an_appimage")
+                .env("APPIMAGE", file)
+                .env("APPDIR", appdir)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let (inherited, its_own, linked) = (
+            started(Path::new("/tmp/.mount_other")),
+            started(&own),
+            started(&link),
+        );
+        std::fs::remove_file(&link).unwrap();
+        assert!(inherited.contains("Binary false false"), "{inherited}");
+        assert!(its_own.contains(&of_this), "{its_own}");
+        assert!(linked.contains(&of_this), "{linked}");
     }
 }

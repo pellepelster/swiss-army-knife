@@ -25,7 +25,8 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 - `commands`: the tauri commands of the footer (`version`, `check_update`, `install_update`) and of the splash
   screen (`quit`). An app manages its `App`, lists the commands in its `generate_handler!` and has a command
   `restart` of its own.
-- `install`: how the app was installed (`Install`), and the files the update writes.
+- `install`: how the app was installed (`Install`), and the files the update writes. Each app calls
+  `forget_inherited_appimage` first in its `main`.
 - `sigstore`: who signs what a release has (the workflow of the repository at a tag or a branch), the check of a
   cosign signature against the trusted root of sigstore built into the app, and the http client that follows a
   redirect only to the hosts its caller allows. The update checks the zip of a release with it, sakadmin its images.
