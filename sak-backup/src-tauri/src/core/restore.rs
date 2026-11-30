@@ -10,6 +10,7 @@ use crate::core::runs::Runs;
 use crate::core::snapshots::{Snapshot, list};
 use sak_desktop_shared::session::SessionManager;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// restores the backup plan `id` below `target`, an absolute folder; none puts the files back where
 /// they were (`parts`). The files restic could not write, each with why; it restored the others
@@ -27,14 +28,18 @@ pub async fn restore(
         return Err(failed(target.display()));
     }
     // one run at a time, of this process and of every other sakbackup on the repository (DA-33)
-    let mut run = runs.begin()?;
+    let run = runs.begin()?;
     let prepared = prepare(sessions, id).await?;
     if prepared.first {
         return Err(RunError::NoSnapshot);
     }
     let account = prepared.account.clone();
     run.lock(&account)?;
-    let check = prepared.check(|command| command.output().map_err(failed));
+    let run = Arc::new(run);
+    let check = prepared.check({
+        let run = run.clone();
+        move |command| run.output(command)
+    });
     let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
     let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
     run_with(
@@ -44,26 +49,32 @@ pub async fn restore(
         given.remember,
         check,
         move |password| {
-            let _run = run;
             let restic = prepared.restic(password);
-            let snapshots = list(&restic)?;
-            let snapshot = newest_of(&snapshots, &prepared.plan()).ok_or(RunError::NoSnapshot)?;
-            let parts = match &target {
-                Some(target) => vec![Part {
-                    folder: None,
-                    target: target.clone(),
-                }],
-                None => in_place(&snapshot.paths, cfg!(windows))?,
-            };
-            let mut skipped = Vec::new();
-            for part in parts {
-                let folder = part.folder.as_deref();
-                skipped.extend(restic.restore(&snapshot.id, folder, &part.target)?);
-            }
-            Ok(skipped)
+            run.stoppable(&restic, |output| {
+                let snapshots = list(&restic, output)?;
+                let snapshot =
+                    newest_of(&snapshots, &prepared.plan()).ok_or(RunError::NoSnapshot)?;
+                let parts = match &target {
+                    Some(target) => vec![Part {
+                        folder: None,
+                        target: target.clone(),
+                    }],
+                    None => in_place(&snapshot.paths, cfg!(windows))?,
+                };
+                let mut skipped = Vec::new();
+                for part in parts {
+                    let folder = part.folder.as_deref();
+                    skipped.extend(restic.restore(&snapshot.id, folder, &part.target, output)?);
+                }
+                Ok(skipped)
+            })
         },
     )
     .await
+    .map_err(|error| match error {
+        RunError::Cancelled => RunError::RestoreStopped,
+        error => error,
+    })
 }
 
 /// what one restic restores: what is below `folder` of the root of the snapshot, all without one

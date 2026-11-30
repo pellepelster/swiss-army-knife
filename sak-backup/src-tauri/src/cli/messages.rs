@@ -48,6 +48,8 @@ pub(super) fn message(error: &RunError) -> String {
         // seldom on the command line: its run is the only one of its process and is not cancelled,
         // and a new repository gets the password typed twice (`with_password`); a repository that
         // appears new only on the second look still ends here
+        RunError::RestoreStopped => t!("common.run.restore_stopped").to_string(),
+        RunError::DeleteStopped => t!("common.run.delete_stopped").to_string(),
         RunError::Cancelled => t!("cli.cancelled").to_string(),
         RunError::Running => t!("cli.running").to_string(),
         RunError::RunningElsewhere => t!("cli.running_elsewhere").to_string(),

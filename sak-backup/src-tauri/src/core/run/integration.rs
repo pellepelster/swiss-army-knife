@@ -69,23 +69,31 @@ fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    let snapshot = crate::core::snapshots::list(&restic).unwrap().remove(0);
+    let snapshot = crate::core::snapshots::list(&restic, &uncancelled)
+        .unwrap()
+        .remove(0);
 
     for drive in ["C", "d"] {
         let root = work.join(format!("root-{drive}"));
         // changed since: it gets its content back
         std::fs::create_dir_all(root.join("Users")).unwrap();
         std::fs::write(root.join("Users/letter.txt"), "changed").unwrap();
-        assert_eq!(restic.restore(&snapshot.id, Some(drive), &root), Ok(vec![]));
+        assert_eq!(
+            restic.restore(&snapshot.id, Some(drive), &root, &uncancelled),
+            Ok(vec![])
+        );
         let restored = std::fs::read_to_string(root.join("Users/letter.txt"));
         assert_eq!(restored.unwrap(), drive);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
     }
     let root = work.join("all");
-    assert_eq!(restic.restore(&snapshot.id, None, &root), Ok(vec![]));
+    assert_eq!(
+        restic.restore(&snapshot.id, None, &root, &uncancelled),
+        Ok(vec![])
+    );
     assert!(root.join("C/Users/letter.txt").exists());
     // a drive it does not have is no missing snapshot
-    let missing = restic.restore(&snapshot.id, Some("E"), &root);
+    let missing = restic.restore(&snapshot.id, Some("E"), &root, &uncancelled);
     assert!(
         matches!(missing, Err(RunError::Failed { .. })),
         "{missing:?}"
@@ -205,7 +213,7 @@ fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
         Err(RunError::WrongPassword)
     );
     // the snapshots, the newest first, with the host and the paths
-    let snapshots = crate::core::snapshots::list(&restic("a password")).unwrap();
+    let snapshots = crate::core::snapshots::list(&restic("a password"), &uncancelled).unwrap();
     assert_eq!(snapshots.len(), 2);
     assert_eq!(snapshots[0].id, second.snapshot_id);
     assert_eq!(snapshots[1].id, first.snapshot_id);
@@ -219,18 +227,19 @@ fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
         vec![source.to_string_lossy().into_owned()]
     );
     assert_eq!(
-        crate::core::snapshots::list(&restic("wrong")),
+        crate::core::snapshots::list(&restic("wrong"), &uncancelled),
         Err(RunError::WrongPassword)
     );
     // a snapshot deleted, the other stays; an unknown one is told apart
-    crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id).unwrap();
-    let left = crate::core::snapshots::list(&restic("a password")).unwrap();
+    crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id, &uncancelled)
+        .unwrap();
+    let left = crate::core::snapshots::list(&restic("a password"), &uncancelled).unwrap();
     assert_eq!(
         left.iter().map(|snapshot| &snapshot.id).collect::<Vec<_>>(),
         [&second.snapshot_id]
     );
     assert_eq!(
-        crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id),
+        crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id, &uncancelled),
         Err(RunError::UnknownSnapshot)
     );
     // that the file of the excludes goes is the_excludes_are_in_a_file_only_the_user_reads_which_goes_when_dropped
@@ -295,7 +304,7 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
             .map_err(failed)),
         Ok(2)
     );
-    let snapshots = crate::core::snapshots::list(&restic).unwrap();
+    let snapshots = crate::core::snapshots::list(&restic, &uncancelled).unwrap();
     let of = |tag: &str| {
         snapshots
             .iter()
@@ -325,7 +334,10 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
     let chosen = crate::core::restore::newest_of(&snapshots, &documents).unwrap();
     assert_eq!(chosen.id, newest);
     let target = work.join("restored");
-    assert_eq!(restic.restore(&chosen.id, None, &target), Ok(vec![]));
+    assert_eq!(
+        restic.restore(&chosen.id, None, &target, &uncancelled),
+        Ok(vec![])
+    );
     let below = |folder: &PathBuf| target.join(folder.strip_prefix("/").unwrap());
     assert_eq!(
         std::fs::read_to_string(below(&a).join("file.txt")).unwrap(),
@@ -385,7 +397,7 @@ fn a_run_expires_the_snapshots_from_before_the_tag_of_sakbackup_with_the_others(
     };
     let expired = restic.expire(&plan(7), &keep, &|command| command.output().map_err(failed));
     assert_eq!(expired, Ok(3));
-    let left = crate::core::snapshots::list(&restic).unwrap();
+    let left = crate::core::snapshots::list(&restic, &uncancelled).unwrap();
     let of = |tag: &str| {
         left.iter()
             .filter(|snapshot| snapshot.tags.iter().any(|each| each == tag))
@@ -639,7 +651,7 @@ fn restic_gets_every_path_from_its_standard_input_as_it_is() {
     };
     let summary = run_restic(&Runs::default(), &restic, &plan, true, |_| {}).unwrap();
     assert_eq!(summary.files_new as usize, paths.len());
-    let mut kept = crate::core::snapshots::list(&restic)
+    let mut kept = crate::core::snapshots::list(&restic, &uncancelled)
         .unwrap()
         .remove(0)
         .paths;
@@ -648,6 +660,99 @@ fn restic_gets_every_path_from_its_standard_input_as_it_is() {
     paths.sort();
     assert_eq!(kept, paths);
     std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_stopped_restore_leaves_no_lock_and_starts_nothing_after_it() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("stopped-restore");
+    let source = work.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    let mut random = vec![0u8; 192 * 1024 * 1024];
+    getrandom::fill(&mut random).unwrap();
+    std::fs::write(source.join("big.bin"), &random).unwrap();
+    drop(random);
+    let repository = work.join("repository");
+    let restic = Restic {
+        program: &program,
+        repository: &repository.to_string_lossy(),
+        password: "a password",
+    };
+    let paths = vec![source.to_string_lossy().into_owned()];
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let runs = Runs::default();
+    let snapshot = run_restic(&runs, &restic, &plan, true, |_| {})
+        .unwrap()
+        .snapshot_id;
+
+    let run = runs.begin().unwrap();
+    let locks = repository.join("locks");
+    let canceller = std::thread::spawn({
+        let (runs, locks) = (runs.clone(), locks.clone());
+        move || {
+            while !(runs.0.child.lock().unwrap().is_some() && count(&locks) > 0) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(cancel(&runs));
+        }
+    });
+    let (first, second) = (work.join("first"), work.join("second"));
+    let stopped = run.stoppable(&restic, |output| {
+        let first = restic.restore(&snapshot, None, &first, output);
+        assert_eq!(first, Err(RunError::Cancelled));
+        // the next drive of windows
+        restic.restore(&snapshot, None, &second, output)
+    });
+    canceller.join().unwrap();
+    assert_eq!(stopped, Err(RunError::Cancelled));
+    assert!(!second.exists());
+    assert_eq!(count(&locks), 0);
+    // nothing of it starts at all once it is cancelled
+    let nothing = run.stoppable(&restic, |_| -> Result<(), RunError> {
+        panic!("started after the cancel")
+    });
+    assert_eq!(nothing, Err(RunError::Cancelled));
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_cancel_before_a_first_backup_creates_no_repository() {
+    let work = dir("cancelled-first");
+    let repository = work.join("repository");
+    let program = crate::core::restic::program().expect("restic on the path");
+    let restic = Restic {
+        program: &program,
+        repository: &repository.to_string_lossy(),
+        password: "a password",
+    };
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &[],
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    cancel(&runs);
+    let backed_up = backup(&run, &restic, &plan, true, |_| {});
+    assert_eq!(backed_up, Err(RunError::Cancelled));
+    assert!(!repository.exists());
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+/// the password may still go to the keychain when restic and its run are over
+#[test]
+fn a_quit_waits_for_what_comes_after_restic_too() {
+    let runs = Runs::default();
+    let busy = runs.busy();
+    assert!(!runs.wait(Duration::from_millis(100)));
+    drop(busy);
+    assert!(runs.wait(Duration::from_millis(100)));
 }
 
 #[test]

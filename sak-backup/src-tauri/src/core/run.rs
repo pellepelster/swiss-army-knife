@@ -6,7 +6,7 @@ use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
-use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, give_paths};
+use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled};
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::session::SessionManager;
@@ -88,10 +88,7 @@ pub enum RunError {
     /// the password to remember could not be kept, checked by reading it back: restic did not start
     /// its work. `created`: the repository was created before; `uncertain`: what the keychain has
     /// of it now is not known
-    PasswordNotStored {
-        created: bool,
-        uncertain: bool,
-    },
+    PasswordNotStored { created: bool, uncertain: bool },
     /// the password is not the one of the repository
     WrongPassword,
     /// the one of SAK_BACKUP_REPO_PASSWORD is not the one of the repository
@@ -101,36 +98,31 @@ pub enum RunError {
     /// no password was given
     NoPassword,
     /// the backup is one of another computer (BACKUP-5)
-    OtherComputer {
-        host: String,
-    },
+    OtherComputer { host: String },
     /// another run goes on
     Running,
     /// another sakbackup runs restic on the repository, e.g. the command line next to the window
     RunningElsewhere,
     /// restic could not lock the repository: the process `by` has it, another restic than the one
     /// of a sakbackup (`RunningElsewhere`), or one that ended without removing its lock
-    Locked {
-        by: String,
-    },
+    Locked { by: String },
     /// the repository has no snapshot of the backup plan to restore, or none at all
     NoSnapshot,
     /// the path of a snapshot can not be put back where it was on this computer, e.g. one of a share
     /// of the network of windows; it can be restored below a folder
-    NotInPlace {
-        path: String,
-    },
+    NotInPlace { path: String },
     /// the repository has no snapshot of the id
     UnknownSnapshot,
+    /// a backup that was cancelled
     Cancelled,
+    /// a restore that was stopped: some files may be restored already
+    RestoreStopped,
+    /// a delete of a snapshot that was stopped: the snapshot may be gone already
+    DeleteStopped,
     /// the instance refused or did not answer
-    Api {
-        error: ApiError,
-    },
+    Api { error: ApiError },
     /// restic failed: the last thing it said
-    Failed {
-        message: String,
-    },
+    Failed { message: String },
 }
 
 impl From<ApiError> for RunError {
@@ -234,7 +226,7 @@ pub async fn back_up(
 ) -> Result<RunSummary, RunError> {
     // one run from here: a cancel while the instance is asked or the password is looked up stops it
     // before restic, one during the expiry stops forget or prune
-    let mut run = runs.begin()?;
+    let run = runs.begin()?;
     let prepared = prepare(sessions, id).await?;
     run.lock(&prepared.account)?;
     let account = prepared.account.clone();
@@ -275,7 +267,7 @@ pub async fn back_up(
             }
             .init()
         };
-        let uncancelled = prepared.check(|command| command.output().map_err(failed));
+        let uncancelled = prepared.check(uncancelled);
         passwords
             .create(
                 &account,
@@ -350,6 +342,9 @@ fn backup(
     init: bool,
     on_event: impl Fn(RunEvent) + Send + Sync + Clone + 'static,
 ) -> Result<RunSummary, RunError> {
+    if run.cancelled() {
+        return Err(RunError::Cancelled);
+    }
     let runs = &run.runs;
     let result = run_restic_now(runs, restic, plan, init, on_event);
     *runs.0.child.lock().unwrap() = None;
@@ -380,6 +375,10 @@ fn run_restic_now(
     if init {
         on_event(RunEvent::Initializing);
         restic.init()?;
+        // the creation is not stopped, what comes after it does not start
+        if runs.0.cancelled.load(Ordering::SeqCst) {
+            return Err(RunError::Cancelled);
+        }
     }
     let exclude_file = crate::core::restic::exclude_file(plan.excludes).map_err(failed)?;
     let mut command = restic.command();

@@ -1,5 +1,6 @@
 //! the one run that goes on: its cancel, and the lock of its repository
 
+use crate::core::restic::Restic;
 use crate::core::run::{RunError, failed};
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
@@ -31,14 +32,15 @@ impl Runs {
         self.0.cancelled.store(false, Ordering::SeqCst);
         Ok(Run {
             runs: self.clone(),
-            lock: None,
+            lock: Mutex::new(None),
         })
     }
 
-    /// waits until the run is over (`Run`), at most `timeout`; whether it is
+    /// waits until nothing goes on any more (`is_running`), with what comes after restic, e.g. the
+    /// password, at most `timeout`; whether nothing does
     pub fn wait(&self, timeout: Duration) -> bool {
         let started = Instant::now();
-        while self.0.starting.load(Ordering::SeqCst) {
+        while self.is_running() {
             if started.elapsed() >= timeout {
                 return false;
             }
@@ -59,7 +61,7 @@ impl Runs {
 /// goes. Its repository is locked for every other sakbackup of the user (`lock`)
 pub(crate) struct Run {
     pub(super) runs: Runs,
-    lock: Option<std::fs::File>,
+    lock: Mutex<Option<std::fs::File>>,
 }
 
 impl Run {
@@ -70,15 +72,33 @@ impl Run {
     /// the repository of `account` for this run only, among all sakbackups of the user: the window,
     /// a second window, the command line of a timer. Released when the run goes, also when the
     /// process ends (DA-33)
-    pub(crate) fn lock(&mut self, account: &str) -> Result<(), RunError> {
+    pub(crate) fn lock(&self, account: &str) -> Result<(), RunError> {
         let dir = sak_desktop_shared::cli::config_dir(crate::core::IDENTIFIER).join("locks");
-        self.lock = Some(lock_in(&dir, account)?);
+        *self.lock.lock().unwrap() = Some(lock_in(&dir, account)?);
         Ok(())
+    }
+
+    /// `work` with restic, whose commands it runs with what it is given (`output`). A cancel stops
+    /// the one that runs, none starts after it, and the lock it left goes; then it is `Cancelled`
+    pub(crate) fn stoppable<T>(
+        &self,
+        restic: &Restic,
+        work: impl FnOnce(&dyn Fn(&mut Command) -> Result<Output, RunError>) -> Result<T, RunError>,
+    ) -> Result<T, RunError> {
+        if self.cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        let done = work(&|command| self.output(command));
+        if self.cancelled() {
+            restic.unlock();
+            return Err(RunError::Cancelled);
+        }
+        done
     }
 
     /// a command of restic in this run that `cancel` stops, e.g. forget or prune of the expiry: its
     /// output, or `Cancelled`
-    pub(super) fn output(&self, command: &mut Command) -> Result<Output, RunError> {
+    pub(crate) fn output(&self, command: &mut Command) -> Result<Output, RunError> {
         if self.cancelled() {
             return Err(RunError::Cancelled);
         }
@@ -183,8 +203,9 @@ pub(super) struct RunState {
     busy: std::sync::atomic::AtomicUsize,
 }
 
-/// stops the run that goes on, also before restic started and during the expiry. Whether it stopped
-/// a restic: its run is over only when the lock of it is removed (`Runs::wait`)
+/// stops the run that goes on, a backup, a restore or a delete of a snapshot, also before restic
+/// started and during the expiry. Whether it stopped a restic. No restic starts in the run after it,
+/// but it is over only when the lock of the stopped one is removed (`Runs::wait`)
 pub fn cancel(runs: &Runs) -> bool {
     if runs.0.starting.load(Ordering::SeqCst) {
         runs.0.cancelled.store(true, Ordering::SeqCst);

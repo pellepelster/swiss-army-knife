@@ -172,12 +172,9 @@ fn quit_app(app: &AppHandle) {
                     return;
                 }
                 let runs = app.state::<Runs>().inner().clone();
-                if !runs::cancel(&runs) {
-                    app.exit(0);
-                    return;
-                }
-                // quit to the user; the lock of the restic that was stopped is removed first, not
-                // on this thread, which the window needs
+                runs::cancel(&runs);
+                // quit to the user, also before restic started. First no restic goes on, and the
+                // lock of the stopped one is removed; not on this thread, which the window needs
                 if let Some(window) = app.get_webview_window(WINDOW) {
                     let _ = window.hide();
                 }

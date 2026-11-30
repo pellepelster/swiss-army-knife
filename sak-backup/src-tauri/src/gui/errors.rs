@@ -32,6 +32,8 @@ mod codes {
         NOT_IN_PLACE = "app.not_in_place" => Show,
         UNKNOWN_SNAPSHOT = "app.unknown_snapshot" => Show,
         CANCELLED = "app.cancelled" => Show,
+        RESTORE_STOPPED = "app.restore_stopped" => Show,
+        DELETE_STOPPED = "app.delete_stopped" => Show,
         EXCLUDES_UNSUPPORTED = "app.excludes_unsupported" => Show,
         RESTART_REFUSED = "app.restart_refused" => Show,
     }
@@ -102,6 +104,8 @@ impl From<RunError> for ErrorResponse {
             ),
             RunError::UnknownSnapshot => new(codes::UNKNOWN_SNAPSHOT, "ui.snapshots.unknown"),
             RunError::Cancelled => new(codes::CANCELLED, "ui.plans.run_cancelled"),
+            RunError::RestoreStopped => new(codes::RESTORE_STOPPED, "common.run.restore_stopped"),
+            RunError::DeleteStopped => new(codes::DELETE_STOPPED, "common.run.delete_stopped"),
         }
     }
 }
@@ -231,6 +235,8 @@ mod tests {
             RunError::NotInPlace { path: text() },
             RunError::UnknownSnapshot,
             RunError::Cancelled,
+            RunError::RestoreStopped,
+            RunError::DeleteStopped,
             RunError::Api {
                 error: ApiError::SignedOut,
             },
@@ -271,7 +277,9 @@ mod tests {
             "common.password.uncertain",
             "common.password.wrong",
             "common.run.locked",
+            "common.run.delete_stopped",
             "common.run.not_in_place",
+            "common.run.restore_stopped",
             "ui.plans.delete_other_computer",
             "ui.plans.no_snapshot",
             "ui.plans.other_computer_hint",

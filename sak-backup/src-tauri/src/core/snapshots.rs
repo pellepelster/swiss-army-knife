@@ -2,11 +2,13 @@
 //! gives (BACKUP-3): the instance keeps them encrypted and can not list them itself
 
 use crate::core::passwords::{Given, PasswordStore, choose, run_with};
-use crate::core::restic::{PLAN_TAG, Restic, error_of};
+use crate::core::restic::{PLAN_TAG, Restic, error_of, uncancelled};
 use crate::core::run::{RunError, failed};
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::session::SessionManager;
 use serde::{Deserialize, Serialize};
+use std::process::{Command, Output};
+use std::sync::Arc;
 
 /// a snapshot as restic lists it, the newest first
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,7 +111,10 @@ pub async fn snapshots(
         .map(serde_json::from_value)
         .collect::<Result<Vec<PlanPaths>, _>>()
         .map_err(failed)?;
-    let listed = with_restic(sessions, passwords, repository_id, given, None, list).await?;
+    let listed = with_restic(sessions, passwords, repository_id, given, None, |restic| {
+        list(restic, &uncancelled)
+    })
+    .await?;
     let initialized = listed.is_some();
     let mut snapshots = listed.unwrap_or_default();
     for snapshot in &mut snapshots {
@@ -133,29 +138,34 @@ pub async fn delete(
 ) -> Result<(), RunError> {
     snapshot(&snapshot_id)?;
     // one run at a time, of this process and of every other sakbackup on the repository (DA-33)
-    let run = runs.begin()?;
+    let run = Arc::new(runs.begin()?);
     with_restic(
         sessions,
         passwords,
         repository_id,
         given,
-        Some(run),
-        move |restic| forget(restic, &snapshot_id),
+        Some(run.clone()),
+        move |restic| run.stoppable(restic, |output| forget(restic, &snapshot_id, output)),
     )
-    .await?
+    .await
+    .map_err(|error| match error {
+        RunError::Cancelled => RunError::DeleteStopped,
+        error => error,
+    })?
     .ok_or(RunError::UnknownSnapshot)
 }
 
 /// runs restic on the repository with the password typed, else the one of SAK_BACKUP_REPO_PASSWORD,
 /// else the kept one (`choose`), a typed one kept first when asked (`run_with`); none for a repository restic has
 /// not initialized yet, without asking restic
-/// `holding` is the run that changes the repository, which locks it; none for a look at it
+/// `holding` is the run that changes the repository, which locks it and whose cancel stops the
+/// check of the password too; none for a look at it
 async fn with_restic<T: Send + 'static>(
     sessions: &SessionManager,
     passwords: &PasswordStore,
     repository_id: u64,
     given: Given,
-    mut holding: Option<Run>,
+    holding: Option<Arc<Run>>,
     run: impl FnOnce(&Restic) -> Result<T, RunError> + Send + 'static,
 ) -> Result<Option<T>, RunError> {
     let access = crate::core::restic::access(sessions, repository_id).await?;
@@ -163,13 +173,16 @@ async fn with_restic<T: Send + 'static>(
         return Ok(None);
     }
     let account = access.account();
-    if let Some(holding) = holding.as_mut() {
+    if let Some(holding) = &holding {
         holding.lock(&account)?;
     }
     let program = crate::core::restic::program().ok_or(RunError::NoRestic)?;
     let repository = access.url();
-    let check = crate::core::restic::check(program.clone(), repository.clone(), |command| {
-        command.output().map_err(failed)
+    let check = crate::core::restic::check(program.clone(), repository.clone(), move |command| {
+        match &holding {
+            Some(run) => run.output(command),
+            None => uncancelled(command),
+        }
     });
     let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
     let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
@@ -180,7 +193,6 @@ async fn with_restic<T: Send + 'static>(
         given.remember,
         check,
         move |password| {
-            let _holding = holding;
             run(&Restic {
                 program: &program,
                 repository: &repository,
@@ -203,19 +215,19 @@ pub(crate) fn snapshot(id: &str) -> Result<&str, RunError> {
 
 /// `restic forget --prune <id>`: the snapshot goes, and the data no other snapshot needs. The id is
 /// looked up first: restic retries an unknown one for a minute and then ignores it
-pub(crate) fn forget(restic: &Restic, id: &str) -> Result<(), RunError> {
+pub(crate) fn forget(
+    restic: &Restic,
+    id: &str,
+    run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
+) -> Result<(), RunError> {
     let id = snapshot(id)?;
-    let mut matching = list(restic)?
+    let mut matching = list(restic, run)?
         .into_iter()
         .filter(|snapshot| snapshot.id.starts_with(id));
     let (Some(found), None) = (matching.next(), matching.next()) else {
         return Err(RunError::UnknownSnapshot);
     };
-    let output = restic
-        .command()
-        .args(["forget", "--prune", &found.id])
-        .output()
-        .map_err(failed)?;
+    let output = run(restic.command().args(["forget", "--prune", &found.id]))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     if output.status.success() && !stderr.contains("Ignoring") {
         return Ok(());
@@ -224,12 +236,11 @@ pub(crate) fn forget(restic: &Restic, id: &str) -> Result<(), RunError> {
 }
 
 /// `restic snapshots --json`, the newest first
-pub(crate) fn list(restic: &Restic) -> Result<Vec<Snapshot>, RunError> {
-    let output = restic
-        .command()
-        .args(["snapshots", "--json"])
-        .output()
-        .map_err(failed)?;
+pub(crate) fn list(
+    restic: &Restic,
+    run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
+) -> Result<Vec<Snapshot>, RunError> {
+    let output = run(restic.command().args(["snapshots", "--json"]))?;
     if !output.status.success() {
         return Err(error_of(&String::from_utf8_lossy(&output.stderr)));
     }

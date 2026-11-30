@@ -2337,6 +2337,12 @@ sak_backup:
       hours: { en: "%{hours} h %{minutes} min", de: "%{hours} h %{minutes} min" }
     run:
       skipped: { en: "Skipped: %{message}", de: "Übersprungen: %{message}" }
+      restore_stopped:
+        en: "The restore was stopped. Some files may already have been restored."
+        de: "Die Wiederherstellung wurde gestoppt. Einige Dateien sind vielleicht schon wiederhergestellt."
+      delete_stopped:
+        en: "Deleting the snapshot was stopped. It may already be deleted."
+        de: "Das Löschen des Snapshots wurde gestoppt. Er ist vielleicht schon gelöscht."
       not_in_place:
         en: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
         de: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."

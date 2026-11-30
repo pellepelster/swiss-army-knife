@@ -30,6 +30,11 @@ pub(crate) fn program() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// runs a command of restic that no cancel stops
+pub(crate) fn uncancelled(command: &mut Command) -> Result<Output, RunError> {
+    command.output().map_err(failed)
+}
+
 /// how long the removal of the lock of a stopped restic may take (`Restic::unlock`)
 pub(crate) const UNLOCK_WAIT: Duration = Duration::from_secs(15);
 
@@ -125,23 +130,22 @@ impl Restic<'_> {
     /// it, so `/` puts them back where they were. The files it could not write, each with why, e.g.
     /// a read-only one it would overwrite; it restored the others
     /// With `folder` only what is below this folder of the root of the snapshot, without the folder
-    /// itself (restic 0.16 and later)
+    /// itself (restic 0.16 and later). `run` runs the command, so that a cancel stops it
     pub fn restore(
         &self,
         snapshot: &str,
         folder: Option<&str>,
         target: &Path,
+        run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
     ) -> Result<Vec<String>, RunError> {
         let from = match folder {
             Some(folder) => format!("{snapshot}:/{folder}"),
             None => snapshot.to_string(),
         };
-        let output = self
+        let output = run(self
             .command()
             .args(["restore", &from, "--target"])
-            .arg(target)
-            .output()
-            .map_err(failed)?;
+            .arg(target))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let skipped = skipped(&stderr);
         // restic ends with "There were <n> errors" when it skipped files
