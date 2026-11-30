@@ -8,9 +8,9 @@
 
 use crate::core::container::{self, ContainerRuntime};
 use crate::core::events::{AnsibleEvent, EVENTS_PATH, EventServer, task_name};
-use crate::core::keys::DerivedKey;
+use crate::core::ssh::{CONNECTION, SshTarget};
 use rust_i18n::t;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,13 +33,8 @@ pub struct ProvisionRun {
     pub root_domain: String,
     /// `sak_api_public_key`: the public half of the api key sakadmin signs with, 32 bytes as base64
     pub api_public_key: String,
-    /// the public ipv4
-    pub host: String,
-    pub host_ipv6: Option<String>,
-    /// the key the server was created with; root logs in with it
-    pub client_key: DerivedKey,
-    /// the host key cloud-init installed; ssh verifies the connection against it
-    pub host_key: DerivedKey,
+    /// the server, as every ssh of sakadmin reaches it; cloud-init installed its host key
+    pub target: SshTarget,
     /// the block device of the data volume, `/dev/disk/by-id/scsi-0HC_Volume_<id>`
     pub storage_device: String,
     /// `sak_admin_email`, empty without one and for single user
@@ -96,7 +91,7 @@ impl ProvisionRun {
             "all:\n  hosts:\n    {name}:\n      ansible_host: {host}\n      ansible_user: root\n      \
              ansible_ssh_common_args: -F {dir}/ssh_config\n",
             name = self.name,
-            host = self.host,
+            host = self.target.host,
             dir = RUN_DIR,
         );
         for (name, value) in self.variables().iter().chain(pinned) {
@@ -116,8 +111,11 @@ impl ProvisionRun {
     pub(crate) fn backend_env(&self) -> String {
         let mut lines = vec![
             format!("SAK_ADMIN_PASSWORD_HASH={}", self.admin_password_hash),
-            format!("SAK_IPV4={}", self.host),
-            format!("SAK_IPV6={}", self.host_ipv6.clone().unwrap_or_default()),
+            format!("SAK_IPV4={}", self.target.host),
+            format!(
+                "SAK_IPV6={}",
+                self.target.host_ipv6.clone().unwrap_or_default()
+            ),
         ];
         if let Some(smtp) = &self.smtp {
             lines.push(format!("SAK_SMTP_HOST={}", smtp.host.trim()));
@@ -131,20 +129,14 @@ impl ProvisionRun {
 
     /// ssh uses only the key of the agent that the public key file names
     fn ssh_config(&self) -> String {
-        format!(
-            "Host *\n  IdentitiesOnly yes\n  IdentityFile {dir}/id_ed25519.pub\n  UserKnownHostsFile {dir}/known_hosts\n  \
-             StrictHostKeyChecking yes\n  ConnectTimeout 30\n",
+        let mut config = format!(
+            "Host *\n  IdentitiesOnly yes\n  IdentityFile {dir}/id_ed25519.pub\n  UserKnownHostsFile {dir}/known_hosts\n",
             dir = RUN_DIR
-        )
-    }
-
-    fn known_hosts(&self) -> String {
-        let key = self.host_key.public_key();
-        let mut lines = format!("{} {key}\n", self.host);
-        if let Some(ipv6) = &self.host_ipv6 {
-            lines.push_str(&format!("{ipv6} {key}\n"));
+        );
+        for (option, value) in CONNECTION {
+            config.push_str(&format!("  {option} {value}\n"));
         }
-        lines
+        config
     }
 }
 
@@ -240,7 +232,7 @@ impl ProvisionManager {
             })?;
         // the key, then the end of the input (the drop of `stdin`): ssh-add reads until there
         if let Some(mut stdin) = child.stdin.take() {
-            let key = run.client_key.private_key();
+            let key = run.target.client_key.private_key();
             // the error is ignored: a container that stopped at once tells why in its output
             let _ = stdin.write_all(key.as_bytes());
         }
@@ -369,7 +361,7 @@ fn pump_output(
     {
         let sender = sender.clone();
         readers.push(std::thread::spawn(move || {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            for line in crate::core::encoding::lines(stream) {
                 if sender
                     .send(ProvisionOutput::Line(crate::core::encoding::printable(
                         &line,
@@ -531,8 +523,8 @@ impl RunDir {
     ) -> Result<(), String> {
         self.write("inventory.yml", &run.inventory(pinned))?;
         self.write("ssh_config", &run.ssh_config())?;
-        self.write("known_hosts", &run.known_hosts())?;
-        self.write("id_ed25519.pub", &run.client_key.public_key())?;
+        self.write("known_hosts", &run.target.known_hosts())?;
+        self.write("id_ed25519.pub", &run.target.client_key.public_key())?;
         self.write("backend.env", &run.backend_env())
     }
 
@@ -827,10 +819,12 @@ pub(crate) mod tests {
             dns_mode: crate::core::deployments::model::DnsMode::Domain,
             root_domain: "pelle.io".to_string(),
             api_public_key: "PUBLIC+KEY/=".to_string(),
-            host: "203.0.113.1".to_string(),
-            host_ipv6: Some("2001:db8::1".to_string()),
-            client_key: derive_key("alpha", "a password of sixteen").unwrap(),
-            host_key: derive_host_key("alpha", "a password of sixteen").unwrap(),
+            target: SshTarget {
+                host: "203.0.113.1".to_string(),
+                host_ipv6: Some("2001:db8::1".to_string()),
+                client_key: derive_key("alpha", "a password of sixteen").unwrap(),
+                host_key: derive_host_key("alpha", "a password of sixteen").unwrap(),
+            },
             storage_device: "/dev/disk/by-id/scsi-0HC_Volume_1".to_string(),
             admin_email: "admin@example.org".to_string(),
             smtp: Some(crate::core::deployments::Smtp {
@@ -1001,10 +995,19 @@ pub(crate) mod tests {
     #[test]
     fn the_known_hosts_hold_the_host_key_for_both_addresses() {
         let run = run();
-        let known = run.known_hosts();
-        let key = run.host_key.public_key();
+        let known = run.target.known_hosts();
+        let key = run.target.host_key.public_key();
         assert_eq!(known, format!("203.0.113.1 {key}\n2001:db8::1 {key}\n"));
-        assert!(run.ssh_config().contains("StrictHostKeyChecking yes"));
+        // and ansible notices a connection that is gone, as the other ssh do
+        let config = run.ssh_config();
+        for (option, value) in CONNECTION {
+            assert!(
+                config.contains(&format!("\n  {option} {value}\n")),
+                "{config}"
+            );
+        }
+        assert!(config.contains("StrictHostKeyChecking yes"));
+        assert!(config.contains("ServerAliveInterval 15"));
     }
 
     #[test]

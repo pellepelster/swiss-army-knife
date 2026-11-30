@@ -91,8 +91,8 @@ async fn update(check: bool) -> Result<i32, SakadminError> {
     })
 }
 
-/// the startup checks of the window, each one logged, with the token of the command
-async fn check(provider: &HetznerToken) -> Result<ContainerRuntime, String> {
+/// the startup checks of the window with the token of the command, each one logged unless `quiet`
+async fn check(provider: &HetznerToken, quiet: bool) -> Result<ContainerRuntime, String> {
     let tokens = ProviderTokensCheck::new(vec![(
         ProviderType::Hetzner,
         provider.0.clone(),
@@ -102,6 +102,7 @@ async fn check(provider: &HetznerToken) -> Result<ContainerRuntime, String> {
     let mut logged = 0;
     let found = checks::run_all(tokens, move |event| {
         match event {
+            _ if quiet => {}
             CheckEvent::Started { id, .. } => {
                 log(Level::Info, t!(format!("common.checks.{id}.running")))
             }
@@ -148,7 +149,7 @@ async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
     };
     let provider = needs.provider;
     let token = hcloud_token(provider.hcloud_token, std::env::var("HCLOUD_TOKEN").ok())?;
-    let runtime = check(&token).await?;
+    let runtime = check(&token, command.prints_json()).await?;
     let done = match command {
         ProjectCommand::Ssh { name, command, .. } => {
             return ssh(&manager, &token, &runtime, &name, &password.0, &command).await;

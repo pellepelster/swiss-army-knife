@@ -243,6 +243,11 @@ pub(super) struct Needs<'a> {
 }
 
 impl ProjectCommand {
+    /// whether the standard output is json and nothing else (`SAKADMIN-19`)
+    pub(super) fn prints_json(&self) -> bool {
+        matches!(self, ProjectCommand::Maintenance(command) if command.args().json)
+    }
+
     pub(super) fn needs(&self) -> Needs<'_> {
         let needs = |provider, password, smtp_password| Needs {
             provider,

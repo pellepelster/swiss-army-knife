@@ -15,7 +15,7 @@ use crate::core::provision::{
 };
 use rust_i18n::t;
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -23,9 +23,15 @@ use std::sync::{Arc, Mutex};
 const AGENT_SOCKET: &str = "/tmp/sak-agent.sock";
 const KNOWN_HOSTS: &str = "/tmp/sak-known-hosts";
 
-/// ssh asks the server every 15 seconds and gives up after 4 asks without an answer
-const ALIVE_INTERVAL_SECONDS: u32 = 15;
-const ALIVE_COUNT: u32 = 4;
+/// what every ssh of sakadmin connects with: only the known host key, and a dropped connection ends
+/// it after a minute (an ask every 15 seconds, 4 without an answer), not after the hours of the tcp
+/// keepalive, which a backup or a provisioning would wait for
+pub(crate) const CONNECTION: [(&str, &str); 4] = [
+    ("StrictHostKeyChecking", "yes"),
+    ("ConnectTimeout", "30"),
+    ("ServerAliveInterval", "15"),
+    ("ServerAliveCountMax", "4"),
+];
 
 /// what ssh answers when it fails itself: the connection, the host key, the client key
 pub const SSH_FAILED: i32 = 255;
@@ -36,6 +42,7 @@ pub fn failed(last_line: Option<&str>) -> String {
 }
 
 /// the server of a deployment and the keys to reach it
+#[derive(Clone)]
 pub struct SshTarget {
     /// the public ipv4 of the server, ssh connects to it
     pub host: String,
@@ -80,17 +87,10 @@ fn ssh_arguments(
         "ssh".to_string(),
         "-o".to_string(),
         format!("UserKnownHostsFile={KNOWN_HOSTS}"),
-        "-o".to_string(),
-        "StrictHostKeyChecking=yes".to_string(),
-        "-o".to_string(),
-        "ConnectTimeout=30".to_string(),
-        // a dropped connection ends ssh after a minute, not after the hours of the tcp keepalive
-        // (a backup or restore would wait that long)
-        "-o".to_string(),
-        format!("ServerAliveInterval={ALIVE_INTERVAL_SECONDS}"),
-        "-o".to_string(),
-        format!("ServerAliveCountMax={ALIVE_COUNT}"),
     ]);
+    for (option, value) in CONNECTION {
+        arguments.extend(["-o".to_string(), format!("{option}={value}")]);
+    }
     if terminal {
         arguments.push("-t".to_string());
     }
@@ -390,7 +390,7 @@ pub fn run_streaming(
     let copied = std::thread::scope(|scope| {
         if let Some(stderr) = stderr {
             scope.spawn(move || {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                for line in crate::core::encoding::lines(stderr) {
                     on_line(crate::core::encoding::printable(&line));
                 }
             });

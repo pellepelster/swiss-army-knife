@@ -104,6 +104,19 @@ impl ProviderTokens {
         Ok(response)
     }
 
+    /// a token the checks found, e.g. the one of `HCLOUD_TOKEN`: one that is known is no error, as
+    /// the page can load, and check, again
+    pub fn add_found(&self, provider: ProviderType, token: &str) -> Result<(), String> {
+        if self
+            .tokens()
+            .iter()
+            .any(|(p, t)| *p == provider && t == token)
+        {
+            return Ok(());
+        }
+        self.add(provider, token).map(|_| ())
+    }
+
     pub fn list(&self) -> Vec<ProviderTokenResponse> {
         self.0
             .lock()
@@ -192,6 +205,17 @@ mod tests {
         assert!(list.contains("\"name\":\"Hetzner Cloud\""), "{list}");
         assert!(!list.contains(TOKEN), "{list}");
         assert!(!format!("{tokens:?}").contains(TOKEN));
+    }
+
+    #[test]
+    fn a_token_the_checks_find_again_is_no_error_and_there_once() {
+        let tokens = ProviderTokens::default();
+        for _ in 0..2 {
+            assert_eq!(tokens.add_found(ProviderType::Hetzner, TOKEN), Ok(()));
+        }
+        assert_eq!(tokens.list().len(), 1);
+        // typed again it still is one
+        assert!(tokens.add(ProviderType::Hetzner, TOKEN).is_err());
     }
 
     #[test]

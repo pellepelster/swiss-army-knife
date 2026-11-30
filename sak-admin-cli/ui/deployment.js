@@ -17,6 +17,7 @@ const list = document.getElementById('deployment-resources');
 const badge = document.getElementById('deployment-status');
 const configSource = document.getElementById('deployment-config-source');
 const configList = document.getElementById('deployment-config');
+const editConfigButton = document.getElementById('deployment-edit-config');
 const checkButton = document.getElementById('deployment-check');
 const deployButton = document.getElementById('deployment-deploy');
 const forceButton = document.getElementById('deployment-force');
@@ -106,6 +107,9 @@ async function loadConfig() {
   configList.replaceChildren();
   setStatus(configSource, text('ui.deployment.config.loading'));
   setButtons(false);
+  // without the settings the form would open with another user mode than the one of the deployment:
+  // disabled until they are there, also when they cannot be read
+  editConfigButton.disabled = true;
   setStatus(message, '');
   try {
     settings = await invoke('deployment_settings', { name: shown.name, password });
@@ -118,6 +122,7 @@ async function loadConfig() {
   if (!isCurrent(visit)) {
     return;
   }
+  editConfigButton.disabled = false;
   showConfig();
   if (hasConfig()) {
     check();
@@ -208,7 +213,7 @@ forceButton.addEventListener('click', () => deploy(true));
 document.getElementById('deployment-destroy').addEventListener('click', () =>
   showCreate({ existing: current, intent: 'destroy' }),
 );
-document.getElementById('deployment-edit-config').addEventListener('click', () =>
+editConfigButton.addEventListener('click', () =>
   showCreate({ existing: current, intent: 'deploy', settings }),
 );
 document.getElementById('deployment-back').addEventListener('click', async () => {

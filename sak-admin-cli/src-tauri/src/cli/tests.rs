@@ -76,6 +76,19 @@ fn the_help_of_the_update_names_what_it_checks() {
 }
 
 #[test]
+fn only_a_command_with_json_says_nothing_of_the_checks() {
+    for (arguments, json) in [
+        (&["maintenance", "status", "alpha", "--json"][..], true),
+        (&["maintenance", "update", "alpha", "--json"], true),
+        (&["maintenance", "status", "alpha"], false),
+        (&["list"], false),
+    ] {
+        let command = project(parse(arguments).unwrap()).unwrap();
+        assert_eq!(command.prints_json(), json, "{arguments:?}");
+    }
+}
+
+#[test]
 fn maintenance_takes_the_name_and_its_options() {
     let cli = parse(&["maintenance", "reboot", "alpha", "--if-pending", "--json"]).unwrap();
     let Some(ProjectCommand::Maintenance(MaintenanceCommand::Reboot {

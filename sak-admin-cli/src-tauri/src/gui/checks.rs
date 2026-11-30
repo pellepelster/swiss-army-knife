@@ -29,7 +29,7 @@ pub async fn run_checks(
     let tokens = app.state::<ProviderTokens>();
     for (provider, token) in &found.tokens {
         tokens
-            .add(*provider, token)
+            .add_found(*provider, token)
             .map_err(ErrorResponse::failed)?;
     }
     let next = if tokens.is_empty() {

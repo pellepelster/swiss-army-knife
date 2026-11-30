@@ -13,10 +13,10 @@ use crate::core::restic::{
 };
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
+use sak_desktop_shared::encoding::lines;
 use sak_desktop_shared::session::SessionManager;
 use serde::Serialize;
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::Ordering;
@@ -421,21 +421,21 @@ fn run_restic_now(
     let errors = std::thread::spawn({
         let (on_event, hidden) = (on_event.clone(), hidden.clone());
         move || {
-            let (mut lines, mut skipped) = (Vec::new(), false);
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            let (mut said, mut skipped) = (Vec::new(), false);
+            for line in lines(stderr) {
                 let line = hidden.hide(&line);
                 if let Some(message) = unread(&line) {
                     skipped = true;
                     on_event(RunEvent::Skipped { message });
                 }
-                lines.push(line);
+                said.push(line);
             }
-            (lines.join("\n"), skipped)
+            (said.join("\n"), skipped)
         }
     });
     let mut summary = None;
     let mut rate = Rate::default();
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+    for line in lines(stdout) {
         match parse(&hidden.hide(&line)) {
             Some(Parsed::Progress(mut event)) => {
                 if let RunEvent::Progress {

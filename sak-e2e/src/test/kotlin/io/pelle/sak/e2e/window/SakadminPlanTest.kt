@@ -267,6 +267,11 @@ class SakadminPlanTest {
                   const answers = {
                     list_deployments: async () => ['alpha', 'beta'].map((name) => ({ ...deployment, name })),
                     deployment_defaults: async () => ({ ...(await invoke('deployment_defaults')), password: '$password' || null }),
+                    // held once __sakSettings is an object
+                    deployment_settings: (args) =>
+                      window.__sakSettings
+                        ? new Promise((resolve, reject) => Object.assign(window.__sakSettings, { reject, answer: () => invoke('deployment_settings', args).then(resolve) }))
+                        : invoke('deployment_settings', args),
                     check_deployment_password: (args) =>
                       new Promise((resolve, reject) => window.__sakChecks.push({ asked: args.name + ' ' + args.password, resolve, reject })),
                   };
@@ -324,6 +329,32 @@ class SakadminPlanTest {
     private fun Page.type(password: String) {
         locator("#password-input").fill(password)
         waitForTimeout(700.0)
+    }
+
+    // the form would open with single user, whatever the deployment has
+    @Test
+    fun `the config of a deployment is edited only once its settings are there`() {
+        for (read in listOf(true, false)) {
+            passwords { page ->
+                page.evaluate("() => { window.__sakSettings = {}; }")
+                page.type("the password")
+                page.evaluate("() => window.__sakChecks[0].resolve(null)")
+                page.locator("#password-next").click()
+                assertThat(page.locator("#view-deployment")).isVisible()
+                page.waitForFunction("() => window.__sakSettings.answer")
+                val edit = page.locator("#deployment-edit-config")
+                assertThat(edit).isVisible()
+                assertThat(edit).isDisabled()
+                if (read) {
+                    page.evaluate("() => window.__sakSettings.answer()")
+                    assertThat(edit).isEnabled()
+                } else {
+                    page.evaluate("() => window.__sakSettings.reject(window.__sakErrors.failed)")
+                    assertThat(page.locator("#deployment-config-source")).containsText("the provider did not answer")
+                    assertThat(edit).isDisabled()
+                }
+            }
+        }
     }
 
     @Test

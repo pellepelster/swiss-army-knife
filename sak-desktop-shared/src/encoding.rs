@@ -49,6 +49,28 @@ pub fn printable_lines(text: &str) -> String {
         .join("\n")
 }
 
+/// the lines of what another program writes, without their ends, until it ends. A byte that is no
+/// UTF-8 becomes U+FFFD: `BufRead::lines` gives an error for its line, and a reader that stops there
+/// leaves the pipe full and the program waiting for ever
+pub fn lines(reader: impl std::io::Read) -> impl Iterator<Item = String> {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(reader);
+    std::iter::from_fn(move || {
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {}
+        }
+        if line.ends_with(b"\n") {
+            line.pop();
+            if line.ends_with(b"\r") {
+                line.pop();
+            }
+        }
+        Some(String::from_utf8_lossy(&line).into_owned())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +88,16 @@ mod tests {
             printable_lines("*.tmp\n\u{1b}]52;c;aGk=\u{7}\r\nnode_modules"),
             "*.tmp\n\u{FFFD}]52;c;aGk=\u{FFFD}\u{FFFD}\nnode_modules"
         );
+    }
+
+    #[test]
+    fn a_line_that_is_no_utf_8_does_not_end_the_lines() {
+        let text = b"one\r\n\n\xff\xfe caf\xc3\xa9\nthe \r last";
+        assert_eq!(
+            lines(&text[..]).collect::<Vec<_>>(),
+            ["one", "", "\u{FFFD}\u{FFFD} caf\u{e9}", "the \r last"]
+        );
+        assert_eq!(lines(&b""[..]).count(), 0);
     }
 
     #[test]

@@ -24,37 +24,6 @@ time, the others were read once: check a finding against the code before its fix
 
 ### sakadmin
 
-#### `DA-70` The config form opens before the settings are loaded (read)
-
-`loadConfig` (`ui/deployment.js`) sets `settings = null` and disables only check, deploy and force. A click on
-"config…" in the up to 30 s that `deployment_settings` takes opens the form without a configuration, with user mode
-single. Its plan can turn a multi user deployment into a single user one.
-
-Fix: the button is disabled until the settings are there (`UX-8`).
-
-#### `DA-71` `maintenance --json` prints log lines to the standard output (read)
-
-`execute` (`cli/mod.rs`) runs the checks first, and `log` (`cli/log.rs`) prints each of their lines to the standard
-output. `sakadmin maintenance status <name> --json | jq` fails (`SAKADMIN-19`).
-
-Fix: the log goes to the standard error, or the checks say nothing with `--json`. A test of what `--json` prints.
-
-#### `DA-72` A line that is not UTF-8 ends the reading of a pipe (read; how often, suspected)
-
-`run_streaming` (`core/ssh.rs`), `pump_output` (`core/provision.rs`) and `run_restic_now` of sakbackup
-(`core/run.rs`) read with `.lines().map_while(Result::ok)`. The first line that is not UTF-8 ends the loop, the pipe
-fills, and the program on the other side blocks: a provisioning or an update until its limit of 45 minutes, a backup,
-a restore and the read of the role markers for ever. sakbackup ends restic with an error that says nothing of it.
-
-Fix: `read_until(b'\n')` and `from_utf8_lossy` in one function for all three.
-
-#### `DA-73` Running the checks again fails on a token that is known (read; that the page does it, suspected)
-
-`gui/checks.rs` adds each token it finds, and `ProviderTokens::add` refuses one it has. A second `run_checks` in the
-same process ends the splash screen with that error. Nothing tests `gui/checks.rs`.
-
-Fix: a duplicate is no error there.
-
 #### `DA-74` What a killed sakadmin leaves (read)
 
 - A backup that Ctrl-C or a signal stops leaves `<name>-<time>.age.sak.partial` (`core/backup.rs`): the process ends
@@ -64,14 +33,6 @@ Fix: a duplicate is no error there.
 - A backup, a restore and the read of the role markers have no time limit, the maintenance has one (`limited`).
 
 Fix: remove old partial files and the containers of dead processes at the start; the limit for all.
-
-#### `DA-75` The ssh of the provisioning does not notice a connection that is gone (read; how long, suspected)
-
-`core/ssh.rs` sets `ServerAliveInterval` and `ServerAliveCountMax`, the configuration that `core/provision.rs`
-writes for ansible has only `ConnectTimeout`. A connection that drops holds the run for up to 45 minutes.
-`ProvisionRun` copies the four fields of `SshTarget`, and `known_hosts` is there twice.
-
-Fix: `ProvisionRun` has an `SshTarget`, and one function gives the options of ssh to both.
 
 #### `DA-76` An update whose reboot fails loses what the update did (read)
 

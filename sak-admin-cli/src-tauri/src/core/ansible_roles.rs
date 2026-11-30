@@ -116,8 +116,11 @@ impl AnsibleRolesProvisioner {
             return Ok(None);
         };
         Ok(Some(ProvisionRun {
-            host,
-            host_ipv6: server.public_ipv6.as_deref().map(first_address),
+            target: SshTarget {
+                host,
+                host_ipv6: server.public_ipv6.as_deref().map(first_address),
+                ..self.run.target.clone()
+            },
             storage_device: volume.device,
             ..self.run.clone()
         }))
@@ -132,12 +135,7 @@ impl AnsibleRolesProvisioner {
             .runtime
             .get()
             .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
-        let target = SshTarget {
-            host: run.host.clone(),
-            host_ipv6: run.host_ipv6.clone(),
-            client_key: run.client_key.clone(),
-            host_key: run.host_key.clone(),
-        };
+        let target = run.target.clone();
         tokio::task::spawn_blocking(move || {
             let mut out = Vec::new();
             // what ssh says when it fails, e.g. "Host key verification failed."
@@ -233,7 +231,7 @@ impl Provisioner<AnsibleRoles> for AnsibleRolesProvisioner {
             message: t!(
                 "common.provision.running",
                 name = run.name.as_str(),
-                host = run.host.as_str()
+                host = run.target.host.as_str()
             )
             .to_string(),
         });
