@@ -130,7 +130,15 @@ macOS and windows. `DA-44`: a request says which session it is of (`SessionId`),
 ends only that one (`SessionManager::refused`), never a sign-in that waits. That alone would still have removed the new
 token: a sign-in keeps it before its session is the current one. So a 401 removes only the token it refused
 (`remove_if`), also at a start. A late 401 answers an error, not `SignedOut`, and the call is not sent again by itself,
-the user may be another one. The sign-in view stays while it waits for the browser. Every new snapshot has the
+the user may be another one. The sign-in view stays while it waits for the browser. `DA-56`
+but for the version of restic: the paths go to the standard input of restic, and a list that was not given as a whole
+fails the run. A quit stops a restore and a delete of a snapshot too, which went on before. Ctrl-C and a termination
+stop a run of the command line as a cancel does (`cli/signals.rs`): they left its lock, and half a repository when it
+was created. An ignored signal stays ignored (nohup). A run is the one of its user: another who signed in meanwhile
+could see its files, was asked for its password, and the next call had the id of the plan only. The tray is asked for
+on another thread, at most 1 s. The lines of the progress have the width of the terminal, in columns. `repo
+forget-password` is there, the ids are `u64`. A kill or a power cut can still leave the file of the excludes or a lock.
+Not tried on macOS or windows, nor with a real window, tray or bus that hangs. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -203,20 +211,15 @@ plain `String`. `let _ = delete_settings` hides a failure after a destroy with i
 
 Fix: `Zeroizing` buffers and one `age_identity(name, password, purpose)`; the failure of `delete_settings` reported.
 
-#### `DA-56` sakbackup: smaller things (read; C7 suspected)
+#### `DA-56` sakbackup: restic is asked for no minimum version (read)
 
-- the ids of plans are `u32` in the commands (`gui/commands.rs`: `update_plan`, `delete_plan`, `run_backup`,
-  `restore_backup`), `u64` everywhere else
-- a sign-out during a run is allowed (`app.js`, the entry of the menu); after a sign-in at another instance, `runningPlan()` can mark a
-  plan with the same id there as running
-- the progress lines of the command line take `COLUMNS`, which shells seldom export, so on a narrow terminal they wrap
-  and the rewrite breaks (`cli/mod.rs:703-710`); the width belongs from the terminal (`TIOCGWINSZ`)
-- a Ctrl-C of `sakbackup run` and the tray's Quit leave the private file of the paths in `/tmp` (no handler; `exit`
-  right after `cancel`)
-- `has_tray()` makes a synchronous D-Bus call with a timeout of 500 ms in a window event (`tray.rs:208-234`)
-- the check of restic reports its version but asks for no minimum, although `--files-from-verbatim` and the exit code
-  3 need 0.17 (`core/checks.rs`)
-- the command line has no command to forget a kept password; the window has
+The check of restic reports its version but asks for no minimum (`core/checks.rs`), and the command line does not check
+it. 0.17 is not needed: the exit code 3 of a backup is of 0.10, `--files-from-verbatim` of 0.12, the restore of a folder
+of a snapshot, which a restore where the files were needs on windows, of 0.16. The integration tests run with 0.16.4
+only.
+
+Fix: run them with older releases. The minimum is the oldest from which all pass, asked for in core for both faces;
+0.16 for a restore where the files were on windows, before anything is written.
 
 #### `DA-57` Shared: smaller things (read)
 
