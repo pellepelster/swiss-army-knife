@@ -8,7 +8,6 @@ use sak_desktop_shared::api::ApiError;
 /// the text of a failed save or delete of a plan
 pub(super) fn plan_message(error: &PlanError) -> String {
     match error {
-        PlanError::ExcludesUnsupported => t!("common.excludes.unsupported").to_string(),
         PlanError::OtherComputer { host } => t!("cli.plan_other_computer", host = host).to_string(),
         PlanError::Api(error) => api_message(error),
     }
@@ -81,10 +80,6 @@ mod tests {
 
     #[test]
     fn a_save_or_a_delete_of_a_plan_that_failed_says_why() {
-        assert_eq!(
-            plan_message(&PlanError::ExcludesUnsupported),
-            "This SAK instance does not know excludes yet. Update it with sakadmin, then save the plan again."
-        );
         assert_eq!(
             plan_message(&PlanError::OtherComputer {
                 host: "server".to_string()

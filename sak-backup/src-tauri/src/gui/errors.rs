@@ -35,7 +35,6 @@ mod codes {
         CANCELLED = "app.cancelled" => Show,
         RESTORE_STOPPED = "app.restore_stopped" => Show,
         DELETE_STOPPED = "app.delete_stopped" => Show,
-        EXCLUDES_UNSUPPORTED = "app.excludes_unsupported" => Show,
         RESTART_REFUSED = "app.restart_refused" => Show,
     }
 }
@@ -132,10 +131,6 @@ pub(super) fn plan_not_deleted(error: PlanError) -> ErrorResponse {
 /// `other_computer` is the key of the text for a plan of another computer
 fn plan_error(error: PlanError, other_computer: &str) -> ErrorResponse {
     match error {
-        PlanError::ExcludesUnsupported => ErrorResponse::new(
-            codes::EXCLUDES_UNSUPPORTED,
-            t!("common.excludes.unsupported"),
-        ),
         PlanError::OtherComputer { host } => {
             ErrorResponse::new(codes::OTHER_COMPUTER, t!(other_computer, host = host))
         }
@@ -280,7 +275,6 @@ mod tests {
         for key in [
             "cli.needs_init",
             "cli.repository_missing",
-            "common.excludes.unsupported",
             "common.password.not_stored",
             "common.password.not_stored_created",
             "common.password.other_new",
@@ -337,7 +331,6 @@ mod tests {
         assert!(saved.has(codes::OTHER_COMPUTER) && deleted.has(codes::OTHER_COMPUTER));
         assert!(saved.text().contains("edit a plan of annas-server"));
         assert!(deleted.text().contains("delete a plan of annas-server"));
-        assert!(plan_not_saved(PlanError::ExcludesUnsupported).has(codes::EXCLUDES_UNSUPPORTED));
         assert!(plan_not_saved(PlanError::Api(ApiError::SignedOut)).has(api_codes::SIGNED_OUT));
     }
 

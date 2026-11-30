@@ -7,7 +7,6 @@ common:
       build: "Build-Ausgaben von Projekten"
       scratch: "Hilfsdateien von Editoren und System"
       downloads: "Downloads"
-    unsupported: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Plan dann erneut."
     file_too_large: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
     file_not_text: "Die Datei ist keine Textdatei."
     file_unreadable: "%{file} kann nicht gelesen werden: %{error}"

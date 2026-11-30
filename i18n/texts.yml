@@ -2313,9 +2313,6 @@ sak_backup:
         build: { en: "Project build output", de: "Build-Ausgaben von Projekten" }
         scratch: { en: "Editor and system scratch files", de: "Hilfsdateien von Editoren und System" }
         downloads: { en: "Downloads", de: "Downloads" }
-      unsupported:
-        en: "This SAK instance does not know excludes yet. Update it with sakadmin, then save the plan again."
-        de: "Diese SAK-Instanz kennt noch keine Ausschlüsse. Aktualisiere sie mit sakadmin und speichere den Plan dann erneut."
       file_too_large:
         en: "The file is larger than %{max} bytes, the most a plan takes."
         de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."

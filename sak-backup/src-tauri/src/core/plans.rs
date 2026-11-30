@@ -1,8 +1,7 @@
 //! the values of a backup plan as a save sends them, for the window and the command line: what it
-//! keeps, its excludes, and when they go along
+//! keeps and its excludes
 
 use crate::core::api::{self, PLANS};
-use crate::core::excludes::Excludes;
 use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::session::SessionManager;
 use serde::{Deserialize, Serialize};
@@ -45,66 +44,17 @@ pub struct PlanValues {
 }
 
 impl PlanValues {
-    /// the values of a backup plan of the api; an instance from before the excludes answers none
+    /// the values of a backup plan of the api
     pub fn of(plan: &Value) -> Result<PlanValues, ApiError> {
-        let excludes = Excludes::of(plan);
-        let mut plan = plan.clone();
-        plan["excludes"] = json!(excludes.patterns);
-        plan["excludeCaches"] = json!(excludes.caches);
-        serde_json::from_value(plan).map_err(|error| ApiError::Failed {
+        serde_json::from_value(plan.clone()).map_err(|error| ApiError::Failed {
             message: error.to_string(),
         })
     }
-
-    /// whether a save sends the excludes. An instance from before them refuses a request with a
-    /// field it does not know, so they go along only when there are some, or when the plan as it is
-    /// (`before`, none for a new one) shows that the instance knows them
-    fn sends_excludes(&self, before: Option<&Value>) -> bool {
-        !self.excludes.is_empty() || self.exclude_caches || before.is_some_and(knows_excludes)
-    }
-
-    /// the body of a save
-    fn body(&self, before: Option<&Value>) -> Value {
-        let mut body = json!(self);
-        if !self.sends_excludes(before)
-            && let Some(fields) = body.as_object_mut()
-        {
-            fields.remove("excludes");
-            fields.remove("excludeCaches");
-        }
-        body
-    }
-
-    /// why a save failed: an instance from before the excludes can not read a request with them
-    /// and calls it malformed
-    fn failure(&self, before: Option<&Value>, error: ApiError) -> PlanError {
-        let unknown = self.sends_excludes(before) && !before.is_some_and(knows_excludes);
-        match &error {
-            ApiError::Refused {
-                status: 400,
-                errors,
-            } if unknown
-                && errors
-                    .iter()
-                    .any(|each| each.code == "api.malformed_request") =>
-            {
-                PlanError::ExcludesUnsupported
-            }
-            _ => PlanError::Api(error),
-        }
-    }
-}
-
-/// whether the instance that answered `plan` knows the excludes
-fn knows_excludes(plan: &Value) -> bool {
-    !plan["excludes"].is_null() || !plan["excludeCaches"].is_null()
 }
 
 /// why a backup plan was not saved or deleted
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanError {
-    /// the instance is from before the excludes
-    ExcludesUnsupported,
     /// the backup plan is one of another computer (BACKUP-5)
     OtherComputer {
         host: String,
@@ -119,13 +69,11 @@ impl From<ApiError> for PlanError {
 }
 
 pub async fn create(sessions: &SessionManager, values: &PlanValues) -> Result<Value, PlanError> {
-    api::send(sessions, reqwest::Method::POST, PLANS, &values.body(None))
-        .await
-        .map_err(|error| values.failure(None, error))
+    Ok(api::send(sessions, reqwest::Method::POST, PLANS, &json!(values)).await?)
 }
 
 /// saves the backup plan `id` of this computer. It is read before: the host of the plan as it is
-/// counts, not the one of `values`, and stays (BACKUP-5); and whether its instance knows the excludes
+/// counts, not the one of `values`, and stays (BACKUP-5)
 pub async fn update(
     sessions: &SessionManager,
     id: u64,
@@ -138,10 +86,7 @@ pub async fn update(
         ..values.clone()
     };
     let path = format!("{PLANS}/{id}");
-    let body = values.body(Some(&before));
-    api::send(sessions, reqwest::Method::PUT, &path, &body)
-        .await
-        .map_err(|error| values.failure(Some(&before), error))
+    Ok(api::send(sessions, reqwest::Method::PUT, &path, &json!(values)).await?)
 }
 
 /// deletes the backup plan `id` of this computer (BACKUP-5), read before for its host; its
@@ -157,88 +102,42 @@ pub async fn delete(sessions: &SessionManager, id: u64) -> Result<(), PlanError>
 mod tests {
     use super::*;
     use sak_desktop_shared::address::Address;
-    use sak_desktop_shared::api::ApiErrorMessage;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// a plan as an instance from before the excludes answers it
-    fn old() -> Value {
+    /// a plan as the api answers it
+    fn plan() -> Value {
         json!({
             "id": 3, "name": "home", "repositoryId": 1, "host": "pc", "paths": ["/home"],
-            "keepDaily": 7,
+            "keepDaily": 7, "excludes": "", "excludeCaches": false,
         })
     }
 
-    fn malformed() -> ApiError {
-        ApiError::Refused {
-            status: 400,
-            errors: vec![ApiErrorMessage {
-                code: "api.malformed_request".to_string(),
-                message: "The request is malformed.".to_string(),
-            }],
-        }
-    }
-
     #[test]
-    fn the_values_of_a_plan_are_read_and_sent_as_the_api_has_them() {
-        let values = PlanValues::of(&old()).unwrap();
+    fn the_values_of_a_plan_are_read_and_sent_as_the_api_has_them_with_empty_excludes_too() {
+        let values = PlanValues::of(&plan()).unwrap();
         assert_eq!(values.keeps.keep_daily, Some(7));
         assert_eq!(
-            values.body(Some(&old())),
+            json!(values),
             json!({
                 "name": "home", "repositoryId": 1, "host": "pc", "paths": ["/home"],
                 "keepLast": null, "keepDaily": 7, "keepWeekly": null, "keepMonthly": null,
-                "keepYearly": null,
+                "keepYearly": null, "excludes": "", "excludeCaches": false,
             })
         );
-        assert!(PlanValues::of(&json!({ "name": "home" })).is_err());
-    }
-
-    #[test]
-    fn the_excludes_go_along_when_there_are_some_or_the_instance_knows_them() {
-        let none = PlanValues::of(&old()).unwrap();
-        assert!(!none.sends_excludes(None));
-        assert!(!none.sends_excludes(Some(&old())));
-        // emptied: the instance must get the empty ones
-        let mut known = old();
-        known["excludes"] = json!("node_modules");
-        known["excludeCaches"] = json!(false);
-        let body = none.body(Some(&known));
-        assert_eq!(body["excludes"], json!(""));
-        assert_eq!(body["excludeCaches"], json!(false));
-        let some = PlanValues {
-            exclude_caches: true,
-            ..none
-        };
-        assert_eq!(some.body(None)["excludeCaches"], json!(true));
-    }
-
-    #[test]
-    fn only_an_instance_that_may_not_know_the_excludes_is_said_not_to() {
-        let none = PlanValues::of(&old()).unwrap();
-        let some = PlanValues {
-            excludes: "node_modules".to_string(),
-            ..none.clone()
-        };
-        let mut known = old();
-        known["excludes"] = json!("");
-        let unsupported = PlanError::ExcludesUnsupported;
-        assert_eq!(some.failure(None, malformed()), unsupported);
-        assert_eq!(some.failure(Some(&old()), malformed()), unsupported);
-        let api = PlanError::Api(malformed());
-        assert_eq!(some.failure(Some(&known), malformed()), api);
-        assert_eq!(none.failure(None, malformed()), api);
-        assert_eq!(
-            some.failure(None, ApiError::SignedOut),
-            PlanError::Api(ApiError::SignedOut)
-        );
+        // never read as empty: a save would remove the ones of the plan
+        for field in ["name", "excludes", "excludeCaches"] {
+            let mut without = plan();
+            without.as_object_mut().unwrap().remove(field);
+            assert!(PlanValues::of(&without).is_err(), "{field}");
+        }
     }
 
     /// a session at a mock instance that has the plan 3 of the computer `host`
     async fn instance(host: &str) -> (SessionManager, MockServer) {
         let server = MockServer::start().await;
-        let mut plan = old();
-        plan["host"] = json!(host);
+        let mut answer = plan();
+        answer["host"] = json!(host);
         let api = format!("{}/api/v1", server.uri());
         let user = json!({
             "username": "anna@example.org", "name": null, "expiresAt": null, "roles": ["user"],
@@ -246,7 +145,7 @@ mod tests {
         for (at, answer) in [
             ("/.well-known/sak.json", json!({ "api": api })),
             ("/api/v1/auth/who-am-i", user),
-            ("/api/v1/restic/plans/3", plan),
+            ("/api/v1/restic/plans/3", answer),
         ] {
             Mock::given(method("GET"))
                 .and(path(at))
@@ -255,7 +154,7 @@ mod tests {
                 .await;
         }
         for (verb, answer) in [
-            ("PUT", ResponseTemplate::new(200).set_body_json(old())),
+            ("PUT", ResponseTemplate::new(200).set_body_json(plan())),
             ("DELETE", ResponseTemplate::new(204)),
         ] {
             Mock::given(method(verb))
@@ -297,7 +196,7 @@ mod tests {
         for host in [other.clone(), api::host()] {
             let values = PlanValues {
                 host,
-                ..PlanValues::of(&old()).unwrap()
+                ..PlanValues::of(&plan()).unwrap()
             };
             assert_eq!(update(&sessions, 3, &values).await, Err(refused.clone()));
         }
@@ -312,7 +211,7 @@ mod tests {
         let values = PlanValues {
             host: "another".to_string(),
             name: "renamed".to_string(),
-            ..PlanValues::of(&old()).unwrap()
+            ..PlanValues::of(&plan()).unwrap()
         };
         update(&sessions, 3, &values).await.unwrap();
         delete(&sessions, 3).await.unwrap();

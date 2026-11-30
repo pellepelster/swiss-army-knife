@@ -7,7 +7,6 @@ common:
       build: "Project build output"
       scratch: "Editor and system scratch files"
       downloads: "Downloads"
-    unsupported: "This SAK instance does not know excludes yet. Update it with sakadmin, then save the plan again."
     file_too_large: "The file is larger than %{max} bytes, the most a plan takes."
     file_not_text: "The file is not a text file."
     file_unreadable: "%{file} cannot be read: %{error}"
