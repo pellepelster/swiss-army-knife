@@ -122,6 +122,10 @@ impl Resource for HetznerServer {
             .map(Lookup::resource_ref);
         keys.chain(volumes).chain(ips).collect()
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 declared_labels!(HetznerServer);

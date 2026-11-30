@@ -43,6 +43,10 @@ impl Resource for HetznerDnsZone {
     fn as_lookup(&self) -> HetznerDnsZoneLookup {
         HetznerDnsZoneLookup::new(&self.name)
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 impl Labeled for HetznerDnsZone {

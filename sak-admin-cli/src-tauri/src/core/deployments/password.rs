@@ -87,12 +87,7 @@ pub(super) fn password_proofs(deployment: &DiscoveredDeployment) -> (Vec<String>
     let hashes: Vec<String> = deployment
         .labels()
         .into_iter()
-        .filter_map(|raw| {
-            HetznerLabels::from_raw(raw.clone())
-                .labels()
-                .get(PASSWORD_HASH_LABEL)
-                .cloned()
-        })
+        .filter_map(|labels| labels.get(PASSWORD_HASH_LABEL).cloned())
         .collect();
     let key = deployment
         .ssh_key

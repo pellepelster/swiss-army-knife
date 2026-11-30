@@ -38,7 +38,7 @@ zones/records came in as step 8.
 | solidblocks `providers/*` (configuration → runtime → provisioners) | `providers::hetzner::HetznerProviderRuntime` (an api client → provisioners) |
 | `blcks-hetzner-cloud` (ktor client)                    | `hetzner::api` (reqwest client)        |
 | `blcks-provisioner-hetzner/cloud/<resource>/{X,XLookup,XRuntime,XProvisioner}.kt` | `hetzner::<resource>::{resource, lookup, runtime, provisioner}.rs` |
-| `HetznerLabels` (chunked, hashed labels)               | `hetzner::labels::Labels`              |
+| `HetznerLabels` (checked, hashed labels)               | `hetzner::labels::Labels`              |
 | `blcks-infra-test` `HetznerTestContext`                | `tests/support/hetzner.rs` (labels every resource with a test id, deletes them on drop) |
 
 ## Crate layout
@@ -70,7 +70,7 @@ sak-admin-cli/cloud/            the crate sak-cloud, next to the tauri app in sr
         error.rs             HetznerApiError { code, message }, error codes enum
         model.rs             Location, ServerType enums, Meta/List envelopes, Action
         ssh_keys.rs servers.rs firewalls.rs volumes.rs primary_ips.rs
-      labels.rs              Labels: chunk values > 62 chars, add_hashed_label, hash_label_matches
+      labels.rs              Labels: the rules of hetzner, add_hashed_label, hash_label_matches
       lookup.rs              NamedLookup<Runtime>: the lookup by name of every kind but the
                              dns record
       kind.rs                HetznerKind: fetch, compare, create, update, delete of a kind; one
@@ -168,7 +168,7 @@ it after the server, in reverse dependency order.
 ## Tests
 
 Unit (no token, run in CI):
-* `labels`: port `HetznerLabelsTest` (chunking, hashed label match, key with `_` rejected)
+* `labels`: port `HetznerLabelsTest` (hashed label match, labels that hetzner refuses)
 * `diff::label_diff`: missing / changed / deleted labels, ignored prefixes
 * API client against wiremock: pagination, rate-limit retry, action polling, error decoding
 * each provisioner's `diff()` against a wiremock Hetzner that returns a canned server /

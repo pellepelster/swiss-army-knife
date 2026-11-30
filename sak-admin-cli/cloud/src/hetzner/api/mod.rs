@@ -106,6 +106,8 @@ pub struct HetznerApi {
     retry: Backoff,
     /// for a running action and for `wait_until`
     wait: Backoff,
+    /// for a server that shuts down
+    shutdown: Backoff,
 }
 
 impl HetznerApi {
@@ -128,6 +130,8 @@ impl HetznerApi {
             // about 10 minutes: a server with its volume and addresses can take minutes to go
             // when hetzner is busy
             wait: Backoff::new(120, Duration::from_secs(1), Duration::from_secs(5)),
+            // about 2 minutes: systemd stops a service that does not end by itself after 90 seconds
+            shutdown: Backoff::new(26, Duration::from_secs(1), Duration::from_secs(5)),
         }
     }
 
@@ -138,6 +142,11 @@ impl HetznerApi {
 
     pub fn with_wait(mut self, wait: Backoff) -> Self {
         self.wait = wait;
+        self
+    }
+
+    pub fn with_shutdown(mut self, shutdown: Backoff) -> Self {
+        self.shutdown = shutdown;
         self
     }
 
@@ -256,17 +265,34 @@ impl HetznerApi {
 
     /// polls `condition` with the wait backoff until it is true. For a state that the api
     /// gets to after an action ended, e.g. the volumes of a deleted server are detached
-    pub(crate) async fn wait_until<F, Fut>(&self, what: &str, mut condition: F) -> Result<()>
+    pub(crate) async fn wait_until<F, Fut>(&self, what: &str, condition: F) -> Result<()>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<bool>>,
     {
-        for attempt in 0..self.wait.attempts {
+        self.poll(&self.wait, what, condition).await
+    }
+
+    /// `wait_until` for a server that was asked to shut down, with a limit of its own
+    pub(crate) async fn wait_for_shutdown<F, Fut>(&self, what: &str, condition: F) -> Result<()>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<bool>>,
+    {
+        self.poll(&self.shutdown, what, condition).await
+    }
+
+    async fn poll<F, Fut>(&self, wait: &Backoff, what: &str, mut condition: F) -> Result<()>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<bool>>,
+    {
+        for attempt in 0..wait.attempts {
             if condition().await? {
                 return Ok(());
             }
             info!("waiting for {what}");
-            tokio::time::sleep(self.wait.delay(attempt)).await;
+            tokio::time::sleep(wait.delay(attempt)).await;
         }
         Err(ApiError::Timeout {
             what: what.to_string(),
@@ -276,7 +302,21 @@ impl HetznerApi {
     /// polls the action at `<resource>/actions/<id>` until it ends; a failed action is an
     /// error
     pub(crate) async fn wait_for_action(&self, resource: &str, id: u64) -> Result<Action> {
-        let path = format!("{resource}/actions/{id}");
+        self.wait_for_action_at(format!("{resource}/actions/{id}"), id)
+            .await
+    }
+
+    /// `wait_for_action` for actions of any resource, e.g. the attach of a volume that follows the
+    /// create of a server
+    pub(crate) async fn wait_for_any_actions(&self, actions: &[Action]) -> Result<()> {
+        for action in actions {
+            self.wait_for_action_at(format!("actions/{}", action.id), action.id)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn wait_for_action_at(&self, path: String, id: u64) -> Result<Action> {
         for attempt in 0..self.wait.attempts {
             let action = self
                 .get::<ActionResponse>(&path, &[])

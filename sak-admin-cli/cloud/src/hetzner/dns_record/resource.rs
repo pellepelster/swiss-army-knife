@@ -97,6 +97,10 @@ impl Resource for HetznerDnsRecord {
             .chain(self.values.iter().filter_map(RecordValue::resource_ref))
             .collect()
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 declared_labels!(HetznerDnsRecord);

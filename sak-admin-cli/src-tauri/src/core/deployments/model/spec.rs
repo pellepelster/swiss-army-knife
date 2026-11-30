@@ -11,7 +11,6 @@ use sak_cloud::hetzner::api::{Location, ServerType};
 use sak_cloud::hetzner::dns_record::{HetznerDnsRecord, RecordValue};
 use sak_cloud::hetzner::dns_zone::HetznerDnsZoneLookup;
 use sak_cloud::hetzner::firewall::{HetznerFirewall, inbound_icmp, inbound_tcp};
-use sak_cloud::hetzner::labels::HetznerLabels;
 use sak_cloud::hetzner::primary_ip::HetznerPrimaryIp;
 use sak_cloud::hetzner::server::{HetznerServer, UserData};
 use sak_cloud::hetzner::ssh_key::HetznerSshKey;
@@ -399,10 +398,7 @@ impl ObservedSpec {
             if let Some(image) = &server.image {
                 spec.image = image.clone();
             }
-            user_data_hash = HetznerLabels::from_raw(server.labels.clone())
-                .labels()
-                .get(USER_DATA_LABEL)
-                .cloned();
+            user_data_hash = server.labels.get(USER_DATA_LABEL).cloned();
         }
         if let Some(volume) = &deployment.data_volume {
             spec.data_volume_gb = volume.size_gb;

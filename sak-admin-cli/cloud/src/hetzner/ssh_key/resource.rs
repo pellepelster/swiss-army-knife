@@ -40,6 +40,10 @@ impl Resource for HetznerSshKey {
     fn as_lookup(&self) -> HetznerSshKeyLookup {
         HetznerSshKeyLookup::new(&self.name).with_identity(self.identity.clone())
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 declared_labels!(HetznerSshKey);

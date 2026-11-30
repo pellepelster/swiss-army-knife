@@ -28,9 +28,9 @@ pub struct ManagedLabels {
 }
 
 impl ManagedLabels {
-    /// whether `key` is one of them, chunks included
+    /// whether `key` is one of them
     pub fn contains(&self, key: &str) -> bool {
-        key.starts_with(self.ssh_keys) || key.starts_with(self.user_data)
+        key == self.ssh_keys || key == self.user_data
     }
 }
 
@@ -90,7 +90,7 @@ mod label_kind_tests {
             (NAME_LABEL, "alpha"),
             (PASSWORD_HASH_LABEL, "hash"),
             (VERSION_LABEL, "0.1.1"),
-            ("example.com/user-data_0", "abc"),
+            ("example.com/user-data", "abc"),
         ]);
         assert_eq!(hetzner_label_diff(&resource, &same, &MANAGED), vec![]);
         // no version yet: a resource from before the label

@@ -122,11 +122,14 @@ struct ChangeTypeRequest {
     upgrade_disk: bool,
 }
 
-/// the answer to a create: the server and the action that creates it
+/// the answer to a create: the server, the action that creates it and those that follow it, e.g. its
+/// start and the attach of its volumes
 #[derive(Debug, Deserialize)]
 pub struct ServerCreated {
     pub server: Server,
     pub action: Action,
+    #[serde(default)]
+    pub next_actions: Vec<Action>,
 }
 
 impl CreateAnswer for ServerCreated {
@@ -165,6 +168,7 @@ impl ServersApi<'_> {
         self.action(id, "poweroff").await
     }
 
+    /// its action ends once the os was asked, not once the server is off
     pub async fn shutdown(&self, id: u64) -> Result<Action> {
         self.action(id, "shutdown").await
     }

@@ -1,6 +1,7 @@
 //! the tests of the deployments
 
 use super::*;
+use sak_cloud::hetzner::labels::HetznerLabels;
 
 /// the page shows a plan by these words (`common.resource_status.<status>`, `common.plan.<action>`,
 /// `common.working.<working>` in run.js); each has its text

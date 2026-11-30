@@ -60,6 +60,10 @@ impl Resource for HetznerPrimaryIp {
     fn as_lookup(&self) -> HetznerPrimaryIpLookup {
         HetznerPrimaryIpLookup::new(&self.name).with_identity(self.identity.clone())
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 declared_labels!(HetznerPrimaryIp);

@@ -43,22 +43,6 @@ Fix: the answer keeps the update, with why the step after it failed.
 
 ### sak-cloud
 
-#### `DA-77` A server that is off is up to date and is not started (read)
-
-`diff` of the server (`hetzner/server/provisioner.rs`) does not read the status, only `apply` starts a server that
-is off, and the registry does not call `apply` for a resource that is up to date. A server stopped in the console, or
-left off by a failed assign of an address (`DA-78`), plans as up to date, and the roles then fail at ssh.
-
-Fix: the diff has the power as a change.
-
-#### `DA-78` A new address turns the power off at once (read)
-
-`assign` of the server calls `power_off`, which `api/servers.rs` describes as "at once"; `shutdown` is there and not
-used. A normal deploy with a changed primary ip cuts the power of a server with its data volume mounted and its
-database running.
-
-Fix: `shutdown`, wait until the server is off, `power_off` only after a limit.
-
 #### `DA-79` The firewall is taken from the server before the new one is applied (read; the new server, suspected)
 
 `update` of the firewall (`hetzner/firewall/provisioner.rs`) removes the selectors, then applies the new one. An
@@ -85,13 +69,6 @@ is sold out (`ResourceUnavailable`), the deployment has no server until it works
 stay.
 
 Fix: a check before the destroy, for example that the type is available at the location.
-
-#### `DA-82` The create of a server waits for one action only (suspected)
-
-`ServerCreated` has `action`, not the `next_actions` of the answer (the start, the attach of the volume). When the
-attach fails or still runs, the apply is done and the roles run on a server without its data volume.
-
-Fix: read `next_actions` and wait for them.
 
 ### sakbackup
 
@@ -209,18 +186,10 @@ Fix: "not found" is not "another user".
 
 The registry chooses create, update or recreate by the diff. `apply` looks the resource up again and compares again:
 the rules and selectors of the firewall, the protection, the ttl, the values and labels of a record are compared in
-two places. They can differ (`DA-77`), and each new attribute has two places. A direct `apply` of a server writes the
+two places. They can differ, and each new attribute has two places. A direct `apply` of a server writes the
 new hash labels on the old server.
 
 Fix: one `changes(resource, runtime)` for each kind, which the diff shows and the apply does.
-
-#### `DA-94` Labels are checked nowhere, and a long one is a diff for ever (read)
-
-`add_all` (`hetzner/labels.rs`) cuts a value of 64 to 124 characters into `key_0` and `key_1`, the diff of the
-server compares the labels as declared. Nothing checks the characters or the 63 of a key and a value before the
-first request: a label Hetzner refuses fails in the middle of an apply. The hashes are 60 characters now.
-
-Fix: `Registry::add` refuses such a label; the cutting goes.
 
 #### `DA-95` Half of the shared crate is for sakbackup only (read)
 

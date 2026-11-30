@@ -59,6 +59,10 @@ impl Resource for HetznerVolume {
     fn as_lookup(&self) -> HetznerVolumeLookup {
         HetznerVolumeLookup::new(&self.name).with_identity(self.identity.clone())
     }
+
+    fn check(&self) -> crate::api::Result<()> {
+        crate::hetzner::labels::check_labels(self)
+    }
 }
 
 declared_labels!(HetznerVolume);

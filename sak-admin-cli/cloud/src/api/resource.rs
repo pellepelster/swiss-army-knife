@@ -40,6 +40,12 @@ pub trait Resource: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// what is wrong with the declaration itself, e.g. a label the provider refuses. The registry
+    /// takes no such resource, so nothing is asked or changed for it
+    fn check(&self) -> crate::api::Result<()> {
+        Ok(())
+    }
+
     /// the resource in log lines and diffs, e.g. `server 'backend'`
     fn log_text(&self) -> String {
         self.as_lookup().log_text()

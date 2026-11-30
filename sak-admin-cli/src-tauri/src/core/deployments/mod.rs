@@ -46,7 +46,6 @@ use sak_cloud::api::{Lookup, Resource};
 use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
 use sak_cloud::hetzner::dns_record::{HetznerDnsRecordLookup, first_address};
 use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
-use sak_cloud::hetzner::labels::HetznerLabels;
 use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 use serde::{Deserialize, Serialize};
 use std::fmt;

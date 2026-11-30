@@ -254,6 +254,7 @@ impl Registry {
     }
 
     pub fn add<R: Resource>(&mut self, resource: R) -> Result<()> {
+        resource.check()?;
         let reference = resource.resource_ref();
         if self
             .resources

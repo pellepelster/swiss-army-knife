@@ -6,7 +6,7 @@ use crate::api::{
 use crate::hetzner::api::primary_ips::PrimaryIpType;
 use crate::hetzner::api::servers::{PublicNetCreate, ServerCreate, ServerStatus, ServerUpdate};
 use crate::hetzner::api::volumes::VolumeStatus;
-use crate::hetzner::api::{ErrorCode, HetznerApi, ListQuery, Location, ServerType};
+use crate::hetzner::api::{ApiError, ErrorCode, HetznerApi, ListQuery, Location, ServerType};
 use crate::hetzner::labels::HetznerLabels;
 use crate::hetzner::primary_ip::{HetznerPrimaryIpLookup, HetznerPrimaryIpRuntime};
 use crate::hetzner::server::{HetznerServer, HetznerServerLookup, HetznerServerRuntime, UserData};
@@ -185,12 +185,13 @@ impl HetznerServerProvisioner {
             return Ok(());
         }
         let servers = self.api.servers();
-        if server.status != ServerStatus::Off {
-            servers
-                .wait_for_action(&servers.power_off(server.id).await?)
-                .await?;
+        let assigned = async {
+            if server.status != ServerStatus::Off {
+                self.stop(server).await?;
+            }
+            self.assign_stopped(&unassigned, server).await
         }
-        let assigned = self.assign_stopped(&unassigned, server).await;
+        .await;
         let started = async {
             servers
                 .wait_for_action(&servers.power_on(server.id).await?)
@@ -200,6 +201,42 @@ impl HetznerServerProvisioner {
         assigned?;
         started?;
         Ok(())
+    }
+
+    /// asks the os of the server to shut down and waits until it is off. Only when it is still on
+    /// after the limit its power goes off: its data volume is mounted
+    async fn stop(&self, server: &HetznerServerRuntime) -> Result<()> {
+        let servers = self.api.servers();
+        info!("shutting down server '{}'", server.name);
+        let asked = async {
+            servers
+                .wait_for_action(&servers.shutdown(server.id).await?)
+                .await
+        };
+        if let Err(error) = asked.await {
+            warn!("server '{}' could not be asked: {error}", server.name);
+        }
+        let api = &self.api;
+        let id = server.id;
+        let off = api
+            .wait_for_shutdown("the server to shut down", || async move {
+                let server = api.servers().get(id).await?;
+                Ok(server.is_none_or(|server| server.status == ServerStatus::Off))
+            })
+            .await;
+        match off {
+            Err(ApiError::Timeout { .. }) => {
+                warn!(
+                    "server '{}' does not shut down, turning it off",
+                    server.name
+                );
+                servers
+                    .wait_for_action(&servers.power_off(id).await?)
+                    .await?;
+                Ok(())
+            }
+            off => Ok(off?),
+        }
     }
 
     /// assigns each ip to the stopped server. A server holds one primary ip of a type: the one it
@@ -350,6 +387,11 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             }
         }
 
+        // `apply` starts it; the registry applies only what has a change
+        if runtime.status == ServerStatus::Off {
+            changes.push(DiffItem::changed("power", "running", "off"));
+        }
+
         changes.extend(hetzner_label_diff(resource, &runtime, &self.managed));
 
         Ok(ResourceDiff::from_changes(resource, changes))
@@ -415,6 +457,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
                     Err(error) => return Err(error.into()),
                 };
                 servers.wait_for_action(&created.action).await?;
+                self.api.wait_for_any_actions(&created.next_actions).await?;
                 created.server.into()
             }
         };
@@ -926,6 +969,152 @@ mod tests {
             .await;
     }
 
+    /// what the server 1 answers when it is asked whether it is off
+    async fn mock_server_1(mock_server: &MockServer, answer: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path("/servers/1"))
+            .respond_with(answer)
+            .mount(mock_server)
+            .await;
+    }
+
+    fn with_status(status: &str) -> ResponseTemplate {
+        let mut server = server("backend", "debian-13", vec![3], None, created_labels(&[]));
+        server["status"] = json!(status);
+        ResponseTemplate::new(200).set_body_json(json!({ "server": server }))
+    }
+
+    /// a running server without addresses; it gets to `answer` once it is asked to shut down
+    async fn shutting_down(answer: ResponseTemplate) -> (MockServer, Arc<HetznerApi>) {
+        let labels = created_labels(&[("app", "sak")]);
+        let running = server("backend", "debian-13", vec![3], None, labels);
+        let (mock_server, _) = mock(vec![running]).await;
+        mock_actions(&mock_server).await;
+        mock_server_1(&mock_server, answer).await;
+        let now = |attempts| Backoff::new(attempts, Duration::ZERO, Duration::ZERO);
+        let api = HetznerApi::with_base_url("token", &mock_server.uri())
+            .with_retry(now(1))
+            .with_shutdown(now(3));
+        (mock_server, Arc::new(api))
+    }
+
+    #[tokio::test]
+    async fn the_power_goes_off_only_when_the_server_does_not_shut_down() {
+        let (mock_server, api) = shutting_down(with_status("running")).await;
+
+        assign(&api, &["ipv4"]).await.unwrap();
+
+        assert_eq!(
+            posts(&mock_server).await,
+            vec![
+                "/servers/1/actions/shutdown",
+                "/servers/1/actions/poweroff",
+                "/primary_ips/21/actions/assign",
+                "/servers/1/actions/poweron",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_power_stays_on_when_it_is_not_known_whether_the_server_is_off() {
+        let (mock_server, api) = shutting_down(ResponseTemplate::new(500)).await;
+
+        assert!(assign(&api, &["ipv4"]).await.is_err());
+
+        // nothing is assigned; it is started, as it may have shut down
+        assert_eq!(
+            posts(&mock_server).await,
+            vec!["/servers/1/actions/shutdown", "/servers/1/actions/poweron"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_off_is_a_change_not_a_recreate() {
+        let labels = created_labels(&[("app", "sak")]);
+        for (status, changes) in [
+            ("off", vec![DiffItem::changed("power", "running", "off")]),
+            ("running", vec![]),
+            // on its way to one of both
+            ("starting", vec![]),
+            ("stopping", vec![]),
+        ] {
+            let mut found = server("backend", "debian-13", vec![3], None, labels.clone());
+            found["status"] = json!(status);
+            let (_server, api) = mock(vec![found]).await;
+            let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
+                .diff(&resource(), &context(&api))
+                .await
+                .unwrap();
+            assert_eq!(diff.changes, changes, "{status}");
+            assert!(!diff.needs_recreate());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_create_fails_when_an_action_after_it_fails() {
+        let (mock_server, api) = mock(vec![]).await;
+        let action = |id: u64, command: &str, status: &str, error: Value| {
+            json!({
+                "id": id, "command": command, "status": status, "progress": 100,
+                "started": "2026-01-01T00:00:00+00:00", "finished": null, "error": error, "resources": []
+            })
+        };
+        let failure = json!({ "code": "action_failed", "message": "the volume is locked" });
+        let created = json!({
+            "server": server("backend", "debian-13", vec![], None, created_labels(&[])),
+            "action": action(1, "create_server", "running", Value::Null),
+            "next_actions": [action(2, "attach_volume", "running", Value::Null)],
+            "root_password": null,
+        });
+        Mock::given(method("POST"))
+            .and(path("/servers"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(created))
+            .mount(&mock_server)
+            .await;
+        // the one that follows is of a volume: only /actions has those of all resources
+        for (at, answer) in [
+            (
+                "/servers/actions/1",
+                action(1, "create_server", "success", Value::Null),
+            ),
+            ("/actions/2", action(2, "attach_volume", "error", failure)),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "action": answer })))
+                .mount(&mock_server)
+                .await;
+        }
+        let resource = HetznerServer::new("backend", Location::nbg1, ServerType::cx23, USER_DATA)
+            .with_ssh_keys(vec![HetznerSshKeyLookup::new("admin")]);
+
+        let error = HetznerServerProvisioner::new(api.clone(), MANAGED)
+            .apply(&resource, &context(&api))
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.contains("attach_volume") && error.contains("the volume is locked"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_label_hetzner_refuses_stops_before_the_first_request() {
+        let (mock_server, api) = mock(vec![]).await;
+        let registry =
+            crate::providers::hetzner::HetznerProviderRuntime::from_api(api, MANAGED).registry();
+        let resource = resource().with_info(labels(&[("version", "0.1.0+build")]));
+
+        let Err(error) = registry.with(resource) else {
+            panic!("taken with a label that is not valid");
+        };
+
+        assert!(matches!(error, Error::InvalidLabel(_)), "{error}");
+        assert!(mock_server.received_requests().await.unwrap().is_empty());
+    }
+
     /// the paths of the posts the mock server received, in order
     async fn posts(mock_server: &MockServer) -> Vec<String> {
         mock_server
@@ -968,13 +1157,14 @@ mod tests {
         )])
         .await;
         mock_actions(&mock_server).await;
+        mock_server_1(&mock_server, with_status("off")).await;
 
         assign(&api, &["ipv4", "ipv6"]).await.unwrap();
 
         assert_eq!(
             posts(&mock_server).await,
             vec![
-                "/servers/1/actions/poweroff",
+                "/servers/1/actions/shutdown",
                 "/primary_ips/21/actions/assign",
                 "/primary_ips/22/actions/assign",
                 "/servers/1/actions/poweron",
@@ -994,13 +1184,14 @@ mod tests {
         )])
         .await;
         mock_actions(&mock_server).await;
+        mock_server_1(&mock_server, with_status("off")).await;
 
         assign(&api, &["ipv4"]).await.unwrap();
 
         assert_eq!(
             posts(&mock_server).await,
             vec![
-                "/servers/1/actions/poweroff",
+                "/servers/1/actions/shutdown",
                 "/primary_ips/20/actions/unassign",
                 "/primary_ips/21/actions/assign",
                 "/servers/1/actions/poweron",
@@ -1027,6 +1218,7 @@ mod tests {
             .mount(&mock_server)
             .await;
         mock_actions(&mock_server).await;
+        mock_server_1(&mock_server, with_status("off")).await;
 
         let error = assign(&api, &["ipv4"]).await.unwrap_err();
 
@@ -1034,7 +1226,7 @@ mod tests {
         assert_eq!(
             posts(&mock_server).await,
             vec![
-                "/servers/1/actions/poweroff",
+                "/servers/1/actions/shutdown",
                 "/primary_ips/21/actions/assign",
                 "/servers/1/actions/poweron",
             ]
