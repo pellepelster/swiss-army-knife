@@ -25,10 +25,6 @@ pub const PASSWORD_VARIABLE: &str = "SAK_BACKUP_REPO_PASSWORD";
 /// the keychain entries of the passwords, apart from the one of the session (sak-desktop-shared)
 const SERVICE: &str = "io.pelle.sak.backup.repositories";
 
-/// the attribute with the account of a password on linux: the address of the REST backend of its
-/// repository, which is no SAK address
-const REPOSITORY_ADDRESS: &str = "repository-address";
-
 /// the passwords by the address of the REST backend of their repository, kept with a check
 /// (sak_desktop_shared::secrets). Why the keychain failed goes to `report`, which the window and the
 /// command line each give
@@ -42,8 +38,7 @@ impl PasswordStore {
     /// the passwords in the keychain of the system
     pub fn keychain(report: fn(&str)) -> Self {
         let locks = sak_desktop_shared::cli::config_dir(crate::core::IDENTIFIER).join("locks");
-        let secrets =
-            Secrets::new(Arc::new(Keychain::new(SERVICE, REPOSITORY_ADDRESS))).with_locks(locks);
+        let secrets = Secrets::new(Arc::new(Keychain::new(SERVICE))).with_locks(locks);
         PasswordStore::new(secrets, report)
     }
 

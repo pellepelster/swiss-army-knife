@@ -57,9 +57,10 @@ On Windows, then start `sakbackup.exe` in `%LOCALAPPDATA%\Programs\sakbackup`:
   restore that was stopped may have restored some files already. Press Ctrl-C again to stop without waiting.
 - `sakbackup repo forget-password <name>` forgets the password that this computer remembers, like **Forget the
   password** in the menu of a repository. You cannot open the backups without the password, so make sure you have it.
-- On Linux, the keychain shows a password that Restic Backup remembers as `SAK <instance> restic backup <repository>`.
-  Its entry has the attributes `service` (`io.pelle.sak.backup.repositories`) and `repository-address`, the one of the
-  sign-in `service` (`io.pelle.sak.backup`) and `sak-address`.
+- On Linux, the keychain shows the sign-in as `SAK <address>`, for example `SAK https://sak.example.org`, and a
+  password that Restic Backup remembers as `SAK <instance> restic backup <repository>`. Each entry has the attributes
+  `service` and `address`. The service is `io.pelle.sak.backup` for the sign-in and `io.pelle.sak.backup.repositories`
+  for a password.
 - A plan can leave things out, for example caches or `node_modules`. In the form of a plan, **Edit
   excludes…** opens a list of patterns of restic, one a line, with `#` for a comment. Presets for Linux, macOS and
   Windows add common caches, build output and scratch files; a preset is copied into the plan, so you can change it.
