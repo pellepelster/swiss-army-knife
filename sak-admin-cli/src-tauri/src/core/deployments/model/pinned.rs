@@ -26,7 +26,7 @@ fn declared() -> DeploymentSpec {
 }
 
 /// the labels of every resource; its version is the one of an older sakadmin
-fn labels() -> Value {
+pub(super) fn labels() -> Value {
     json!({
         "sak.pelle.io/name": "web",
         "sak.pelle.io/password-hash": "any-password-hash",
@@ -35,7 +35,7 @@ fn labels() -> Value {
 }
 
 /// the resources of `web` as they exist, but for its server
-fn others() -> Vec<(&'static str, Vec<Value>)> {
+pub(super) fn others() -> Vec<(&'static str, Vec<Value>)> {
     let firewall = json!({
         "id": 5, "name": "sak-web", "labels": labels(),
         "rules": declared().firewall().rules,
@@ -73,6 +73,19 @@ fn existing(hashes: Value) -> Value {
     server
 }
 
+/// the hashes as they are written today
+fn hashes() -> Value {
+    json!({
+        "sak.pelle.io/ssh-keys": &SSH_KEYS[..60],
+        "sak.pelle.io/user-data": &USER_DATA[..60],
+    })
+}
+
+/// the server of `web` as it exists today
+pub(super) fn existing_today() -> Value {
+    existing(hashes())
+}
+
 async fn statuses(server: Value) -> Vec<(String, DiffStatus, Vec<String>)> {
     let mut resources = others();
     resources.push(("servers", vec![server]));
@@ -95,11 +108,7 @@ async fn statuses(server: Value) -> Vec<(String, DiffStatus, Vec<String>)> {
 #[tokio::test]
 async fn an_existing_deployment_has_no_changes() {
     for hashes in [
-        // as they are written today
-        json!({
-            "sak.pelle.io/ssh-keys": &SSH_KEYS[..60],
-            "sak.pelle.io/user-data": &USER_DATA[..60],
-        }),
+        hashes(),
         // the full hashes of an older sakadmin, in two chunks
         json!({
             "sak.pelle.io/ssh-keys_0": &SSH_KEYS[..62],

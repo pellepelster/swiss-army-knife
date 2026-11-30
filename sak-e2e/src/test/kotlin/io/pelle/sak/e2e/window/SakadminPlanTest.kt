@@ -1,6 +1,7 @@
 package io.pelle.sak.e2e.window
 
 import com.microsoft.playwright.Browser
+import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
 import com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat
 import io.pelle.sak.e2e.util.WINDOW_FIXTURES
@@ -14,11 +15,13 @@ import org.junit.jupiter.api.TestInstance
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 
 // the window of sakadmin applies the plan it showed, by its number, and asks first when the plan
-// deletes or replaces something (SAKADMIN-10, SAKADMIN-15; DA-26, DA-27). `mise run backup:test:window`
+// deletes or replaces something (SAKADMIN-10, SAKADMIN-15; DA-26, DA-27); what a deploy changes
+// is counted by rust, not by the resource status (DA-30). `mise run backup:test:window`
 @Tag("window")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SakadminPlanTest {
@@ -79,6 +82,58 @@ class SakadminPlanTest {
             page.waitForFunction("() => window.__sakCalls.some((call) => call.command === 'apply_checked')")
             val deploy = page.evaluate("() => JSON.stringify(window.__sakCalls.find((call) => call.command === 'apply_checked').args.deploy)").toString()
             check(deploy == """{"check":3,"force":false}""") { deploy }
+        }
+        Files.deleteIfExists(file)
+    }
+
+    @Test
+    fun `an old dns record alone can be deployed`() {
+        checked("oldRecordPlan") { page ->
+            assertThat(page.locator("#deployment-deploy")).isEnabled()
+            assertThat(page.locator("#view-deployment")).containsText("1 of its resources have changes.")
+            assertThat(page.locator("#view-deployment")).not().containsText("Everything is up-to-date.")
+        }
+    }
+
+    @Test
+    fun `a second server alone is shown and is nothing to deploy`() {
+        checked("secondServerPlan") { page ->
+            assertThat(page.locator("#view-deployment")).containsText("Everything is up-to-date.")
+            assertThat(page.locator("#deployment-deploy")).isDisabled()
+            assertThat(page.locator("#view-deployment .resource-name", com.microsoft.playwright.Page.LocatorOptions().setHasText("-2"))).hasCount(1)
+        }
+    }
+
+    // the page of the deployment of the fixtures, whose check answers the plan `plan` of them
+    private fun checked(
+        plan: String,
+        test: (Page) -> Unit,
+    ) {
+        val fixtures = Json.parseToJsonElement(Files.readString(WINDOW_FIXTURES)).jsonObject
+        val all = fixtures.getValue("answers").jsonObject
+        val answers =
+            JsonObject(
+                all +
+                    ("check_deployment" to JsonArray(listOf(fixtures.getValue(plan)))) +
+                    // the deployment is there from the start
+                    ("list_deployments" to JsonArray(listOf(all.getValue("list_deployments").jsonArray.last()))),
+            )
+        val file = Files.createTempFile("sakadmin-checked", ".json")
+        Files.writeString(file, JsonObject(fixtures + ("answers" to answers)).toString())
+        browser.window(fixtures = file).use { context ->
+            val page = context.openWindow()
+            page.locator("#providers-add").click()
+            page.locator("#provider-types button").first().click()
+            page.locator("#token-input").fill("kGq7XnL2cVb9WmR4tYp8sZ1aD6fH3jK5eQ0uI2oP7lN9xC4vB8mT1rE6yU3wA5sD")
+            page.locator("#token-add").click()
+            page.locator("#providers-next").click()
+            page.locator("#deployments .deployment-open").first().click()
+            page.locator("#password-input").fill("correct horse battery staple")
+            page.locator("#password-next").click()
+            assertThat(page.locator("#view-deployment")).isVisible()
+            // force deploy is there after the check
+            assertThat(page.locator("#deployment-force")).isEnabled()
+            test(page)
         }
         Files.deleteIfExists(file)
     }

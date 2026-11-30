@@ -86,7 +86,10 @@ the user types (`patternLines`). `DA-49`: the deployments are in sakadmin (`core
 knows nothing of them. It gets the keys of the labels of a server that it keeps (`ManagedLabels`, no default); sakadmin
 gives them in one place (`model::provider`), and `model/pinned.rs` has them written out: an existing deployment has no
 changes, also with the full hashes of an older sakadmin. The tests against Hetzner did not run; the one of the
-discovery is now in `model/e2e.rs`.
+discovery is now in `model/e2e.rs`. `DA-30`: `PlanResponse` has `changes`, how many resources the apply
+changes by their action (`PlanAction::changes`); the window shows this count and enables its buttons by it, so an old
+DNS record alone can be deployed and a second server alone is nothing to deploy. A second server no longer changes the
+instance status of the list either, it is still listed (glossary, "instance status").
 
 ## What is good
 
@@ -117,16 +120,6 @@ discovery is now in `model/e2e.rs`.
 ## Should fix
 
 ### sakadmin
-
-#### `DA-30` The window counts changes by `resourceStatus`, which is not what the apply does (read; the cases suspected)
-
-Stale DNS records are planned `UpToDate` with `WillDestroy` (`manager.rs:654-666`); the window counts changes as
-`resourceStatus !== 'up_to_date'` (`deployment.js:156-158`, `run.js:74`), so stale records alone show "up to date" and
-keep Deploy disabled. Left-out duplicates get `HasChanges` (`manager.rs:668-680`) but no deploy touches them, so the
-page reports a change that never goes away.
-
-Fix: `changes` (resources with an action, without `RunsWhenForced`) and `destroys` (`DA-26`) computed in core on
-`PlanResponse`; the faces show those.
 
 ### sakbackup
 

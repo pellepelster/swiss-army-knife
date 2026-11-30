@@ -150,7 +150,8 @@ async function check() {
     }
     checked = plan;
     list.replaceChildren(...plan.resources.map(row));
-    const changes = plan.resources.filter((resource) => resource.resourceStatus !== 'up_to_date').length;
+    // what a deploy changes, counted in rust
+    const { changes } = plan;
     setState(changes ? 'changed' : 'ok');
     deployButton.disabled = changes === 0;
     forceButton.disabled = false;

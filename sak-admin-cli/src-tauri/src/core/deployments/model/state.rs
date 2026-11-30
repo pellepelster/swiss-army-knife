@@ -69,7 +69,7 @@ pub struct ResourceState {
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentStatus {
-    /// every resource of the group exists as declared
+    /// every resource of the group exists as declared, also next to one that is left out
     Ok,
     /// a resource of the group is missing
     Incomplete,
@@ -103,7 +103,6 @@ pub async fn state(
 ) -> DeploymentState {
     match compare(provider, deployment).await {
         Ok(mut resources) => {
-            resources.extend(left_out(deployment));
             let status = if resources.iter().any(|resource| {
                 matches!(
                     resource.status,
@@ -119,6 +118,8 @@ pub async fn state(
             } else {
                 DeploymentStatus::Ok
             };
+            // after the status: a deploy leaves them alone, so they would be a change for ever
+            resources.extend(left_out(deployment));
             deployment_state(deployment, status, resources, None)
         }
         Err(error) => deployment_state(
@@ -593,5 +594,40 @@ mod tests {
         assert_eq!(state.status, DeploymentStatus::Unknown);
         let said = state.error.unwrap();
         assert!(said.contains(&cause.to_string()), "{said}");
+    }
+
+    #[tokio::test]
+    async fn a_second_server_is_listed_but_does_not_change_the_status() {
+        use crate::core::deployments::model::pinned;
+        let mut second = server(2, "sak-web-2", json!({}));
+        second["labels"] = pinned::labels();
+        for (second, firewall, status) in [
+            (None, true, DeploymentStatus::Ok),
+            (Some(second.clone()), true, DeploymentStatus::Ok),
+            // what is missing still counts next to it
+            (Some(second), false, DeploymentStatus::Incomplete),
+        ] {
+            let mut resources = pinned::others();
+            for (kind, items) in &mut resources {
+                if *kind == "firewalls" && !firewall {
+                    items.clear();
+                }
+            }
+            let servers = std::iter::once(pinned::existing_today())
+                .chain(second.clone())
+                .collect();
+            resources.push(("servers", servers));
+            let (_server, api) = mock_api_all(&resources).await;
+            let provider = crate::core::deployments::model::provider(api.clone());
+            let deployments = discover(&api).await.unwrap();
+
+            let web = state(&provider, &deployments[0]).await;
+
+            assert_eq!(web.status, status, "{:?}", web.resources);
+            let listed = web.resources.iter().any(|resource| {
+                resource.name == "sak-web-2" && resource.status == Some(DiffStatus::Duplicate)
+            });
+            assert_eq!(listed, second.is_some());
+        }
     }
 }

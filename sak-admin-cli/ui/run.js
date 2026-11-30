@@ -71,7 +71,7 @@ export function showPlan(plan, deployment, onCancel) {
   planList.replaceChildren(...plan.resources.map(row));
   // a create ends with the label it started with (UX-2.2)
   deployButton.textContent = text(deployment.intent === 'create' ? 'ui.deployments.create' : 'ui.plan.deploy_changes');
-  deployButton.disabled = plan.resources.every((resource) => resource.resourceStatus === 'up_to_date');
+  deployButton.disabled = plan.changes === 0;
   setStatus(planStatus, '');
   show('view-plan');
 }

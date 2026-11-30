@@ -1339,6 +1339,59 @@ async fn the_plan_of_a_destroy_shows_a_second_server_it_leaves() {
 }
 
 #[test]
+fn the_changes_of_a_plan_are_what_the_apply_changes_not_the_resource_status() {
+    let stale = |intent| {
+        let zone = sak_cloud::hetzner::dns_zone::HetznerDnsZoneLookup::new("example.com");
+        let record = sak_cloud::hetzner::dns_record::HetznerDnsRecord::new(
+            "old",
+            zone,
+            sak_cloud::hetzner::api::zones::RRType::A,
+            Vec::new(),
+        );
+        PlannedResource::of_stale_record(&record.as_lookup(), intent)
+    };
+    let second = |intent| {
+        PlannedResource::of_left_out(
+            &crate::core::deployments::model::LeftOut {
+                kind: ResourceKind::Server,
+                name: "sak-alpha-2".to_string(),
+                labels: Default::default(),
+            },
+            intent,
+        )
+    };
+    let plan = |resources| PlanResponse::new("alpha".into(), String::new(), resources);
+
+    // an old record alone is up-to-date and goes: a deploy has something to do, and asks first
+    let old_record = stale(Intent::Deploy);
+    assert_eq!(old_record.resource_status, ResourceStatus::UpToDate);
+    let plan_of_record = plan(vec![old_record]);
+    assert_eq!(plan_of_record.changes, 1);
+    assert!(plan_of_record.destroys());
+    // a second server alone has changes and stays: nothing to do, also for a destroy
+    let second_server = second(Intent::Deploy);
+    assert_eq!(second_server.resource_status, ResourceStatus::HasChanges);
+    assert_eq!(plan(vec![second_server]).changes, 0);
+    assert_eq!(plan(vec![second(Intent::Destroy)]).changes, 0);
+    let both = plan(vec![stale(Intent::Deploy), second(Intent::Deploy)]);
+    assert_eq!(both.changes, 1);
+    // the page gets the count
+    assert_eq!(serde_json::to_value(&both).unwrap()["changes"], 1);
+
+    for (action, changes) in [
+        (PlanAction::WillCreate, true),
+        (PlanAction::WillUpdate, true),
+        (PlanAction::WillDestroy, true),
+        (PlanAction::WillRun, true),
+        (PlanAction::RunsWhenForced, false),
+        (PlanAction::WillKeep, false),
+        (PlanAction::AlreadyDeleted, false),
+    ] {
+        assert_eq!(action.changes(), changes, "{action:?}");
+    }
+}
+
+#[test]
 fn what_a_plan_shows_leaves_out_the_provisioning_a_forced_deploy_changes() {
     let row = |kind, resource: &str, status, action| PlannedResource {
         resource: resource.to_string(),

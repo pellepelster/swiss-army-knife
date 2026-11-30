@@ -174,6 +174,40 @@ fn replacing(spec: &DeploymentSpec) -> PlanResponse {
     PlanResponse::new(name, public_key, resources)
 }
 
+/// the plan of a deploy with nothing to do but for `row`
+fn up_to_date_with(spec: &DeploymentSpec, row: PlannedResource) -> PlanResponse {
+    let PlanResponse {
+        name,
+        public_key,
+        mut resources,
+        ..
+    } = plan(spec, Intent::Deploy);
+    resources.push(row);
+    PlanResponse::new(name, public_key, resources)
+}
+
+/// an old dns record, which a deploy deletes
+fn old_record() -> PlannedResource {
+    let zone = sak_cloud::hetzner::dns_zone::HetznerDnsZoneLookup::new("old.example.com");
+    let record = sak_cloud::hetzner::dns_record::HetznerDnsRecord::new(
+        NAME,
+        zone,
+        sak_cloud::hetzner::api::zones::RRType::A,
+        Vec::new(),
+    );
+    PlannedResource::of_stale_record(&record.as_lookup(), Intent::Deploy)
+}
+
+/// a second server, which a deploy leaves alone
+fn second_server(spec: &DeploymentSpec) -> PlannedResource {
+    let left_out = crate::core::deployments::model::LeftOut {
+        kind: ResourceKind::Server,
+        name: format!("{}-2", spec.resource_name()),
+        labels: Default::default(),
+    };
+    PlannedResource::of_left_out(&left_out, Intent::Deploy)
+}
+
 /// a plan as `plan_deployment` and `check_deployment` answer it: with the number its apply names
 fn checked(plan: PlanResponse, number: u64) -> Value {
     let mut answer = json!(plan);
@@ -464,6 +498,9 @@ fn window_fixtures() {
         // a plan that replaces the server, which a test serves instead of the one of the create
         // (SakadminPlanTest); the bridge reads `answers` and `channels` only
         "replacingPlan": checked(replacing(&spec), 3),
+        // the checks whose resource status is not what a deploy changes (SakadminPlanTest)
+        "oldRecordPlan": checked(up_to_date_with(&spec, old_record()), 4),
+        "secondServerPlan": checked(up_to_date_with(&spec, second_server(&spec)), 5),
         // the events a command sends to its channel before it answers
         "channels": {
             "run_checks": checks(),

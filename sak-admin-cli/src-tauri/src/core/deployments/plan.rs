@@ -14,6 +14,10 @@ pub struct PlanResponse {
     pub(crate) resources: Vec<PlannedResource>,
     /// the apply removes or replaces a resource: both faces ask before it (SAKADMIN-10, SAKADMIN-15)
     pub(crate) destroys: bool,
+    /// how many resources the apply changes (`PlanAction::changes`): what the window counts, not
+    /// the resource status. An old dns record goes although it is up-to-date, a duplicate the
+    /// deployment does not use stays although it has changes
+    pub(crate) changes: usize,
 }
 
 impl PlanResponse {
@@ -22,11 +26,16 @@ impl PlanResponse {
             resource.action == Some(PlanAction::WillDestroy)
                 || resource.working == Working::Recreate
         });
+        let changes = resources
+            .iter()
+            .filter(|resource| resource.action.is_some_and(PlanAction::changes))
+            .count();
         PlanResponse {
             name,
             public_key,
             resources,
             destroys,
+            changes,
         }
     }
 
@@ -226,6 +235,17 @@ pub enum PlanAction {
 }
 
 impl PlanAction {
+    /// whether the apply changes something with it
+    pub fn changes(self) -> bool {
+        match self {
+            PlanAction::WillCreate
+            | PlanAction::WillUpdate
+            | PlanAction::WillDestroy
+            | PlanAction::WillRun => true,
+            PlanAction::RunsWhenForced | PlanAction::WillKeep | PlanAction::AlreadyDeleted => false,
+        }
+    }
+
     pub fn text_key(self) -> &'static str {
         match self {
             PlanAction::WillCreate => "common.plan.will_create",

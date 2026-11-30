@@ -72,4 +72,5 @@ user interface. Use the same term for the same thing every time.
   status first and then what is done to the resource: `volume 'sak-alpha-data' missing, will be created`. A resource
   found under another name is no status but an error that stops the plan.
 - **instance status**: The state of a whole SAK instance: **up-to-date** when every resource is,
-  **incomplete** when one is missing, else **has changes**.
+  **incomplete** when one is missing, else **has changes**. A resource that a deploy does not use, e.g. a second
+  server, does not count. In a plan, a resource that the deploy deletes, e.g. an old DNS record, is a change.
