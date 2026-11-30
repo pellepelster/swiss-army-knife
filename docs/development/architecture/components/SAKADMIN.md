@@ -53,6 +53,11 @@ it. It is one binary with two faces, the sakadmin ui and the sakadmin cli (`DESK
   to the server by digest (backend, ingress). An image without the signature is not pulled. A tag set with
   `SAK_DOCKER_IMAGE_TAG` that no workflow pushes is pulled unchecked. Third-party images (victorialogs, vector) are
   pinned by digest.
+- `SAKADMIN-21` **Labeled containers.** Every container of SAK, on the server too, has the label
+  `sak.pelle.io/component=<component>`. A container that sakadmin starts also has `sak.pelle.io/purpose` and
+  `sak.pelle.io/instance`, the random id of the sakadmin that started it. No image has these labels, because its
+  containers would inherit them. sakadmin holds the lock of a file with its id until it ends. A cleanup removes only
+  what has the id of a file that is on this machine and not locked.
 
 ## How it looks and behaves
 
