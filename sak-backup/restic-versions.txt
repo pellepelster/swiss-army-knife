@@ -1,0 +1,10 @@
+# the releases of restic that sakbackup is tested with (mise run backup:test:restic): the oldest is the minimum
+# (core/restic.rs), the others are the ones of the supported linux distributions, as of 2026-11-30, and the newest.
+# Each: the version, the sha-256 of restic_<version>_linux_amd64.bz2 (SHA256SUMS of the release), who has it
+0.16.0 492387572bb2c4de904fa400636e05492e7200b331335743d46f2f2874150162 the minimum
+0.16.4 3d4d43c169a9e28ea76303b1e8b810f0dcede7478555fdaa8959971ad499e324 Ubuntu 24.04, Linux Mint 22
+0.17.1 bdfaf16fe933136e3057e64e28624f2e0451dbd47e23badb2d37dbb60fdb6a70 openSUSE Leap 16.0
+0.18.0 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e Debian 13, LMDE 7
+0.18.1 680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d Ubuntu 26.04
+0.19.1 f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c Ubuntu 26.10, Fedora 43 to 45, EPEL 9 and 10
+0.20.0 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 Arch Linux, openSUSE Tumbleweed

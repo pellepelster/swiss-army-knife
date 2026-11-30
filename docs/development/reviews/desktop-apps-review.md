@@ -101,15 +101,6 @@ Fix: a duplicate is no error there.
 
 Fix: `Zeroizing` buffers; say that the settings could not be deleted.
 
-#### `DA-56` sakbackup: restic is asked for no minimum version (read)
-
-The check of restic reports its version but asks for no minimum (`core/checks.rs`), and the command line does not check
-it. 0.17 is not needed: the exit code 3 of a backup is of 0.10, `--files-from-verbatim` of 0.12. The restore of a folder
-of a snapshot is of 0.16; on windows, a restore where the files were needs it. The tests run with 0.16.4 only.
-
-Fix: run the integration tests with older releases. The minimum is the oldest release from which all pass. Core asks
-for it for both faces, and for 0.16 before a restore where the files were on windows writes anything.
-
 #### `DA-57` Shared: smaller things (read)
 
 - The staged file of an update has a fixed name (`target.with_extension("update")`), and `std::fs::write` follows a
@@ -144,7 +135,7 @@ runs again when it changes.
 #### `DA-59` The tests run on linux only, and some never in CI (read)
 
 Only `test-unit` runs the tests of the desktop crates, on linux: the code for windows and macOS is built, but never
-tested. `backup:test:window`, the integration tests of the apps, clippy and fmt do not run in CI.
+tested. `backup:test:window`, `backup:test:restic`, the integration tests of the apps, clippy and fmt do not run in CI.
 
 Fix: the tests of the shared crate in the macOS and windows jobs of `desktop-apps`; the tests of the window and the
 integration tests in CI; clippy with `-D warnings` and `cargo fmt --check` in `admin-cli:test:unit`.
@@ -169,11 +160,20 @@ integration tests in CI; clippy with `-D warnings` and `cargo fmt --check` in `a
   says another one. `gh release create` does not mark it as a pre-release, so the update offers it. Fix: on a tag,
   `desktop:build` fails unless the version is plain, or tauri gets the whole version and the release is
   `--prerelease`.
-- The linux job of `desktop-apps` runs on ubuntu-24.04, the other linux jobs on 26.04. The reason is presumably the
-  oldest glibc that the packages support, but the workflow does not say so. An update of the runner would raise it
-  without a word.
+- The linux job of `desktop-apps` runs on ubuntu-24.04, the other linux jobs on 26.04. Its glibc decides where the
+  apps start (`DA-64`), but the workflow does not say so. An update of the runner would raise it without a word.
 - An updated AppImage keeps its file name with the old version. The docs could suggest a name without a version.
 - `"targets": "all"` in both `tauri.conf.json` also configures dmg, msi and nsis, which no task builds.
+
+#### `DA-64` The linux apps need a glibc that their packages do not name (read)
+
+The sakbackup of v0.1.77 needs the glibc 2.38 (`__isoc23_strtol`, read with `objdump`). Ubuntu 22.04 has 2.35 and Debian
+12 has 2.36, both still supported, so it cannot start there. The deb names no `libc6`, so it can be installed there. The
+documentation says "for Debian and Ubuntu". The rpm, the AppImage and sakadmin were not checked; they are built on the
+same runner.
+
+Fix: the deb depends on `libc6 (>= 2.38)`, the rpm on the same glibc, and the documentation names the oldest releases.
+Or build on an older system, when these releases must be supported.
 
 ## Not tried
 
@@ -187,8 +187,8 @@ These parts are tested only as far as the tests of linux go:
   which the sign-in needs there (`START_SECRET`).
 - **The real apps:** quit, restart and the tray; a D-Bus, docker or podman that does not answer; an AppImage, also its
   restart through `$APPIMAGE`.
-- **restic:** `unlock`, the texts of a locked repository and the paths on the standard input with 0.16.4 only. A kill
-  or a power cut can leave a lock, which needs `restic unlock`, and the file of the excludes.
+- **restic:** the releases of `sak-backup/restic-versions.txt` on linux only (`mise run backup:test:restic`). A kill or
+  a power cut can leave a lock, which needs `restic unlock`, and the file of the excludes.
 
 ## Not reviewed
 

@@ -14,7 +14,7 @@ fn dir(name: &str) -> PathBuf {
 
 /// how many locks the repository has in `dir`, none without it. restic writes a lock as a temporary
 /// file first (`<id>-tmp-<n>`), which locks nothing and which `restic unlock` leaves
-fn count(dir: &std::path::Path) -> usize {
+pub(super) fn count(dir: &std::path::Path) -> usize {
     let is_lock = |name: &str| name.len() == 64 && name.chars().all(|c| c.is_ascii_hexdigit());
     std::fs::read_dir(dir).map_or(0, |files| {
         files
@@ -25,7 +25,7 @@ fn count(dir: &std::path::Path) -> usize {
 }
 
 /// a restic that has its lock until its input ends or it is killed
-fn working(restic: &Restic, locks: &std::path::Path) -> std::process::Child {
+pub(super) fn working(restic: &Restic, locks: &std::path::Path) -> std::process::Child {
     let before = count(locks);
     let child = restic
         .command()
