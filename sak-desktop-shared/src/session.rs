@@ -15,6 +15,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::address::{Address, secure};
+use crate::api::ApiError;
 use crate::encoding::random_base64;
 use crate::loopback::{Pages, START_PATH, wait};
 use crate::secrets::{OnFailure, Secrets};
@@ -180,7 +181,7 @@ impl SessionManager {
     }
 
     /// a session in memory only
-    pub fn with_timeout(timeout: Duration) -> Self {
+    fn with_timeout(timeout: Duration) -> Self {
         SessionManager {
             session: Mutex::new(None),
             pending: Mutex::new(None),
@@ -503,19 +504,24 @@ impl SessionManager {
     }
 
     /// a request of the session to `path` below the api (e.g. `auth/who-am-i`), with its session
-    /// token, and which session that is, for `refused`
+    /// token, and which session that is, for `refused`. `SignedOut` without a session; a path that
+    /// leads out of the api (`below`) is another error: the token goes nowhere else, and the user
+    /// is still signed in
     pub fn request(
         &self,
         method: reqwest::Method,
         path: &str,
-    ) -> Option<(SessionId, reqwest::RequestBuilder)> {
+    ) -> Result<(SessionId, reqwest::RequestBuilder), ApiError> {
         let session = self.session.lock().unwrap();
-        let session = session.as_ref()?;
+        let session = session.as_ref().ok_or(ApiError::SignedOut)?;
+        let url = below(&session.api, path).ok_or_else(|| ApiError::Failed {
+            message: "a request out of the api of the SAK instance was not sent".to_string(),
+        })?;
         let request = self
             .client
-            .request(method, session.api.join(path).ok()?)
+            .request(method, url)
             .bearer_auth(session.token.as_str());
-        Some((session.id, request))
+        Ok((session.id, request))
     }
 
     /// the api of the address, from its `/.well-known/sak.json` (SERVER-6); https only, http too
@@ -616,6 +622,15 @@ fn no_instance(error: reqwest::Error) -> LoginError {
 /// the text of a session that was not taken up again
 pub fn restore_message(error: &RestoreError) -> String {
     t!(format!("ui.login.restore.{}", error.kind())).to_string()
+}
+
+/// the url of `path` below `api`, which ends with a slash; none for one that is elsewhere, e.g. an
+/// absolute url, `//host`, `/path` or one that goes up. What the url became is looked at, not how
+/// `path` is written: `\\`, `%2e%2e` and a tab in it count too
+fn below(api: &Url, path: &str) -> Option<Url> {
+    let url = api.join(path).ok()?;
+    let host = |url: &Url| url[..url::Position::BeforePath].to_string();
+    (host(&url) == host(api) && url.path().starts_with(api.path())).then_some(url)
 }
 
 /// the page of the web app that asks the user to connect the app
@@ -840,7 +855,7 @@ mod tests {
         assert!(
             manager
                 .request(reqwest::Method::GET, "auth/who-am-i")
-                .is_none()
+                .is_err()
         );
     }
 
@@ -1094,6 +1109,43 @@ mod tests {
         assert_eq!(kept(&secrets, &server).as_deref(), Some("session-token"));
     }
 
+    #[test]
+    fn a_path_that_leads_out_of_the_api_has_no_url() {
+        let api = Url::parse("https://api.example.org/api/v1/").unwrap();
+        for (path, url) in [
+            ("auth/who-am-i", "auth/who-am-i"),
+            (
+                "restic/plans?offset=0&limit=100",
+                "restic/plans?offset=0&limit=100",
+            ),
+            ("restic/plans/../plans/3", "restic/plans/3"),
+            // a colon that is no scheme
+            ("plans/a:b", "plans/a:b"),
+        ] {
+            let found = below(&api, path).map(String::from);
+            assert_eq!(found, Some(format!("{api}{url}")), "{path}");
+        }
+        for path in [
+            "https://evil.example.org/",
+            "https://evil.example.org/api/v1/x",
+            "http://api.example.org/api/v1/x",
+            "https://api.example.org:8443/api/v1/x",
+            "https://api.example.org@evil.example.org/api/v1/x",
+            "https://a:b@api.example.org/api/v1/x",
+            "//evil.example.org/api/v1/x",
+            "\\\\evil.example.org/api/v1/x",
+            "\t//evil.example.org/api/v1/x",
+            "/admin",
+            "../v2/x",
+            "%2e%2e/v2/x",
+            "x/../../v2",
+            "file:///etc/passwd",
+            "data:text/plain,x",
+        ] {
+            assert_eq!(below(&api, path), None, "{path:?}");
+        }
+    }
+
     #[tokio::test]
     async fn a_refused_session_cancels_no_sign_in_that_waits_a_sign_out_does() {
         let manager = SessionManager::default();
@@ -1123,10 +1175,7 @@ mod tests {
             .unwrap();
         assert_eq!(user.username, "anna@example.org");
         assert_eq!(next.user(), Some(user));
-        assert!(
-            next.request(reqwest::Method::GET, "auth/who-am-i")
-                .is_some()
-        );
+        assert!(next.request(reqwest::Method::GET, "auth/who-am-i").is_ok());
 
         next.logout().await;
         assert_eq!(kept(&secrets, &server), None);
@@ -1150,7 +1199,7 @@ mod tests {
         assert!(
             manager
                 .request(reqwest::Method::GET, "auth/who-am-i")
-                .is_some()
+                .is_ok()
         );
         assert_eq!(kept(&secrets, &server), None);
         // a token the instance does not take gives no session

@@ -101,17 +101,6 @@ Fix: a duplicate is no error there.
 
 Fix: `Zeroizing` buffers; say that the settings could not be deleted.
 
-#### `DA-57` Shared: smaller things (read)
-
-- The staged file of an update has a fixed name (`target.with_extension("update")`), and `std::fs::write` follows a
-  symlink. Two updates at the same time write the same file (`install.rs`, `write_beside`). Fix: `create_new` with a
-  random suffix and the mode 0755 at creation.
-- `SessionManager::request` joins its path to the api, so an absolute URL would get the token. No caller gives one, but
-  the function is public. Fix: refuse a path that is not relative.
-- The `Exec` of the desktop entry does not write `%` as `%%` (`desktop.rs`), so a path with `%` breaks the launcher.
-- Public, but used in their own file or its tests only: `SessionManager::with_timeout`, `update::is_release`,
-  `update::check` and `update::install`.
-
 #### `DA-63` A sign-out does not say that its token may still be in the keychain (read)
 
 `SessionManager::forget` and `forget_token` only print a failed removal to the standard error. A sign-out looks
@@ -149,7 +138,6 @@ integration tests in CI; clippy with `-D warnings` and `cargo fmt --check` in `a
   destroy that keeps the data.
 - sakadmin, window: no change of the config, no maintenance and no cancel of a run.
 - sakbackup: no tray. In the window: no restore that ends, and no delete of a snapshot.
-- shared: no two updates at the same time (`DA-57`).
 
 #### `DA-61` Fragile spots of the release (read; the first suspected)
 

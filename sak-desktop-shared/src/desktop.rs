@@ -77,7 +77,9 @@ impl DesktopEntry {
             .replace('\\', "\\\\\\\\")
             .replace('"', "\\\\\"")
             .replace('`', "\\\\`")
-            .replace('$', "\\\\$");
+            .replace('$', "\\\\$")
+            // a single one starts a field code, e.g. %f for a file
+            .replace('%', "%%");
         let DesktopEntry {
             app_id,
             name,
@@ -135,6 +137,15 @@ mod tests {
         let entry = ENTRY.entry(Path::new("/home/a b/my \"bin\"/sakadmin"));
         assert!(
             entry.contains("\nExec=\"/home/a b/my \\\\\"bin\\\\\"/sakadmin\"\n"),
+            "{entry}"
+        );
+    }
+
+    #[test]
+    fn a_percent_of_a_path_is_no_field_code() {
+        let entry = ENTRY.entry(Path::new("/home/a/100%f/sakadmin"));
+        assert!(
+            entry.contains("\nExec=\"/home/a/100%%f/sakadmin\"\n"),
             "{entry}"
         );
     }

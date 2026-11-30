@@ -100,11 +100,6 @@ pub enum Status {
     },
 }
 
-/// whether this build is a release, which an update compares with the newest one
-pub fn is_release() -> bool {
-    Version::parse(crate::VERSION).is_ok()
-}
-
 impl Status {
     pub fn message(&self, app: &App) -> String {
         match self {
@@ -173,12 +168,12 @@ struct LatestRelease {
     assets: Vec<Asset>,
 }
 
-pub async fn check(app: &App) -> Result<Status, String> {
+async fn check(app: &App) -> Result<Status, String> {
     Updater::github(*app).check().await
 }
 
 /// replaces this app with the newest release when it is newer; it runs from the next start
-pub async fn install(app: &App) -> Result<Status, String> {
+async fn install(app: &App) -> Result<Status, String> {
     Updater::github(*app)
         .install(&|binary| self_replace::self_replace(binary))
         .await
@@ -814,7 +809,8 @@ mod tests {
         );
         // the version of the build: latest, or the one of the tag when the release builds it
         // (VERSION of the workflow), which then is a release
-        assert_eq!(is_release(), crate::VERSION != "latest");
+        let is_release = Version::parse(crate::VERSION).is_ok();
+        assert_eq!(is_release, crate::VERSION != "latest");
         let version = version_of(&BACKUP);
         assert_eq!(
             (version.app, version.version, version.receiver),

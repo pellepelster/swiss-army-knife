@@ -42,9 +42,7 @@ pub async fn call(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, ApiError> {
-    let Some((session, request)) = sessions.request(method, path) else {
-        return Err(ApiError::SignedOut);
-    };
+    let (session, request) = sessions.request(method, path)?;
     let request = request.header(
         reqwest::header::ACCEPT_LANGUAGE,
         rust_i18n::locale().to_string(),
@@ -224,6 +222,22 @@ mod tests {
             }
         );
         answer
+    }
+
+    /// the token stays, and the page does not show the sign-in
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_out_of_the_api_sends_nothing_and_signs_nobody_out() {
+        let (sessions, server, secrets) = signed_in_with().await;
+        let elsewhere = MockServer::start().await;
+        for path in [format!("{}/api/v1/x", elsewhere.uri()), "/x".to_string()] {
+            let before = server.received_requests().await.unwrap().len();
+            let answer = call(&sessions, reqwest::Method::GET, &path, None).await;
+            assert!(matches!(answer, Err(ApiError::Failed { .. })), "{answer:?}");
+            assert_eq!(server.received_requests().await.unwrap().len(), before);
+        }
+        assert!(elsewhere.received_requests().await.unwrap().is_empty());
+        assert!(sessions.user().is_some());
+        assert_eq!(kept(&secrets, &server).as_deref(), Some("token"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
