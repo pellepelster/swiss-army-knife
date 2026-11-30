@@ -40,6 +40,9 @@ gethostname = "1.1.0"
 # the command line (cli.rs): its arguments, and the password of a repository typed without echo
 clap = { version = "4", features = ["derive", "env"] }
 rpassword = "7.4.0"
+# the lines of the progress as wide as the terminal (cli/progress.rs): its columns, and those of a text
+terminal_size = "0.4"
+unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 rust-i18n = "4.2.4"
 # the sign-in through the browser, the texts and the desktop entry, shared with sakadmin

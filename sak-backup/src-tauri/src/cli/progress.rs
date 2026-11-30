@@ -4,6 +4,7 @@ use crate::core::run::RunEvent;
 use rust_i18n::t;
 use sak_desktop_shared::encoding::printable;
 use std::io::IsTerminal;
+use unicode_width::UnicodeWidthChar;
 
 /// the progress of a backup on two lines of the terminal, the numbers and the file restic reads,
 /// written over at most once a second; none when stderr is no terminal, e.g. in a log
@@ -49,33 +50,67 @@ impl ProgressLine {
     }
 }
 
-/// the columns of the terminal as the shell tells them, 80 without; a line must not wrap, or it
-/// is not written over
+/// the columns a line has: one less than the terminal, a line that wraps is not written over. The
+/// terminal of stderr, where the lines go, also when stdout goes elsewhere
 fn terminal_width() -> usize {
-    std::env::var("COLUMNS")
-        .ok()
-        .and_then(|columns| columns.parse().ok())
-        .filter(|columns| *columns >= 20)
-        .unwrap_or(80)
-        - 1
+    let terminal = terminal_size::terminal_size_of(std::io::stderr()).map(|(width, _)| width.0);
+    line_width(terminal, std::env::var("COLUMNS").ok().as_deref())
 }
 
-/// the text in `width` characters, its end cut
+/// of the columns the `terminal` says, else the ones of the shell (`COLUMNS`), else 80
+fn line_width(terminal: Option<u16>, shell: Option<&str>) -> usize {
+    let known = |columns: &usize| *columns > 0;
+    terminal
+        .map(usize::from)
+        .filter(known)
+        .or_else(|| shell?.trim().parse().ok().filter(known))
+        .unwrap_or(80)
+        .saturating_sub(1)
+        .max(1)
+}
+
+/// the columns of a text, e.g. 2 of a chinese character and none of an accent of its own. Each part
+/// of a joined emoji counts: a terminal may show them one by one, and a line too short does not wrap
+fn columns(text: &str) -> usize {
+    text.chars().map(char_columns).sum()
+}
+
+fn char_columns(c: char) -> usize {
+    c.width().unwrap_or(0)
+}
+
+/// the characters that have `width` columns together at most
+fn fitting(characters: impl Iterator<Item = char>, width: usize) -> Vec<char> {
+    let mut used = 0;
+    characters
+        .take_while(|c| {
+            used += char_columns(*c);
+            used <= width
+        })
+        .collect()
+}
+
+/// the text in `width` columns, its end cut
 fn right_cut(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
+    if columns(text) <= width {
         return text.to_string();
     }
-    let kept: String = text.chars().take(width - 1).collect();
+    let kept: String = fitting(text.chars(), width - 1).into_iter().collect();
     format!("{kept}…")
 }
 
-/// the path in `width` characters, its start cut: its end tells the file
+/// the path in `width` columns, its start cut: its end tells the file
 fn left_cut(path: &str, width: usize) -> String {
-    let count = path.chars().count();
-    if count <= width {
+    if columns(path) <= width {
         return path.to_string();
     }
-    let kept: String = path.chars().skip(count - (width - 1)).collect();
+    let kept = fitting(path.chars().rev(), width - 1);
+    // an accent without its letter would be the one of the …
+    let kept: String = kept
+        .into_iter()
+        .rev()
+        .skip_while(|c| char_columns(*c) == 0)
+        .collect();
     format!("…{kept}")
 }
 
@@ -150,6 +185,48 @@ fn duration(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_narrower_than_the_terminal_then_the_shell_then_80_columns() {
+        assert_eq!(line_width(Some(120), Some("60")), 119);
+        // narrow ones count too
+        assert_eq!(line_width(Some(12), None), 11);
+        assert_eq!(line_width(Some(1), None), 1);
+        // a terminal that does not know it says 0
+        assert_eq!(line_width(Some(0), Some(" 60 ")), 59);
+        assert_eq!(line_width(None, Some("60")), 59);
+        for unknown in [None, Some(""), Some("0"), Some("wide"), Some("-5")] {
+            assert_eq!(line_width(None, unknown), 79, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_line_has_the_columns_at_most_whatever_its_characters() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let accents = "e\u{301}".repeat(20);
+        for text in [
+            "/home/anna/a-long-name.txt",
+            "/写真/家族の写真/夏休み.jpg",
+            &accents,
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain([family.repeat(5)])
+        {
+            for width in 1..=columns(&text) + 1 {
+                for cut in [left_cut(&text, width), right_cut(&text, width)] {
+                    assert!(columns(&cut) <= width, "{cut} in {width}");
+                    assert_eq!(cut == text, columns(&text) <= width);
+                }
+            }
+        }
+        // 2 columns each: one column stays free
+        assert_eq!(right_cut("写真写真", 6), "写真…");
+        assert_eq!(left_cut("写真写真", 6), "…写真");
+        assert_eq!(left_cut("写真写真", 5), "…写真");
+        // no accent without its letter
+        assert_eq!(left_cut("abe\u{301}d", 2), "…d");
+    }
 
     #[test]
     fn the_progress_line_tells_the_rate_and_the_time_left() {
