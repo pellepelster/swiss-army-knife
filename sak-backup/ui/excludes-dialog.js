@@ -2,6 +2,7 @@
 // line with comments, as the plan keeps them. Presets of this computer copy their lines into the list
 // (core/presets.rs), and a file of patterns can be imported. It answers
 // { excludes, excludeCaches }, or null when it is cancelled; a plan of another computer is only shown
+import { errorText } from './shared/errors.js';
 import { toggleOf } from './shared/menu.js';
 import { $, invoke, text } from './shared/views.js';
 
@@ -56,7 +57,7 @@ async function addPreset(preset) {
     patterns.value = await invoke('add_exclude_preset', { excludes: patterns.value, id: preset.id });
     patterns.dispatchEvent(new Event('input'));
   } catch (failure) {
-    error.textContent = String(failure);
+    error.textContent = errorText(failure);
   }
 }
 
@@ -84,7 +85,7 @@ async function importFile() {
     patterns.value = before ? `${before}\n\n${read}` : read;
     patterns.dispatchEvent(new Event('input'));
   } catch (failure) {
-    error.textContent = String(failure);
+    error.textContent = errorText(failure);
   }
 }
 
@@ -119,7 +120,7 @@ export async function editExcludes({ name, excludes, excludeCaches, readOnly }) 
   try {
     await showPresets();
   } catch (failure) {
-    error.textContent = String(failure);
+    error.textContent = errorText(failure);
   }
   counted();
   dialog.showModal();

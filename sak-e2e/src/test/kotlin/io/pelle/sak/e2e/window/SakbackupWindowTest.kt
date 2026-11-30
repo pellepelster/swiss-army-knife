@@ -213,16 +213,12 @@ class SakbackupWindowTest {
     @Test
     fun `a plan that rust says is of another computer is neither saved nor deleted, and the page says why`() {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
-            // what rust answers for such a plan (PlanError), the bridge has no errors of its own
-            context.addInitScript(
+            context.answering(
                 """
-                (() => {
-                  const { invoke } = window.__TAURI__.core;
-                  window.__TAURI__.core.invoke = async (command, args) => {
-                    if (command === 'update_plan' || command === 'delete_plan') throw { kind: 'other_computer', host: 'annas-server' };
-                    return invoke(command, args);
-                  };
-                })();
+                {
+                  update_plan: async () => { throw window.__sakErrors.notSaved; },
+                  delete_plan: async () => { throw window.__sakErrors.notDeleted; },
+                }
                 """.trimIndent(),
             )
             val page = context.openWindow()
@@ -239,7 +235,8 @@ class SakbackupWindowTest {
         }
     }
 
-    // rust answers the calls of `command` with `failures` one after the other, then as the fixtures
+    // rust answers the calls of `command` with `failures` one after the other, then as the fixtures;
+    // each is the name of an error that rust wrote (gui/errors.rs)
     private fun com.microsoft.playwright.BrowserContext.failing(
         command: String,
         vararg failures: String,
@@ -247,7 +244,8 @@ class SakbackupWindowTest {
         """
         (() => {
           const { invoke } = window.__TAURI__.core;
-          const failures = [${failures.joinToString(",")}];
+          const failures = [${failures.joinToString(",") { "window.__sakErrors.$it" }}];
+          if (failures.includes(undefined)) throw new Error('an error rust did not write');
           window.__sakAsked = [];
           window.__TAURI__.core.invoke = async (command, args) => {
             if (command === '$command') {
@@ -265,8 +263,7 @@ class SakbackupWindowTest {
     @Test
     fun `a password that is not kept starts nothing, the dialog says so and keeps the box as it was`() {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
-            val notStored = "{ kind: 'password_not_stored', created: false, uncertain: false }"
-            context.failing("run_backup", "{ kind: 'no_password' }", notStored, "{ ...$notStored, uncertain: true }")
+            context.failing("run_backup", "noPassword", "notStored", "notStoredUncertain")
             val page = context.openWindow()
             page.locator("#nav button[data-page=plans]").click()
             page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
@@ -304,9 +301,9 @@ class SakbackupWindowTest {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
             context.failing(
                 "run_backup",
-                "{ kind: 'needs_init' }",
-                "{ kind: 'password_not_stored', created: false, uncertain: false }",
-                "{ kind: 'password_not_stored', created: true, uncertain: false }",
+                "needsInit",
+                "notStored",
+                "notStoredCreated",
             )
             val page = context.openWindow()
             page.locator("#nav button[data-page=plans]").click()
@@ -342,7 +339,7 @@ class SakbackupWindowTest {
     fun `with a keychain that can not be read a repository is created only after a yes`() {
         for (yes in listOf(false, true)) {
             browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
-                context.failing("run_backup", "{ kind: 'needs_init_unreadable' }", "{ kind: 'other_new_password' }")
+                context.failing("run_backup", "needsInitUnreadable", "otherNewPassword")
                 val page = context.openWindow()
                 page.locator("#nav button[data-page=plans]").click()
                 page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
@@ -409,7 +406,7 @@ class SakbackupWindowTest {
                     let calls = 0;
                     return async () => {
                       calls += 1;
-                      if (calls === 1) throw { kind: 'failed', message: 'locked' };
+                      if (calls === 1) throw window.__sakErrors.failed;
                       return null;
                     };
                   })(),
@@ -470,6 +467,119 @@ class SakbackupWindowTest {
                 for (name in listOf("home", "twin")) {
                     val badge = rows.nth(index).getByText(name, com.microsoft.playwright.Locator.GetByTextOptions().setExact(true))
                     assertThat(badge).hasCount(if (name == named) 1 else 0)
+                }
+            }
+        }
+    }
+
+    private fun com.microsoft.playwright.Page.backUp() {
+        locator("#nav button[data-page=plans]").click()
+        locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
+    }
+
+    @Test
+    fun `whatever a backup fails with has a text, with what failed unless it says all by itself`() {
+        for ((thrown, said) in listOf(
+            "window.__sakErrors.failed" to "The backup failed: no space left",
+            "window.__sakErrors.locked" to "The repository is locked by another restic (PID 7 on laptop).",
+            "window.__sakErrors.repositoryMissing" to "The SAK instance has no data of My Backups, but",
+            "window.__sakErrors.refused" to "The backup failed: The name is taken. The host is wrong.",
+            // a code the page does not know
+            "{ errors: [{ code: 'app.of_a_newer_one', message: 'A new message.' }] }" to "A new message.",
+            // tauri itself rejects with a text, a script can throw anything
+            "'invalid args for command'" to "The backup failed: invalid args for command",
+            "new Error('a script failed')" to "The backup failed: a script failed",
+            "{}" to "The backup failed: Something went wrong.",
+            "{ errors: [] }" to "The backup failed: Something went wrong.",
+            "null" to "The backup failed: Something went wrong.",
+        )) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                context.answering("{ run_backup: async () => { throw $thrown; } }")
+                val page = context.openWindow()
+                page.backUp()
+                val status = page.locator("#run-status")
+                // at its start, so a text that is complete has nothing before it
+                assertThat(status).containsText(said)
+                check(status.innerText().startsWith(said)) { status.innerText() }
+                assertThat(status).not().containsText("[object")
+            }
+        }
+    }
+
+    @Test
+    fun `an error of the instance shows at its field and the others above the buttons`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering("{ update_plan: async () => { throw window.__sakErrors.refused; } }")
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=plans]").click()
+            page.locator("#plans-list .row-body").first().click()
+            page.locator("#plan-submit").click()
+            assertThat(page.locator("#plan-name-error")).hasText("The name is taken.")
+            assertThat(page.locator("#page-plan")).containsText("Could not save: The host is wrong.")
+        }
+    }
+
+    @Test
+    fun `a wrong password is asked again with the box as it was`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.failing("run_backup", "wrongKeptPassword", "wrongPassword")
+            val page = context.openWindow()
+            page.backUp()
+            val error = page.locator("#password-dialog-error")
+            assertThat(error).containsText("The repository refused the remembered password.")
+            page.locator("#password-dialog-password").fill("wrong")
+            page.locator("#password-dialog-remember").check()
+            page.locator("#password-dialog-submit").click()
+            assertThat(error).hasText("This is not the password of the repository.")
+            assertThat(page.locator("#password-dialog-remember")).isChecked()
+        }
+    }
+
+    @Test
+    fun `a backup that ends with the session says it is done after the sign-in, to the same user of the same instance only`() {
+        val home = "https://example.org"
+        for ((user, address, same) in listOf(
+            Triple("admin", home, true),
+            Triple("berta@example.org", home, false),
+            // admin is a user of every instance
+            Triple("admin", "https://other.example.org", false),
+        )) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                context.answering(
+                    """
+                    (() => {
+                      const user = (username) => ({ username, name: null, expiresAt: null, roles: ['user'] });
+                      let address = '$home';
+                      return {
+                        restore_session: async () => user('admin'),
+                        session_address: async () => address,
+                        known_instances: async () => ['$home'],
+                        login: async () => { address = '$address'; return user('$user'); },
+                        run_backup: async () => ({
+                          filesNew: 2, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0,
+                          expireFailed: window.__sakErrors.signedOut,
+                        }),
+                      };
+                    })()
+                    """.trimIndent(),
+                )
+                val page = context.openWindow()
+                page.backUp()
+                assertThat(page.locator("#view-login")).isVisible()
+                assertThat(page.locator("#login-status")).not().hasText("")
+                page.locator("#login-submit").click()
+                assertThat(page.locator("#view-shell")).isVisible()
+                if (same) {
+                    assertThat(page.locator("#page-run")).isVisible()
+                    assertThat(page.locator("#run-status")).containsText("Backed up")
+                    assertThat(page.locator("#run-status")).containsText("the older snapshots could not be deleted")
+                    // once
+                    page.locator("#run-close").click()
+                    assertThat(page.locator("#page-plans")).isVisible()
+                } else {
+                    assertThat(page.locator("#page-repositories")).isVisible()
+                    assertThat(page.locator("#page-run")).isHidden()
+                    assertThat(page.locator("#run-status")).hasText("")
                 }
             }
         }

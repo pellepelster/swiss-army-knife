@@ -61,12 +61,12 @@ pub struct RunSummary {
     pub removed: usize,
     /// why they could not be removed; the backup itself is done. The window and the command line
     /// say it in their words, as for a run that failed
+    #[serde(skip)]
     pub expire_failed: Option<RunError>,
 }
 
 /// why a run did not end with a snapshot
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq)]
 pub enum RunError {
     /// the repository has no backup yet: the page asks for its password twice and runs again with init
     NeedsInit,

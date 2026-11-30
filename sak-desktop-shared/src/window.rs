@@ -49,6 +49,14 @@ pub async fn restore_session(
         .map_err(|error| ErrorResponse::new(codes::SESSION_NOT_RESTORED, restore_message(&error)))
 }
 
+/// the address of the instance of the session, none when signed out
+#[tauri::command]
+pub fn session_address(sessions: State<'_, SessionManager>) -> Option<String> {
+    sessions
+        .address()
+        .map(|address| address.as_str().to_string())
+}
+
 /// the addresses the app signed in at, the one used last first
 #[tauri::command]
 pub fn known_instances(instances: State<'_, InstanceStore>) -> Vec<String> {

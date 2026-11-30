@@ -4,10 +4,10 @@ import { displayName, showLogin, signOut, startSession } from './shared/login.js
 import { closeMenu, menu } from './shared/menu.js';
 import { runChecks } from './shared/checks.js';
 import { showVersion } from './shared/update.js';
-import { loadTexts, show, text } from './shared/views.js';
+import { invoke, loadTexts, show, text } from './shared/views.js';
 import { initPlans, showPlans } from './plans.js';
 import { initRepositories, showRepositories } from './repositories.js';
-import { initRun } from './run.js';
+import { forgetRun, initRun } from './run.js';
 import { initSnapshots, showSnapshots } from './snapshots.js';
 
 const menuToggle = document.getElementById('user-menu-toggle');
@@ -18,12 +18,27 @@ function login() {
   showLogin(LOGIN);
 }
 
-function showShell(user) {
+// who is signed in where, admin is a user of every instance; null when that is not known
+let signedIn = null;
+// what shows after the sign-in, once and for the same user only: { user, then }
+let after = null;
+
+async function showShell(user) {
+  const address = await invoke('session_address').catch(() => null);
+  const before = after;
+  after = null;
+  signedIn = address ? JSON.stringify([address, user.username]) : null;
   const name = displayName(user, text('ui.menu.admin'));
   document.getElementById('user-name').textContent = name;
   menuToggle.setAttribute('aria-label', text('ui.menu.label', { user: name }));
   closeMenu();
-  openPage('repositories');
+  if (before && before.user === signedIn) {
+    openPage('plans');
+    before.then();
+  } else {
+    forgetRun();
+    openPage('repositories');
+  }
   show('view-shell');
 }
 
@@ -41,7 +56,9 @@ const shell = {
       section.hidden = section.id !== id;
     }
   },
-  signedOut() {
+  // `then` shows a page again after the sign-in
+  signedOut({ then = null } = {}) {
+    after = then && signedIn ? { user: signedIn, then } : after;
     showLogin(LOGIN, text('ui.login.restore.expired'));
   },
   open(page) {

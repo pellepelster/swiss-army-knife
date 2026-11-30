@@ -2,6 +2,7 @@
 // repository; with an error when the one before was wrong; with a box to keep it in the keychain of
 // this computer, never ticked by itself: only when the user ticked it for the same call before. It answers { password, remember }, or null when it is
 // cancelled; nothing of it stays in the page. `withPassword` asks as long as a call needs it
+import { errorOf, errorText } from './shared/errors.js';
 import { toggleOf } from './shared/menu.js';
 import { $, invoke, text } from './shared/views.js';
 
@@ -17,19 +18,8 @@ let answer = null;
 // the element that had the focus when the dialog opened
 let opener = null;
 
-// the text of a password restic refused, by where it came from
-const WRONG = {
-  wrong_password: 'common.password.wrong',
-  wrong_environment_password: 'ui.plans.run_wrong_environment',
-  wrong_kept_password: 'ui.plans.run_wrong_kept',
-  other_new_password: 'common.password.other_new',
-};
-
-// why a password to remember is not kept: nothing was started with it, but the repository may exist
-function notStored({ created, uncertain }) {
-  const said = text(created ? 'common.password.not_stored_created' : 'common.password.not_stored');
-  return uncertain ? `${said} ${text('common.password.uncertain')}` : said;
-}
+// a password that is refused, the dialog asks again with the text of the error
+const WRONG = ['app.wrong_password', 'app.wrong_environment_password', 'app.wrong_kept_password', 'app.other_new_password'];
 
 // whether SAK_BACKUP_REPO_PASSWORD gives the password, so the window asks for none
 let fromEnvironment = null;
@@ -113,23 +103,24 @@ export async function withPassword({ title, action = title, hint = '', create = 
     try {
       return { value: await call(password, remember, init) };
     } catch (failure) {
-      const kind = failure?.kind;
+      const is = (code) => errorOf(failure, code) !== undefined;
+      const notStored = errorOf(failure, 'app.password_not_stored');
       let asked;
-      if (create && kind === 'needs_init_environment') {
+      if (create && is('app.needs_init_environment')) {
         if (!(await create.confirm())) return null;
         init = true;
         continue;
-      } else if (create && (kind === 'needs_init' || kind === 'needs_init_unreadable')) {
-        if (kind === 'needs_init_unreadable' && !(await create.confirmUnreadable())) return null;
+      } else if (create && (is('app.needs_init') || is('app.needs_init_unreadable'))) {
+        if (is('app.needs_init_unreadable') && !(await create.confirmUnreadable())) return null;
         init = true;
         asked = await askPassword({ title, action, hint: create.hint, twice: true });
-      } else if (kind === 'password_not_stored') {
+      } else if (notStored) {
         // nothing goes on until it is kept, or the user does not want it remembered any more
-        if (failure.created) init = false;
+        if (notStored.data?.created) init = false;
         const of = init ? create.hint : hint;
-        asked = await askPassword({ title, action, hint: of, twice: init, failure: notStored(failure), ticked: remember });
-      } else if (kind === 'no_password' || WRONG[kind]) {
-        asked = await askPassword({ title, action, hint, twice: init, failure: WRONG[kind] ? text(WRONG[kind]) : '', ticked: remember });
+        asked = await askPassword({ title, action, hint: of, twice: init, failure: errorText(failure), ticked: remember });
+      } else if (is('app.no_password') || WRONG.some(is)) {
+        asked = await askPassword({ title, action, hint, twice: init, failure: WRONG.some(is) ? errorText(failure) : '', ticked: remember });
       } else {
         throw failure;
       }

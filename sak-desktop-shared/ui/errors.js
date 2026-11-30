@@ -23,3 +23,12 @@ export function errorText(failure) {
   if (typeof failure?.message === 'string' && failure.message) return failure.message;
   return text('ui.unexpected_error');
 }
+
+// the text of a failed call where the page has one of its own, `key` with the error in it. A code of
+// the app says all of it by itself, e.g. what to do now; one without a code of its own (app.failed),
+// an error of the instance or of a script does not
+export function failedText(key, failure) {
+  const errors = errorsOf(failure);
+  const complete = errors.length > 0 && errors.every(({ code }) => code?.startsWith('app.') && code !== 'app.failed');
+  return complete ? errorText(failure) : text(key, { error: errorText(failure) });
+}

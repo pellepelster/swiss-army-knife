@@ -91,7 +91,7 @@ function snapshotRow(snapshot) {
 
 // the failure of a call of restic, next to the list (UX-15)
 function failed(failure, template) {
-  const said = runFailure(failure, shell, listed?.name, (error) => text(template, { error }));
+  const said = runFailure(failure, shell, listed?.name, template);
   if (said !== null) setFailure(status, said);
 }
 

@@ -114,6 +114,7 @@ fn excludes() -> Value {
         ),
         ("forget_password", json!([null])),
         ("env_password_set", json!([false])),
+        ("session_address", json!(["https://example.org"])),
         (
             "exclude_presets",
             json!([crate::core::presets::presets(
@@ -135,11 +136,13 @@ fn excludes() -> Value {
         ("update_plan", json!([plan])),
         (
             "run_backup",
-            json!([crate::core::run::RunSummary {
-                files_new: 2,
-                snapshot_id: "f7df".repeat(16),
-                ..Default::default()
-            }]),
+            json!([super::errors::RunResponse::from(
+                crate::core::run::RunSummary {
+                    files_new: 2,
+                    snapshot_id: "f7df".repeat(16),
+                    ..Default::default()
+                }
+            )]),
         ),
     ] {
         answers_of.insert(command.to_string(), answer);
@@ -160,6 +163,7 @@ fn excludes() -> Value {
         seconds_remaining: Some(5400),
         current_file: Some(deep.clone()),
     };
+    answers["errors"] = super::errors::window_fixtures();
     answers["channels"]["run_backup"] =
         json!([after(50, progress(0.09)), after(50, progress(0.5))]);
     answers

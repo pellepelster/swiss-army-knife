@@ -1,6 +1,7 @@
 // what the pages share: a card for each row (UX-11) with a ⋮ menu at its right end (UX-12) and its
 // common entries, a button, the field of a name, the choice of a repository, the host name of this
 // computer, and the errors of a call of the api
+import { errorOf, errorsOf, errorText, failedText } from './shared/errors.js';
 import { menu } from './shared/menu.js';
 import { invoke, setFailure, setStatus, text } from './shared/views.js';
 
@@ -89,7 +90,7 @@ export function copyEntry(label, value, status, copied) {
       await navigator.clipboard.writeText(value);
       setStatus(status, copied);
     } catch (error) {
-      setFailure(status, String(error));
+      setFailure(status, errorText(error));
     }
   });
 }
@@ -114,36 +115,29 @@ function rowMenu(name, entries) {
   return wrapper;
 }
 
-// the text of an error of a call: the messages of the api, or what failed
-export function message(error) {
-  if (error?.kind === 'refused') return error.errors.map((each) => each.message).join(' ') || String(error.status);
-  return error?.message ?? String(error);
-}
-
 // the session is gone: the shell shows the sign-in
 export function signedOut(error, shell) {
-  if (error?.kind !== 'signed_out') return false;
+  if (!errorOf(error, 'app.signed_out')) return false;
   shell.signedOut();
   return true;
 }
 
 // a page could not load: the sign-in when the session is gone, else the error in status
 export function loadFailed(error, status, shell) {
-  if (!signedOut(error, shell)) setFailure(status, text('ui.load_failed', { error: message(error) }));
+  if (!signedOut(error, shell)) setFailure(status, failedText('ui.load_failed', error));
 }
 
 // the errors of a save by the field they belong to (UX-15): `fieldOf` maps the code of an error of
 // the api to a field, `fieldError` gives the element of its error; the others go to status
 export function saveFailed(error, fieldOf, fieldError, status) {
-  const rest = [];
-  for (const { code, message: said } of error?.errors ?? []) {
+  const errors = errorsOf(error);
+  const rest = errors.filter(({ code, message }) => {
     const field = fieldOf[code];
-    if (field) fieldError(field).textContent = said;
-    else rest.push(said);
-  }
-  if (rest.length > 0 || !error?.errors?.length) {
-    setFailure(status, text('ui.save_failed', { error: rest.join(' ') || message(error) }));
-  }
+    if (field) fieldError(field).textContent = message;
+    return !field;
+  });
+  if (rest.length > 0) setFailure(status, failedText('ui.save_failed', { errors: rest }));
+  else if (errors.length === 0) setFailure(status, failedText('ui.save_failed', error));
 }
 
 // the field of a name: checked when it is left (UX-6), typing clears the error until then; the

@@ -4,28 +4,19 @@
 // page shows the progress and ends with what restic did, what it skipped, or why it failed (UX-15).
 // One run at a time; it goes on while another page is open, and its row opens its page again
 import { withPassword } from './password-dialog.js';
-import { message, signedOut } from './rows.js';
+import { signedOut } from './rows.js';
 import { confirmAction } from './shared/confirm-dialog.js';
+import { errorOf, errorText, failedText } from './shared/errors.js';
 import { $, Channel, invoke, setFailure, setStatus, text } from './shared/views.js';
 
-// the text of a failure of restic or of the instance (UX-15): its own for the ones the user can
-// act on, else `failed` with what went wrong; null when the session is gone and the sign-in shows.
-// `repository` is the name of the repository the call was for
-export function runFailure(failure, shell, repository, failed) {
-  if (failure?.kind === 'api') return signedOut(failure.error, shell) ? null : failed(message(failure.error));
-  const known = {
-    no_restic: () => text('ui.plans.run_no_restic'),
-    cancelled: () => text('ui.plans.run_cancelled'),
-    running: () => text('ui.plans.run_busy'),
-    running_elsewhere: () => text('ui.plans.run_elsewhere'),
-    locked: () => text('common.run.locked', { by: failure.by }),
-    no_snapshot: () => text('ui.plans.no_snapshot'),
-    not_in_place: () => text('common.run.not_in_place', { path: failure.path }),
-    unknown_snapshot: () => text('ui.snapshots.unknown'),
-    other_computer: () => text('ui.plans.run_other_computer', { host: failure.host }),
-    repository_missing: () => text('ui.plans.run_repository_missing', { repository }),
-  }[failure?.kind];
-  return known ? known() : failed(failure?.message ?? String(failure));
+// the text of a failure of restic or of the instance (UX-15), in the text of `key` when there is one
+// and the failure does not say all by itself (`failedText`); null when the session is gone and the
+// sign-in shows. `repository` is the name of the repository the call was for
+export function runFailure(failure, shell, repository, key = null) {
+  if (signedOut(failure, shell)) return null;
+  // rust does not know the name
+  if (errorOf(failure, 'app.repository_missing')) return text('ui.plans.run_repository_missing', { repository });
+  return key ? failedText(key, failure) : errorText(failure);
 }
 
 const progress = $('run-progress');
@@ -105,6 +96,14 @@ function progressText(event) {
   return parts.join(' · ');
 }
 
+// nothing of the last run stays, e.g. for another user; not while one goes on
+export function forgetRun() {
+  if (running) return;
+  shown = null;
+  setStatus(status, '');
+  skipped.replaceChildren();
+}
+
 // the page of the run, as it is
 export function showRun() {
   const title = shown.kind === 'restore' ? 'ui.plans.restore_title' : 'ui.plans.run_title';
@@ -179,9 +178,12 @@ async function run(password, init, remember) {
     if (summary.empty) {
       setFailure(status, `${done} ${text('ui.plans.run_empty')}`);
     } else if (summary.expireFailed) {
-      // null: the session is gone, the sign-in shows
-      const why = runFailure(summary.expireFailed, shell, shown.repository, (error) => error);
-      if (why !== null) setFailure(status, `${done} ${text('common.run.expire_failed', { error: why })}`);
+      const failed = summary.expireFailed;
+      const signIn = errorOf(failed, 'app.signed_out');
+      const why = signIn ? signIn.message : runFailure(failed, shell, shown.repository);
+      setFailure(status, `${done} ${text('common.run.expire_failed', { error: why })}`);
+      // the backup is done: its page shows again after the sign-in of the same user
+      if (signIn) shell.signedOut({ then: showRun });
     } else if (summary.removed > 0) {
       setStatus(status, `${done} ${text('ui.plans.run_removed', { count: summary.removed })}`);
     } else {
@@ -208,7 +210,7 @@ async function withRunPassword(options, call, failed) {
     const done = await withPassword(options, call);
     if (done === null) shell.open('plans');
   } catch (failure) {
-    const said = runFailure(failure, shell, shown.repository, (error) => text(failed, { error }));
+    const said = runFailure(failure, shell, shown.repository, failed);
     if (said !== null) setFailure(status, said);
   }
 }

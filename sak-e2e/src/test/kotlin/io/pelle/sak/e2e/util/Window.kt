@@ -75,6 +75,8 @@ private val BRIDGE =
         await sleep(busy[command] ?? 50);
         return structuredClone(answers[index]);
       }
+      // errors as rust answers them, for a test that throws one of them
+      window.__sakErrors = fixtures.errors ?? {};
       window.__TAURI__ = { core: { invoke, Channel } };
     })();
     """.trimIndent()

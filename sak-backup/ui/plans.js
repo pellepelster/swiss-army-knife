@@ -16,12 +16,12 @@ import {
   rowName,
   saveFailed,
   signedOut,
-  message,
   thisHost,
 } from './rows.js';
 import { onRunsChanged, runningPlan, runProgress, showRun, startRestore, startRun } from './run.js';
 import { editExcludes, patternLines } from './excludes-dialog.js';
 import { confirmAction } from './shared/confirm-dialog.js';
+import { errorText, failedText } from './shared/errors.js';
 import { closeMenu } from './shared/menu.js';
 import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
 
@@ -164,8 +164,7 @@ async function deletePlan(plan) {
     await showPlans();
   } catch (error) {
     if (signedOut(error, shell)) return;
-    if (error?.kind === 'other_computer') setFailure(status, text('ui.plans.delete_other_computer', { host: error.host }));
-    else setFailure(status, text('ui.plans.delete_failed', { error: message(error) }));
+    setFailure(status, failedText('ui.plans.delete_failed', error));
   }
 }
 
@@ -185,7 +184,7 @@ async function restoreToFolder(plan, repository) {
     const target = await invoke('pick_folder');
     if (target) startRestore(plan, repository, target);
   } catch (error) {
-    setFailure(status, String(error));
+    setFailure(status, errorText(error));
   }
 }
 
@@ -281,7 +280,7 @@ async function pick(folders) {
   try {
     add(await invoke('pick_paths', { folders }));
   } catch (error) {
-    setFailure(formStatus, String(error));
+    setFailure(formStatus, errorText(error));
   }
 }
 
@@ -353,9 +352,7 @@ form.addEventListener('submit', async (event) => {
   } catch (error) {
     if (signedOut(error, shell)) return;
     setStatus(formStatus, '');
-    if (error?.kind === 'excludes_unsupported') setFailure(formStatus, text('common.excludes.unsupported'));
-    else if (error?.kind === 'other_computer') setFailure(formStatus, text('ui.plans.other_computer_hint', { host: error.host }));
-    else saveFailed(error, FIELD_OF, (field) => $(`plan-${field}-error`), formStatus);
+    saveFailed(error, FIELD_OF, (field) => $(`plan-${field}-error`), formStatus);
   } finally {
     setBusy(form, false);
   }

@@ -2,15 +2,15 @@
 //! dialogs of the system that pick paths. The token of a repository never comes to the page
 //! (BACKUP-2), nor the password of SAK_BACKUP_REPO_PASSWORD or a kept one (BACKUP-3)
 
+use super::errors::{self, RunResponse};
 use crate::core::passwords::{DeletedRepository, Given, KeptState, PasswordStore};
-use crate::core::plans::{Keeps, PlanError, PlanValues};
-use crate::core::run::{RunError, RunEvent, RunSummary};
+use crate::core::plans::{Keeps, PlanValues};
+use crate::core::run::RunEvent;
 use crate::core::runs::{self, Runs};
 use crate::core::snapshots::Snapshots;
 use crate::core::{api, passwords, presets, restore, run, snapshots};
-use rust_i18n::t;
-use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::checks::{self, CheckEvent};
+use sak_desktop_shared::response::ErrorResponse;
 use sak_desktop_shared::session::SessionManager;
 use serde::Serialize;
 use serde_json::Value;
@@ -25,29 +25,33 @@ pub fn host() -> String {
 }
 
 #[tauri::command]
-pub async fn repositories(sessions: State<'_, SessionManager>) -> Result<Vec<Value>, ApiError> {
-    api::repositories(&sessions).await
+pub async fn repositories(
+    sessions: State<'_, SessionManager>,
+) -> Result<Vec<Value>, ErrorResponse> {
+    Ok(api::repositories(&sessions).await?)
 }
 
 #[tauri::command]
 pub async fn create_repository(
     sessions: State<'_, SessionManager>,
     description: String,
-) -> Result<Value, ApiError> {
-    api::create_repository(&sessions, &description).await
+) -> Result<Value, ErrorResponse> {
+    Ok(api::create_repository(&sessions, &description).await?)
 }
 
 #[tauri::command]
-pub async fn plans(sessions: State<'_, SessionManager>) -> Result<Vec<Value>, ApiError> {
-    api::plans(&sessions).await
+pub async fn plans(sessions: State<'_, SessionManager>) -> Result<Vec<Value>, ErrorResponse> {
+    Ok(api::plans(&sessions).await?)
 }
 
 #[tauri::command]
 pub async fn create_plan(
     sessions: State<'_, SessionManager>,
     plan: PlanValues,
-) -> Result<Value, PlanError> {
-    crate::core::plans::create(&sessions, &plan).await
+) -> Result<Value, ErrorResponse> {
+    crate::core::plans::create(&sessions, &plan)
+        .await
+        .map_err(errors::plan_not_saved)
 }
 
 #[tauri::command]
@@ -55,8 +59,10 @@ pub async fn update_plan(
     sessions: State<'_, SessionManager>,
     id: u32,
     plan: PlanValues,
-) -> Result<Value, PlanError> {
-    crate::core::plans::update(&sessions, u64::from(id), &plan).await
+) -> Result<Value, ErrorResponse> {
+    crate::core::plans::update(&sessions, u64::from(id), &plan)
+        .await
+        .map_err(errors::plan_not_saved)
 }
 
 /// what the form of a new backup plan starts with
@@ -67,8 +73,13 @@ pub fn new_plan_keeps() -> Keeps {
 
 /// deletes a backup plan of this computer (BACKUP-5); its repository and its snapshots stay
 #[tauri::command]
-pub async fn delete_plan(sessions: State<'_, SessionManager>, id: u32) -> Result<(), PlanError> {
-    crate::core::plans::delete(&sessions, u64::from(id)).await
+pub async fn delete_plan(
+    sessions: State<'_, SessionManager>,
+    id: u32,
+) -> Result<(), ErrorResponse> {
+    crate::core::plans::delete(&sessions, u64::from(id))
+        .await
+        .map_err(errors::plan_not_deleted)
 }
 
 /// a soft delete of a repository of the user with its backup plans of every computer (BACKUP-9), and
@@ -78,14 +89,17 @@ pub async fn delete_repository(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
     id: u32,
-) -> Result<DeletedRepository, ApiError> {
-    passwords::delete_repository(&sessions, &passwords, u64::from(id)).await
+) -> Result<DeletedRepository, ErrorResponse> {
+    Ok(passwords::delete_repository(&sessions, &passwords, u64::from(id)).await?)
 }
 
 /// folders or files the user picks in the dialog of the system, as absolute paths; none when the
 /// dialog is cancelled
 #[tauri::command]
-pub async fn pick_paths(app: tauri::AppHandle, folders: bool) -> Result<Vec<String>, String> {
+pub async fn pick_paths(
+    app: tauri::AppHandle,
+    folders: bool,
+) -> Result<Vec<String>, ErrorResponse> {
     tauri::async_runtime::spawn_blocking(move || {
         let dialog = app.dialog().file();
         let picked = if folders {
@@ -101,13 +115,13 @@ pub async fn pick_paths(app: tauri::AppHandle, folders: bool) -> Result<Vec<Stri
             .collect()
     })
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| ErrorResponse::failed(error.to_string()))
 }
 
 /// a folder the user picks in the dialog of the system, e.g. to restore into; none when the dialog
 /// is cancelled
 #[tauri::command]
-pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, ErrorResponse> {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -116,7 +130,7 @@ pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String
             .map(|path| path.to_string_lossy().into_owned())
     })
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| ErrorResponse::failed(error.to_string()))
 }
 
 /// a backup of the plan, its progress to the page; `password` none for the one of
@@ -134,7 +148,7 @@ pub async fn run_backup(
     init: bool,
     remember: bool,
     on_event: Channel<RunEvent>,
-) -> Result<RunSummary, RunError> {
+) -> Result<RunResponse, ErrorResponse> {
     // no restart of sakbackup meanwhile (restart)
     let _busy = runs.busy();
     let given = Given {
@@ -151,7 +165,7 @@ pub async fn run_backup(
     })
     .await;
     super::tray::idle(&app);
-    summary
+    Ok(summary?.into())
 }
 
 #[tauri::command]
@@ -162,14 +176,16 @@ pub fn cancel_backup(runs: State<'_, Runs>) {
 /// the checks of core on the splash screen (sak_desktop_shared::checks): each event goes to the
 /// splash screen. A failure shows there, in the row of its check; then the user can only quit
 #[tauri::command]
-pub async fn run_checks(on_event: Channel<CheckEvent<()>>) -> Result<(), String> {
+pub async fn run_checks(on_event: Channel<CheckEvent<()>>) -> Result<(), ErrorResponse> {
     let channel = on_event.clone();
     checks::run_all(crate::core::checks::checks(), move |event| {
         sak_desktop_shared::commands::send(&channel, event)
     })
     .await
-    .inspect_err(|text| eprintln!("{text}"))?;
+    .inspect_err(|text| eprintln!("{text}"))
+    .map_err(ErrorResponse::failed)?;
     sak_desktop_shared::commands::send(&on_event, CheckEvent::Finished { next: () })
+        .map_err(ErrorResponse::failed)
 }
 
 /// the presets of excludes of this computer, each with its name and its patterns (core/presets.rs)
@@ -189,17 +205,17 @@ pub fn add_exclude_preset(excludes: String, id: String) -> String {
 
 /// the excludes of a file the user picked (core/excludes.rs)
 #[tauri::command]
-pub fn read_excludes(path: PathBuf) -> Result<String, String> {
-    crate::core::excludes::read_file(&path)
+pub fn read_excludes(path: PathBuf) -> Result<String, ErrorResponse> {
+    crate::core::excludes::read_file(&path).map_err(ErrorResponse::failed)
 }
 
 /// starts sakbackup again, the binary it was started from, which an update replaced
 /// (sak_desktop_shared::update). Refused while a backup, a restore or a delete of a snapshot goes
 /// on (`Runs::busy`), a restart would stop it
 #[tauri::command]
-pub fn restart(app: tauri::AppHandle, runs: State<'_, Runs>) -> Result<(), String> {
+pub fn restart(app: tauri::AppHandle, runs: State<'_, Runs>) -> Result<(), ErrorResponse> {
     if runs.is_running() {
-        return Err(t!("ui.update.restart_while_running").to_string());
+        return Err(errors::restart_refused());
     }
     app.restart()
 }
@@ -223,7 +239,7 @@ pub async fn restore_backup(
     target: Option<String>,
     password: Option<String>,
     remember: bool,
-) -> Result<RestoreSummary, RunError> {
+) -> Result<RestoreSummary, ErrorResponse> {
     // no restart of sakbackup meanwhile (restart)
     let _busy = runs.busy();
     let target = target.map(PathBuf::from);
@@ -235,7 +251,7 @@ pub async fn restore_backup(
         .await
         .map(|skipped| RestoreSummary { skipped });
     super::tray::idle(&app);
-    restored
+    Ok(restored?)
 }
 
 #[tauri::command]
@@ -245,12 +261,12 @@ pub async fn snapshots(
     repository_id: u64,
     password: Option<String>,
     remember: bool,
-) -> Result<Snapshots, RunError> {
+) -> Result<Snapshots, ErrorResponse> {
     let given = Given {
         typed: password,
         remember,
     };
-    snapshots::snapshots(&sessions, &passwords, repository_id, given).await
+    Ok(snapshots::snapshots(&sessions, &passwords, repository_id, given).await?)
 }
 
 // the page names each argument, a command of tauri takes them one by one
@@ -265,7 +281,7 @@ pub async fn delete_snapshot(
     snapshot_id: String,
     password: Option<String>,
     remember: bool,
-) -> Result<(), RunError> {
+) -> Result<(), ErrorResponse> {
     // no restart of sakbackup meanwhile (restart)
     let _busy = runs.busy();
     let given = Given {
@@ -282,7 +298,7 @@ pub async fn delete_snapshot(
     )
     .await;
     super::tray::idle(&app);
-    deleted
+    Ok(deleted?)
 }
 
 /// whether SAK_BACKUP_REPO_PASSWORD gives the password: the page asks for none then, it never sees
@@ -297,8 +313,8 @@ pub async fn password_kept(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
     repository_id: u64,
-) -> Result<KeptState, RunError> {
-    passwords::kept(&sessions, &passwords, repository_id).await
+) -> Result<KeptState, ErrorResponse> {
+    Ok(passwords::kept(&sessions, &passwords, repository_id).await?)
 }
 
 #[tauri::command]
@@ -306,6 +322,6 @@ pub async fn forget_password(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
     repository_id: u64,
-) -> Result<(), RunError> {
-    passwords::forget(&sessions, &passwords, repository_id).await
+) -> Result<(), ErrorResponse> {
+    Ok(passwords::forget(&sessions, &passwords, repository_id).await?)
 }

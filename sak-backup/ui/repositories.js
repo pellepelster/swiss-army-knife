@@ -8,7 +8,6 @@ import {
   disable,
   entry,
   loadFailed,
-  message,
   row,
   rowDetail,
   rowName,
@@ -17,6 +16,7 @@ import {
 } from './rows.js';
 import { runFailure, runningPlan, size } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
+import { failedText } from './shared/errors.js';
 import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
 
 const list = $('repositories-list');
@@ -69,7 +69,7 @@ function repositoryRow(repository) {
       disableForget(forget);
       setStatus(status, text('ui.repositories.forgot', { name: repository.description }));
     } catch (failure) {
-      const said = runFailure(failure, shell, repository.description, (error) => error);
+      const said = runFailure(failure, shell, repository.description);
       if (said !== null) setFailure(status, said);
     }
   });
@@ -115,7 +115,7 @@ async function deleteRepository(repository) {
     // its password is of no use any more (BACKUP-3), and the repository has no menu to forget it
     if (!deleted.passwordForgotten) showNotForgotten(repository, deleted.keychainEntry);
   } catch (error) {
-    if (!signedOut(error, shell)) setFailure(status, text('ui.repositories.delete_failed', { error: message(error) }));
+    if (!signedOut(error, shell)) setFailure(status, failedText('ui.repositories.delete_failed', error));
   }
 }
 

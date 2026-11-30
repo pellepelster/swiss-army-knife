@@ -49,8 +49,8 @@ macro_rules! error_codes {
 /// the codes of the commands of this crate, in every window
 pub mod codes {
     crate::error_codes! {
-        /// what has only a text
-        FAILED = "app.failed" => Show,
+        /// what has only a text: the page says before it what failed (`failedText` of ui/errors.js)
+        FAILED = "app.failed" => Act,
         LOGIN_FAILED = "app.login_failed" => Show,
         SESSION_NOT_RESTORED = "app.session_not_restored" => Show,
         UPDATE_FAILED = "app.update_failed" => Show,
@@ -210,7 +210,8 @@ fn quoted(source: &str) -> BTreeSet<String> {
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .flat_map(|line| line.split(['\'', '"', '`']).skip(1).step_by(2))
-        .filter(|text| text.starts_with(PREFIX))
+        // the start alone is no code (ui/errors.js)
+        .filter(|text| text.starts_with(PREFIX) && *text != PREFIX)
         .map(String::from)
         .collect()
 }

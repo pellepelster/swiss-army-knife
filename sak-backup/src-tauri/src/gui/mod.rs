@@ -5,6 +5,7 @@
 use tauri::Manager;
 
 mod commands;
+mod errors;
 mod tray;
 
 /// the entry of sakbackup in the desktop of linux
@@ -49,6 +50,7 @@ pub fn run() {
             locale,
             ui_texts,
             sak_desktop_shared::window::restore_session,
+            sak_desktop_shared::window::session_address,
             sak_desktop_shared::window::known_instances,
             sak_desktop_shared::window::login,
             sak_desktop_shared::window::cancel_login,

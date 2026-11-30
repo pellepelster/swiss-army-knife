@@ -13,9 +13,8 @@ pub struct ApiErrorMessage {
     pub message: String,
 }
 
-/// why a call gave no answer, as the page shows it
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+/// why a call gave no answer; the page gets it as an `ErrorResponse`
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApiError {
     /// no session, or the instance no longer takes it: the session is forgotten, the page shows the
     /// sign-in

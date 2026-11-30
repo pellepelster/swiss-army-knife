@@ -1,0 +1,373 @@
+//! the errors of core as the page gets them (`ErrorResponse`), each with its code and its text. No
+//! match has a catch-all: an error that is new in core does not build without both
+
+use crate::core::plans::PlanError;
+use crate::core::run::{RunError, RunSummary};
+use rust_i18n::t;
+use sak_desktop_shared::response::{Code, ErrorResponse};
+use serde::Serialize;
+use serde_json::json;
+
+mod codes {
+    sak_desktop_shared::error_codes! {
+        // the dialog of the password asks again, or first asks whether to create the repository
+        NEEDS_INIT = "app.needs_init" => Act,
+        NEEDS_INIT_ENVIRONMENT = "app.needs_init_environment" => Act,
+        NEEDS_INIT_UNREADABLE = "app.needs_init_unreadable" => Act,
+        NO_PASSWORD = "app.no_password" => Act,
+        WRONG_PASSWORD = "app.wrong_password" => Act,
+        WRONG_ENVIRONMENT_PASSWORD = "app.wrong_environment_password" => Act,
+        WRONG_KEPT_PASSWORD = "app.wrong_kept_password" => Act,
+        OTHER_NEW_PASSWORD = "app.other_new_password" => Act,
+        /// its data: `created`, whether the repository was created before
+        PASSWORD_NOT_STORED = "app.password_not_stored" => Act,
+        /// the page says it with the name of the repository, which only the page knows
+        REPOSITORY_MISSING = "app.repository_missing" => Act,
+        NO_RESTIC = "app.no_restic" => Show,
+        OTHER_COMPUTER = "app.other_computer" => Show,
+        RUNNING = "app.running" => Show,
+        RUNNING_ELSEWHERE = "app.running_elsewhere" => Show,
+        LOCKED = "app.locked" => Show,
+        NO_SNAPSHOT = "app.no_snapshot" => Show,
+        NOT_IN_PLACE = "app.not_in_place" => Show,
+        UNKNOWN_SNAPSHOT = "app.unknown_snapshot" => Show,
+        CANCELLED = "app.cancelled" => Show,
+        EXCLUDES_UNSUPPORTED = "app.excludes_unsupported" => Show,
+        RESTART_REFUSED = "app.restart_refused" => Show,
+    }
+}
+
+/// a restart while a run goes on
+pub(super) fn restart_refused() -> ErrorResponse {
+    ErrorResponse::new(
+        codes::RESTART_REFUSED,
+        t!("ui.update.restart_while_running"),
+    )
+}
+
+/// the text of a password to remember that could not be kept
+fn not_stored(created: bool, uncertain: bool) -> String {
+    let said = match created {
+        true => t!("common.password.not_stored_created"),
+        false => t!("common.password.not_stored"),
+    };
+    match uncertain {
+        true => format!("{said} {}", t!("common.password.uncertain")),
+        false => said.to_string(),
+    }
+}
+
+impl From<RunError> for ErrorResponse {
+    fn from(error: RunError) -> Self {
+        let new = |code: Code, key: &str| ErrorResponse::new(code, t!(key));
+        match error {
+            RunError::Api { error } => error.into(),
+            RunError::Failed { message } => ErrorResponse::failed(message),
+            RunError::NeedsInit => new(codes::NEEDS_INIT, "cli.needs_init"),
+            // the page asks with texts of its own, the options of the command line are none of it
+            RunError::NeedsInitEnvironment => new(codes::NEEDS_INIT_ENVIRONMENT, "cli.needs_init"),
+            RunError::NeedsInitUnreadable => new(codes::NEEDS_INIT_UNREADABLE, "cli.needs_init"),
+            RunError::NoPassword => new(codes::NO_PASSWORD, "ui.plans.run_no_password"),
+            RunError::WrongPassword => new(codes::WRONG_PASSWORD, "common.password.wrong"),
+            RunError::WrongEnvironmentPassword => new(
+                codes::WRONG_ENVIRONMENT_PASSWORD,
+                "ui.plans.run_wrong_environment",
+            ),
+            RunError::WrongKeptPassword => {
+                new(codes::WRONG_KEPT_PASSWORD, "ui.plans.run_wrong_kept")
+            }
+            RunError::OtherNewPassword => {
+                new(codes::OTHER_NEW_PASSWORD, "common.password.other_new")
+            }
+            RunError::PasswordNotStored { created, uncertain } => ErrorResponse::with_data(
+                codes::PASSWORD_NOT_STORED,
+                not_stored(created, uncertain),
+                json!({ "created": created }),
+            ),
+            RunError::RepositoryMissing => new(codes::REPOSITORY_MISSING, "cli.repository_missing"),
+            RunError::NoRestic => new(codes::NO_RESTIC, "ui.plans.run_no_restic"),
+            RunError::OtherComputer { host } => ErrorResponse::new(
+                codes::OTHER_COMPUTER,
+                t!("ui.plans.run_other_computer", host = host),
+            ),
+            RunError::Running => new(codes::RUNNING, "ui.plans.run_busy"),
+            RunError::RunningElsewhere => new(codes::RUNNING_ELSEWHERE, "ui.plans.run_elsewhere"),
+            RunError::Locked { by } => {
+                ErrorResponse::new(codes::LOCKED, t!("common.run.locked", by = by))
+            }
+            RunError::NoSnapshot => new(codes::NO_SNAPSHOT, "ui.plans.no_snapshot"),
+            RunError::NotInPlace { path } => ErrorResponse::new(
+                codes::NOT_IN_PLACE,
+                t!("common.run.not_in_place", path = path),
+            ),
+            RunError::UnknownSnapshot => new(codes::UNKNOWN_SNAPSHOT, "ui.snapshots.unknown"),
+            RunError::Cancelled => new(codes::CANCELLED, "ui.plans.run_cancelled"),
+        }
+    }
+}
+
+/// a save of a plan that failed
+pub(super) fn plan_not_saved(error: PlanError) -> ErrorResponse {
+    plan_error(error, "ui.plans.other_computer_hint")
+}
+
+/// a delete of a plan that failed
+pub(super) fn plan_not_deleted(error: PlanError) -> ErrorResponse {
+    plan_error(error, "ui.plans.delete_other_computer")
+}
+
+/// `other_computer` is the key of the text for a plan of another computer
+fn plan_error(error: PlanError, other_computer: &str) -> ErrorResponse {
+    match error {
+        PlanError::ExcludesUnsupported => ErrorResponse::new(
+            codes::EXCLUDES_UNSUPPORTED,
+            t!("common.excludes.unsupported"),
+        ),
+        PlanError::OtherComputer { host } => {
+            ErrorResponse::new(codes::OTHER_COMPUTER, t!(other_computer, host = host))
+        }
+        PlanError::Api(error) => error.into(),
+    }
+}
+
+/// a run that ended, with why its older snapshots could not be removed as every other error
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResponse {
+    #[serde(flatten)]
+    summary: RunSummary,
+    expire_failed: Option<ErrorResponse>,
+}
+
+impl From<RunSummary> for RunResponse {
+    fn from(mut summary: RunSummary) -> Self {
+        let expire_failed = summary.expire_failed.take().map(ErrorResponse::from);
+        RunResponse {
+            summary,
+            expire_failed,
+        }
+    }
+}
+
+/// errors as the page gets them, by a name, for the tests of the window in a browser
+#[cfg(test)]
+pub(super) fn window_fixtures() -> serde_json::Value {
+    use sak_desktop_shared::api::{ApiError, ApiErrorMessage};
+    let run = |error: RunError| ErrorResponse::from(error);
+    let not_stored = |created, uncertain| run(RunError::PasswordNotStored { created, uncertain });
+    let other = || PlanError::OtherComputer {
+        host: "annas-server".to_string(),
+    };
+    let refused = |codes: &[(&str, &str)]| {
+        ErrorResponse::from(ApiError::Refused {
+            status: 400,
+            errors: codes
+                .iter()
+                .map(|(code, message)| ApiErrorMessage {
+                    code: code.to_string(),
+                    message: message.to_string(),
+                })
+                .collect(),
+        })
+    };
+    json!({
+        "noPassword": run(RunError::NoPassword),
+        "wrongPassword": run(RunError::WrongPassword),
+        "wrongKeptPassword": run(RunError::WrongKeptPassword),
+        "otherNewPassword": run(RunError::OtherNewPassword),
+        "needsInit": run(RunError::NeedsInit),
+        "needsInitUnreadable": run(RunError::NeedsInitUnreadable),
+        "notStored": not_stored(false, false),
+        "notStoredUncertain": not_stored(false, true),
+        "notStoredCreated": not_stored(true, false),
+        "repositoryMissing": run(RunError::RepositoryMissing),
+        "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string() }),
+        "failed": run(RunError::Failed { message: "no space left".to_string() }),
+        "signedOut": run(ApiError::SignedOut.into()),
+        "notSaved": plan_not_saved(other()),
+        "notDeleted": plan_not_deleted(other()),
+        "refused": refused(&[
+            ("restic.plan_exists", "The name is taken."),
+            ("restic.invalid_host", "The host is wrong."),
+        ]),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sak_desktop_shared::api::ApiError;
+    use sak_desktop_shared::response::{api_codes, codes as shared_codes};
+    use serde_json::Value;
+
+    sak_desktop_shared::error_code_tests!(
+        codes: [shared_codes::ALL, api_codes::ALL, codes::ALL],
+        ui: concat!(env!("CARGO_MANIFEST_DIR"), "/../ui"),
+        unused: [],
+    );
+
+    fn every_run_error() -> Vec<RunError> {
+        let text = || "the value".to_string();
+        vec![
+            RunError::NeedsInit,
+            RunError::NeedsInitEnvironment,
+            RunError::NeedsInitUnreadable,
+            RunError::RepositoryMissing,
+            RunError::NoRestic,
+            RunError::OtherNewPassword,
+            RunError::PasswordNotStored {
+                created: true,
+                uncertain: true,
+            },
+            RunError::WrongPassword,
+            RunError::WrongEnvironmentPassword,
+            RunError::WrongKeptPassword,
+            RunError::NoPassword,
+            RunError::OtherComputer { host: text() },
+            RunError::Running,
+            RunError::RunningElsewhere,
+            RunError::Locked { by: text() },
+            RunError::NoSnapshot,
+            RunError::NotInPlace { path: text() },
+            RunError::UnknownSnapshot,
+            RunError::Cancelled,
+            RunError::Api {
+                error: ApiError::SignedOut,
+            },
+            RunError::Failed { message: text() },
+        ]
+    }
+
+    fn first(error: &ErrorResponse) -> Value {
+        serde_json::to_value(error).unwrap()["errors"][0].clone()
+    }
+
+    #[test]
+    fn every_error_of_a_run_has_a_code_of_its_own_and_a_text_that_is_ready() {
+        let mut seen = std::collections::BTreeSet::new();
+        for error in every_run_error() {
+            let with_value = format!("{error:?}").contains("the value");
+            let response = ErrorResponse::from(error.clone());
+            let code = first(&response)["code"].as_str().unwrap().to_string();
+            assert!(seen.insert(code), "{error:?} has the code of another");
+            let said = response.text();
+            assert!(
+                said.contains(' ') && !said.contains("%{") && !said.contains("--init"),
+                "{error:?}: {said}"
+            );
+            assert_eq!(said.contains("the value"), with_value, "{said}");
+        }
+    }
+
+    #[test]
+    fn every_text_of_an_error_is_there_in_english_and_german() {
+        for key in [
+            "cli.needs_init",
+            "cli.repository_missing",
+            "common.excludes.unsupported",
+            "common.password.not_stored",
+            "common.password.not_stored_created",
+            "common.password.other_new",
+            "common.password.uncertain",
+            "common.password.wrong",
+            "common.run.locked",
+            "common.run.not_in_place",
+            "ui.plans.delete_other_computer",
+            "ui.plans.no_snapshot",
+            "ui.plans.other_computer_hint",
+            "ui.plans.run_busy",
+            "ui.plans.run_cancelled",
+            "ui.plans.run_elsewhere",
+            "ui.plans.run_no_password",
+            "ui.plans.run_no_restic",
+            "ui.plans.run_other_computer",
+            "ui.plans.run_wrong_environment",
+            "ui.plans.run_wrong_kept",
+            "ui.snapshots.unknown",
+            "ui.update.restart_while_running",
+        ] {
+            let said = |locale: &str| t!(key, locale = locale).to_string();
+            assert!(said("en").contains(' '), "{key}");
+            assert!(
+                said("de").contains(' ') && said("de") != said("en"),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_password_that_is_not_kept_says_whether_the_repository_was_created() {
+        for created in [true, false] {
+            let response = ErrorResponse::from(RunError::PasswordNotStored {
+                created,
+                uncertain: true,
+            });
+            assert_eq!(first(&response)["data"], json!({ "created": created }));
+            assert!(response.text().contains(&*t!("common.password.uncertain")));
+        }
+    }
+
+    #[test]
+    fn a_plan_of_another_computer_says_what_was_refused() {
+        let other = || PlanError::OtherComputer {
+            host: "annas-server".to_string(),
+        };
+        let saved = plan_not_saved(other());
+        let deleted = plan_not_deleted(other());
+        assert!(saved.has(codes::OTHER_COMPUTER) && deleted.has(codes::OTHER_COMPUTER));
+        assert!(saved.text().contains("edit a plan of annas-server"));
+        assert!(deleted.text().contains("delete a plan of annas-server"));
+        assert!(plan_not_saved(PlanError::ExcludesUnsupported).has(codes::EXCLUDES_UNSUPPORTED));
+        assert!(plan_not_saved(PlanError::Api(ApiError::SignedOut)).has(api_codes::SIGNED_OUT));
+    }
+
+    #[test]
+    fn a_run_whose_older_snapshots_stay_is_done_with_the_error_of_it() {
+        let json = |summary: RunSummary| serde_json::to_value(RunResponse::from(summary)).unwrap();
+        let summary = RunSummary {
+            files_new: 2,
+            ..RunSummary::default()
+        };
+        let done = json(summary.clone());
+        assert_eq!(
+            (&done["filesNew"], &done["expireFailed"]),
+            (&json!(2), &Value::Null)
+        );
+        let signed_out = json(RunSummary {
+            expire_failed: Some(ApiError::SignedOut.into()),
+            ..summary
+        });
+        assert_eq!(signed_out["filesNew"], 2);
+        assert_eq!(
+            signed_out["expireFailed"]["errors"][0]["code"],
+            "app.signed_out"
+        );
+    }
+
+    /// the forms show an error of the api at its field by its code, the instance has each of them
+    /// (`backend.restic` of texts.yml)
+    #[test]
+    fn the_forms_name_only_codes_the_instance_has() {
+        let texts = include_str!("../../../../i18n/texts.yml");
+        let backend = texts.split("\nbackend:\n").nth(1).unwrap();
+        let restic = backend.split("\n  restic:\n").nth(1).unwrap();
+        let known: Vec<&str> = restic
+            .lines()
+            .take_while(|line| line.starts_with("    "))
+            .filter_map(|line| line.strip_prefix("    ")?.split(':').next())
+            .filter(|key| !key.starts_with(' '))
+            .collect();
+        let mut found = 0;
+        for source in [
+            include_str!("../../../ui/plans.js"),
+            include_str!("../../../ui/repositories.js"),
+        ] {
+            for code in source.split("'restic.").skip(1) {
+                let code = code.split('\'').next().unwrap();
+                assert!(known.contains(&code), "restic.{code} is no code of the api");
+                found += 1;
+            }
+        }
+        assert!(found >= 11, "{found} codes found");
+    }
+}

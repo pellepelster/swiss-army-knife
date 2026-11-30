@@ -100,15 +100,15 @@ fn knows_excludes(plan: &Value) -> bool {
     !plan["excludes"].is_null() || !plan["excludeCaches"].is_null()
 }
 
-/// why a backup plan was not saved or deleted; the page gets an error of the api as from every other call
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+/// why a backup plan was not saved or deleted
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanError {
     /// the instance is from before the excludes
     ExcludesUnsupported,
     /// the backup plan is one of another computer (BACKUP-5)
-    OtherComputer { host: String },
-    #[serde(untagged)]
+    OtherComputer {
+        host: String,
+    },
     Api(ApiError),
 }
 
@@ -232,12 +232,6 @@ mod tests {
             some.failure(None, ApiError::SignedOut),
             PlanError::Api(ApiError::SignedOut)
         );
-        // the page tells them apart by their kind
-        assert_eq!(
-            json!(unsupported),
-            json!({ "kind": "excludes_unsupported" })
-        );
-        assert_eq!(json!(api), json!(malformed()));
     }
 
     /// a session at a mock instance that has the plan 3 of the computer `host`
@@ -309,10 +303,6 @@ mod tests {
         }
         assert_eq!(delete(&sessions, 3).await, Err(refused.clone()));
         assert_eq!(writes(&server).await, []);
-        assert_eq!(
-            json!(refused),
-            json!({ "kind": "other_computer", "host": other })
-        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
