@@ -9,6 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,7 +19,7 @@ use crate::address::{Address, secure};
 use crate::api::ApiError;
 use crate::encoding::random_base64;
 use crate::loopback::{Pages, START_PATH, wait};
-use crate::secrets::{OnFailure, Secrets};
+use crate::secrets::{NO_KEYCHAIN, OnFailure, Secrets, StoreError};
 use rust_i18n::t;
 use zeroize::Zeroizing;
 
@@ -63,6 +64,9 @@ pub enum LoginError {
     OtherUser,
     /// the start page was asked for twice: another program may have the state, the sign-in ends
     Interfered,
+    /// it was cancelled, but its token could not be removed from the keychain: the next start may
+    /// take it up. `logout` tries again
+    Kept(String),
     /// the instance did not answer as expected
     Failed(String),
 }
@@ -81,6 +85,7 @@ impl LoginError {
             LoginError::Refused => "refused",
             LoginError::Interfered => "interfered",
             LoginError::OtherUser => "other_user",
+            LoginError::Kept(_) => "kept",
             LoginError::Failed(_) => "failed",
         }
     }
@@ -91,6 +96,7 @@ impl LoginError {
             LoginError::Listener(detail)
             | LoginError::Random(detail)
             | LoginError::Browser(detail)
+            | LoginError::Kept(detail)
             | LoginError::Failed(detail) => Some(detail),
             _ => None,
         }
@@ -154,6 +160,9 @@ pub struct SessionManager {
     client: reqwest::Client,
     /// none keeps the session in memory only
     secrets: Option<Secrets>,
+    /// the addresses whose token the keychain has, or may have: one that was read or written there
+    /// and one that could not be removed. A sign-out removes them all, also without a session
+    kept: Mutex<BTreeSet<String>>,
     /// whether the url the browser is started with has a secret (`START_SECRET`)
     start_secret: bool,
 }
@@ -193,6 +202,7 @@ impl SessionManager {
                 .build()
                 .expect("a client of reqwest"),
             secrets: None,
+            kept: Mutex::default(),
             start_secret: START_SECRET,
         }
     }
@@ -227,6 +237,7 @@ impl SessionManager {
         }) else {
             return Ok(None);
         };
+        self.set_kept(&address, true);
         let api = self
             .api(&address)
             .await
@@ -236,7 +247,7 @@ impl SessionManager {
         }
         match self.take_up(address.clone(), api, token.clone()).await {
             Err(RestoreError::Expired) => {
-                self.forget_token(&address, token).await;
+                self.forget_refused(&address, token).await;
                 Err(RestoreError::Expired)
             }
             taken => taken.map(Some),
@@ -289,23 +300,65 @@ impl SessionManager {
         Ok(user)
     }
 
-    /// removes the session the keychain has of `address`, e.g. of an instance no longer known
-    pub async fn forget(&self, address: &Address) {
-        if let Some(secrets) = &self.secrets
-            && let Err(error) = secrets.remove(address.as_str()).await
-        {
-            keychain_failed(&error);
+    /// removes the tokens the keychain has of `addresses`, e.g. of instances no longer known. After
+    /// one that could not be removed no other is tried, each could wait for the keychain: they all
+    /// stay for the next sign-out (`logout`)
+    pub async fn forget(&self, addresses: Vec<Address>) -> Result<(), String> {
+        let Some(secrets) = &self.secrets else {
+            return Ok(());
+        };
+        let mut failed = None;
+        for address in &addresses {
+            if failed.is_none() {
+                let removed = secrets.remove(address.as_str()).await;
+                failed = self.removed(address, removed).err();
+            } else {
+                self.set_kept(address, true);
+            }
         }
+        failed.map_or(Ok(()), Err)
     }
 
-    /// removes the token the instance refused from the keychain, never another one: a sign-in keeps
+    /// removes `token` from the keychain, never another one: another sign-in at the address keeps
     /// its token there before its session is the current one
-    async fn forget_token(&self, address: &Address, token: Zeroizing<String>) {
-        if let Some(secrets) = &self.secrets
-            && let Err(error) = secrets.remove_if(address.as_str(), token).await
-        {
-            keychain_failed(&error);
+    async fn forget_token(
+        &self,
+        address: &Address,
+        token: Zeroizing<String>,
+    ) -> Result<(), String> {
+        let Some(secrets) = &self.secrets else {
+            return Ok(());
+        };
+        let removed = secrets.remove_if(address.as_str(), token).await;
+        self.removed(address, removed)
+    }
+
+    /// `forget_token` of a token the instance refused: one that stays signs in nobody
+    async fn forget_refused(&self, address: &Address, token: Zeroizing<String>) {
+        let _ = self.forget_token(address, token).await;
+    }
+
+    /// what the removal of the token of `address` says. A computer without a keychain has none to
+    /// remove, unless the keychain was there before
+    fn removed(&self, address: &Address, removed: Result<(), String>) -> Result<(), String> {
+        let Err(error) = removed else {
+            self.set_kept(address, false);
+            return Ok(());
+        };
+        eprintln!("a sign-in was not removed from the keychain: {error}");
+        if error == NO_KEYCHAIN && !self.kept.lock().unwrap().contains(address.as_str()) {
+            return Ok(());
         }
+        self.set_kept(address, true);
+        Err(error)
+    }
+
+    fn set_kept(&self, address: &Address, kept: bool) {
+        let mut addresses = self.kept.lock().unwrap();
+        match kept {
+            true => addresses.insert(address.as_str().to_string()),
+            false => addresses.remove(address.as_str()),
+        };
     }
 
     /// signs in at `address` through the browser, which `open` opens on the url it is given (the
@@ -430,8 +483,15 @@ impl SessionManager {
             let stored = secrets
                 .store(address.as_str(), session_token.clone(), OnFailure::Remove)
                 .await;
-            if let Err(error) = stored {
+            if let Err(error) = &stored {
                 keychain_failed(error.cause());
+            }
+            match stored {
+                Ok(()) => self.set_kept(&address, true),
+                Err(StoreError::NotStored(_)) => self.set_kept(&address, false),
+                // without a keychain there is nothing, else one of before may still be there
+                Err(StoreError::Uncertain(cause)) if cause.starts_with(NO_KEYCHAIN) => {}
+                Err(StoreError::Uncertain(_)) => self.set_kept(&address, true),
             }
         }
         {
@@ -450,9 +510,12 @@ impl SessionManager {
                 return Ok(signed_in);
             }
         }
-        // stopped while the token went to the keychain: it goes again
-        self.forget(&address).await;
-        Err(LoginError::Cancelled)
+        // stopped while the token went to the keychain: it goes again, not the one of another sign-in
+        // at the address that ended meanwhile
+        match self.forget_token(&address, session_token).await {
+            Ok(()) => Err(LoginError::Cancelled),
+            Err(error) => Err(LoginError::Kept(error)),
+        }
     }
 
     /// stops the sign-in that waits for the browser
@@ -462,13 +525,20 @@ impl SessionManager {
         }
     }
 
-    /// forgets the session, in memory and in the keychain, and stops a sign-in that waits
-    pub async fn logout(&self) {
+    /// forgets the session, in memory and in the keychain, with every other token that may be there
+    /// (`kept`), and stops a sign-in that waits. The session in memory is gone either way; an error
+    /// says why a token may still be in the keychain, the next call tries again
+    pub async fn logout(&self) -> Result<(), String> {
         self.cancel();
         let session = self.session.lock().unwrap().take();
-        if let Some(session) = session {
-            self.forget(&session.address).await;
-        }
+        let mut addresses: Vec<Address> =
+            session.map(|session| session.address).into_iter().collect();
+        let kept = self.kept.lock().unwrap().clone();
+        addresses.extend(kept.iter().filter_map(|kept| Address::parse(kept).ok()));
+        // the one of the session first, each once
+        let mut seen = BTreeSet::new();
+        addresses.retain(|address| seen.insert(address.as_str().to_string()));
+        self.forget(addresses).await
     }
 
     /// the instance refused a request of the session `id` (401): it is forgotten, in memory and in
@@ -485,7 +555,7 @@ impl SessionManager {
             }
         };
         if let Some(ended) = ended {
-            self.forget_token(&ended.address, ended.token).await;
+            self.forget_refused(&ended.address, ended.token).await;
         }
         // a sign-in may have ended meanwhile
         self.session.lock().unwrap().is_none()

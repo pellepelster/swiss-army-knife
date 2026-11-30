@@ -278,7 +278,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_late_401_after_a_sign_out_is_signed_out() {
         let (sessions, server, secrets) = signed_in_with().await;
-        let answer = refused_late(&sessions, &server, sessions.logout()).await;
+        let answer = refused_late(&sessions, &server, async {
+            sessions.logout().await.unwrap()
+        })
+        .await;
         assert_eq!(answer, Err(ApiError::SignedOut));
         assert_eq!(kept(&secrets, &server), None);
     }

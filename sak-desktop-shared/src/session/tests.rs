@@ -183,7 +183,7 @@ async fn the_browser_hands_the_token_back_and_the_app_exchanges_it_with_its_veri
         format!("{}/api/v1/auth/who-am-i", server.uri())
     );
     assert_eq!(request.headers()["authorization"], "Bearer session-token");
-    manager.logout().await;
+    manager.logout().await.unwrap();
     assert_eq!(manager.user(), None);
     assert!(
         manager
@@ -430,7 +430,7 @@ async fn a_sign_out_while_the_token_is_exchanged_leaves_no_session_and_nothing_i
     let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
     let (result, ()) = tokio::join!(sign_in(&manager, &server), async {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        manager.logout().await;
+        manager.logout().await.unwrap();
     });
     assert_eq!(result, Err(LoginError::Cancelled));
     assert_eq!(manager.user(), None);
@@ -490,7 +490,7 @@ async fn a_refused_session_cancels_no_sign_in_that_waits_a_sign_out_does() {
     *manager.pending.lock().unwrap() = Some(waiting.clone());
     assert!(manager.refused(SessionId::next()).await);
     assert!(!waiting.load(Ordering::SeqCst));
-    manager.logout().await;
+    manager.logout().await.unwrap();
     assert!(waiting.load(Ordering::SeqCst));
 }
 
@@ -514,7 +514,7 @@ async fn a_sign_in_is_kept_in_the_keychain_and_taken_up_by_the_next_start() {
     assert_eq!(next.user(), Some(user));
     assert!(next.request(reqwest::Method::GET, "auth/who-am-i").is_ok());
 
-    next.logout().await;
+    next.logout().await.unwrap();
     assert_eq!(kept(&secrets, &server), None);
     let after = SessionManager::new(Secrets::new(secrets), LOGIN_TIMEOUT);
     assert_eq!(
@@ -612,7 +612,7 @@ async fn without_a_keychain_the_session_is_in_memory_only() {
         manager.restore(address(&server), api_of(&server)).await,
         Ok(None)
     );
-    manager.logout().await;
+    manager.logout().await.unwrap();
     assert_eq!(manager.user(), None);
 }
 
@@ -662,4 +662,203 @@ async fn a_redirect_is_not_followed() {
         Err(LoginError::NoInstance)
     );
     assert!(elsewhere.received_requests().await.unwrap().is_empty());
+}
+
+use crate::secrets::SecretPlace;
+
+/// a keychain whose operations fail with `error` while there is one; it counts them
+#[derive(Default)]
+struct Keys {
+    memory: crate::secrets::Memory,
+    error: Mutex<Option<&'static str>>,
+    removals: AtomicU64,
+}
+
+impl Keys {
+    fn fail(&self, error: Option<&'static str>) {
+        *self.error.lock().unwrap() = error;
+    }
+
+    fn works(&self) -> Result<(), String> {
+        self.error
+            .lock()
+            .unwrap()
+            .map_or(Ok(()), |error| Err(error.to_string()))
+    }
+
+    fn token(&self, server: &MockServer) -> Option<String> {
+        self.memory
+            .read(address(server).as_str())
+            .unwrap()
+            .map(|token| token.to_string())
+    }
+}
+
+impl crate::secrets::SecretPlace for Keys {
+    fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
+        self.works()?;
+        self.memory.read(account)
+    }
+
+    fn write(&self, account: &str, secret: &str) -> Result<(), String> {
+        self.works()?;
+        self.memory.write(account, secret)
+    }
+
+    fn remove(&self, account: &str) -> Result<(), String> {
+        self.removals.fetch_add(1, Ordering::SeqCst);
+        self.works()?;
+        self.memory.remove(account)
+    }
+}
+
+fn manager_of(keys: &Arc<Keys>) -> SessionManager {
+    SessionManager::new(Secrets::new(keys.clone()), LOGIN_TIMEOUT)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_that_leaves_its_token_says_so_and_the_next_one_removes_it() {
+    let server = instance(session_token()).await;
+    // also when the keychain is gone: the token was there before
+    for error in ["locked", NO_KEYCHAIN] {
+        let keys = Arc::new(Keys::default());
+        let manager = manager_of(&keys);
+        sign_in(&manager, &server).await.unwrap();
+        keys.fail(Some(error));
+        for _ in 0..2 {
+            assert_eq!(manager.logout().await, Err(error.to_string()));
+            // signed out all the same
+            assert_eq!(manager.user(), None);
+            assert_eq!(keys.token(&server).as_deref(), Some("session-token"));
+        }
+        keys.fail(None);
+        assert_eq!(manager.logout().await, Ok(()));
+        assert_eq!(keys.token(&server), None);
+        // nothing is left to remove
+        let removals = keys.removals.load(Ordering::SeqCst);
+        assert_eq!(manager.logout().await, Ok(()));
+        assert_eq!(keys.removals.load(Ordering::SeqCst), removals);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_fails_only_where_a_token_can_be_left() {
+    let server = instance(session_token()).await;
+    for (error, left) in [(NO_KEYCHAIN, false), ("locked", true)] {
+        let keys = Arc::new(Keys::default());
+        keys.memory
+            .write(address(&server).as_str(), "token of another user")
+            .unwrap();
+        keys.fail(Some(error));
+        let manager = manager_of(&keys);
+        // in memory only
+        sign_in(&manager, &server).await.unwrap();
+        assert_eq!(manager.logout().await.is_err(), left, "{error}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_of_an_instance_that_did_not_answer_goes_with_the_sign_out() {
+    let silent = MockServer::start().await;
+    let server = instance(session_token()).await;
+    let keys = Arc::new(Keys::default());
+    keys.memory
+        .write(address(&silent).as_str(), "kept")
+        .unwrap();
+    let manager = manager_of(&keys);
+    let restored = manager.restore(address(&silent), api_of(&silent)).await;
+    assert_eq!(restored, Err(RestoreError::Unreachable));
+    assert_eq!(keys.token(&silent).as_deref(), Some("kept"));
+
+    // with the one of a session at another instance, or without a session
+    sign_in(&manager, &server).await.unwrap();
+    assert_eq!(manager.logout().await, Ok(()));
+    assert_eq!(keys.token(&silent), None);
+    assert_eq!(keys.token(&server), None);
+}
+
+#[tokio::test]
+async fn one_token_that_can_not_be_removed_ends_the_removal_and_all_go_with_the_next() {
+    let keys = Arc::new(Keys::default());
+    let addresses: Vec<Address> = (0..20)
+        .map(|n| Address::parse(&format!("sak{n}.example.org")).unwrap())
+        .collect();
+    for address in &addresses {
+        keys.memory.write(address.as_str(), "token").unwrap();
+    }
+    let manager = manager_of(&keys);
+    keys.fail(Some("the keychain did not answer"));
+    assert!(manager.forget(addresses.clone()).await.is_err());
+    // each could wait for the keychain
+    assert_eq!(keys.removals.load(Ordering::SeqCst), 1);
+    keys.fail(None);
+    assert_eq!(manager.logout().await, Ok(()));
+    assert!(keys.memory.tokens.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cancelled_sign_in_takes_only_its_own_token_away_and_says_when_it_stays() {
+    let server = MockServer::start().await;
+    let (here, api) = (
+        address(&server),
+        Url::parse(&api_of(&server).unwrap()).unwrap(),
+    );
+    let user: User = serde_json::from_value(serde_json::json!({
+        "username": "anna@example.org", "name": null, "expiresAt": null, "roles": []
+    }))
+    .unwrap();
+
+    /// a keychain where something happens once the token was read back, so it is kept, and before
+    /// the sign-in sees its cancel
+    struct Between(Keys, Mutex<Option<fn(&Keys, &str)>>);
+    impl SecretPlace for Between {
+        fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
+            let read = self.0.read(account);
+            if let Some(happens) = self.1.lock().unwrap().take() {
+                happens(&self.0, account);
+            }
+            read
+        }
+        fn write(&self, account: &str, secret: &str) -> Result<(), String> {
+            self.0.write(account, secret)
+        }
+        fn remove(&self, account: &str) -> Result<(), String> {
+            self.0.remove(account)
+        }
+    }
+
+    let nothing: fn(&Keys, &str) = |_, _| {};
+    let newer: fn(&Keys, &str) = |keys, account| keys.write(account, "newer").unwrap();
+    let locked: fn(&Keys, &str) = |keys, _| keys.fail(Some("locked"));
+    for (happens, expected, left) in [
+        (nothing, LoginError::Cancelled, None),
+        (newer, LoginError::Cancelled, Some("newer")),
+        (
+            locked,
+            LoginError::Kept("locked".to_string()),
+            Some("cancelled"),
+        ),
+    ] {
+        let keys = Arc::new(Between(Keys::default(), Mutex::new(Some(happens))));
+        let manager = SessionManager::new(Secrets::new(keys.clone()), LOGIN_TIMEOUT);
+        let token = Zeroizing::new("cancelled".to_string());
+        let ended = manager
+            .begin(
+                here.clone(),
+                api.clone(),
+                token,
+                user.clone(),
+                &AtomicBool::new(true),
+            )
+            .await;
+        assert_eq!(ended, Err(expected));
+        assert_eq!(manager.user(), None);
+        assert_eq!(keys.0.token(&server).as_deref(), left);
+        // the next sign-out removes the one that could not be
+        if left == Some("cancelled") {
+            keys.0.fail(None);
+            assert_eq!(manager.logout().await, Ok(()));
+            assert_eq!(keys.0.token(&server), None);
+        }
+    }
 }

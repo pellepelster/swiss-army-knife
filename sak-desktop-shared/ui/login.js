@@ -1,13 +1,16 @@
 // the sign-in of a desktop app, the same in each (the commands of sak-desktop-shared/src/window.rs):
 // the icon, the title and the intro of the app above the SAK address and the button that signs in
 // through the browser. The view builds itself into the body on its first show
-import { errorText } from './errors.js';
+import { confirmAction } from './confirm-dialog.js';
+import { errorOf, errorText } from './errors.js';
 import { Channel, element, invoke, setFailure, setStatus, show, text } from './views.js';
 
 let view = null;
 let options = null;
 // a sign-in waits for the browser
 let signingIn = false;
+// a sign-out waits for the keychain, or asks whether to try again
+let signingOut = false;
 
 function build() {
   const address = element('input', {
@@ -44,10 +47,10 @@ function build() {
   ]);
   document.body.append(main);
 
-  const waiting = (yes) => {
+  const waiting = (yes, cancellable = yes) => {
     submit.disabled = yes;
     address.disabled = yes;
-    cancel.hidden = !yes;
+    cancel.hidden = !cancellable;
   };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -68,6 +71,7 @@ function build() {
       waiting(false);
       setFailure(status, errorText(error));
       address.focus();
+      if (errorOf(error, 'app.sign_out_failed')) await leave(error);
     }
   });
   cancel.addEventListener('click', () => invoke('cancel_login'));
@@ -77,10 +81,10 @@ function build() {
 // shows the sign-in: `title` and `intro` are the keys of texts of the app, `onSignedIn` gets the
 // user (who-am-i) once the browser came back. The address is the one signed in at last, `failure`
 // a text that says why the sign-in shows. One that waits for the browser stays as it is, with its
-// cancel: an answer to an older call can come then (DA-44)
+// cancel: an answer to an older call can come then (DA-44). So does a sign-out
 export async function showLogin({ title, intro, onSignedIn }, failure = '') {
   options = { onSignedIn };
-  if (signingIn) return;
+  if (signingIn || signingOut) return;
   view ??= build();
   view.title.textContent = text(title);
   view.intro.textContent = text(intro);
@@ -111,9 +115,47 @@ export async function startSession(login) {
   }
 }
 
-// forgets the session
-export function signOut() {
-  return invoke('logout');
+// forgets the session and shows the sign-in at once: the keychain can take a while. When the sign-in
+// may still be in the keychain, it says so and offers to try again
+export async function signOut(login) {
+  try {
+    await showLogin(login);
+  } finally {
+    await leave();
+  }
+}
+
+// `failure` is the one of a sign-out, or of a cancelled sign-in, before; none to begin with one
+async function leave(failure = null) {
+  if (signingOut) return;
+  signingOut = true;
+  let failed = failure;
+  let again = true;
+  while (again) {
+    if (failed) {
+      setFailure(view.status, errorText(failed));
+      again = await confirmAction({
+        title: text('ui.login.sign_out_title'),
+        message: errorText(failed),
+        action: text('ui.login.try_again'),
+        cancel: text('ui.login.not_now'),
+      });
+      if (!again) break;
+    }
+    view.waiting(true, false);
+    setStatus(view.status, text('ui.login.signing_out'));
+    try {
+      await invoke('logout');
+      failed = null;
+      again = false;
+      setStatus(view.status, '');
+    } catch (error) {
+      failed = error;
+    }
+    view.waiting(false);
+  }
+  signingOut = false;
+  view.address.focus();
 }
 
 // the name the apps show for the user: the name an admin gave, else the address; the admin of the

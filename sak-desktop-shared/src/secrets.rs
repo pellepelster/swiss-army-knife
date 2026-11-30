@@ -56,6 +56,9 @@ fn with_deadline<T>(operation: impl FnOnce() -> T) -> T {
     operation()
 }
 
+/// the error of a place on a computer that has none: nothing can be kept there
+pub const NO_KEYCHAIN: &str = "no keychain";
+
 /// where secrets are, by their account. `Secrets` is the way to change one: these operations check
 /// nothing
 pub trait SecretPlace: Send + Sync {
@@ -194,6 +197,12 @@ impl Secrets {
             changing: Arc::default(),
             locks: None,
         }
+    }
+
+    /// the sign-ins of the app of `identifier`, for its window and its command line
+    pub fn of_sessions(identifier: &str) -> Self {
+        Secrets::new(Arc::new(Keychain::new(identifier, ADDRESS)))
+            .with_locks(crate::cli::config_dir(identifier).join("locks"))
     }
 
     /// also one change of an entry at a time among the processes of the user, by a file in `locks`
@@ -402,7 +411,7 @@ impl SecretPlace for Memory {
 impl Memory {
     fn fails(&self) -> Result<(), String> {
         if self.failing {
-            Err("no keychain".to_string())
+            Err(NO_KEYCHAIN.to_string())
         } else {
             Ok(())
         }

@@ -5,11 +5,10 @@
 use crate::address::Address;
 use crate::instances::{FILE_NAME, InstanceStore};
 use crate::loopback::Pages;
-use crate::response::{ErrorResponse, codes};
-use crate::secrets::{ADDRESS, Keychain, Secrets};
+use crate::response::{ErrorResponse, api_codes, codes};
+use crate::secrets::Secrets;
 use crate::session::{LOGIN_TIMEOUT, LoginError, SessionManager, User, restore_message};
 use rust_i18n::t;
-use std::sync::Arc;
 use tauri::ipc::Channel;
 use tauri::{Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -24,7 +23,7 @@ pub fn instance_store<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<I
 /// the sessions of the app, kept in the keychain of the system under its identifier
 pub fn session_manager<R: tauri::Runtime>(app: &tauri::App<R>) -> SessionManager {
     SessionManager::new(
-        Secrets::new(Arc::new(Keychain::new(&app.config().identifier, ADDRESS))),
+        Secrets::of_sessions(&app.config().identifier),
         LOGIN_TIMEOUT,
     )
 }
@@ -89,22 +88,19 @@ pub async fn login(
         .map_err(|error| login_failed(&error))?;
     // the window shows one instance: the tokens the keychain still has of the others go, the
     // user could not sign out of them (SEC-35)
-    for other in instances.addresses() {
-        if other != address.as_str() {
-            if let Ok(other) = Address::parse(&other) {
-                sessions.forget(&other).await;
-            }
-        }
-    }
+    let mut others = instances.addresses();
+    others.retain(|other| other != address.as_str());
+    let mut others: Vec<Address> = others
+        .iter()
+        .filter_map(|other| Address::parse(other).ok())
+        .collect();
     // signed in all the same, the address is typed again next time
     match instances.remember(&address, &api) {
-        Ok(dropped) => {
-            for address in dropped {
-                sessions.forget(&address).await;
-            }
-        }
+        Ok(dropped) => others.extend(dropped),
         Err(error) => eprintln!("the SAK address was not remembered: {error}"),
     }
+    // one that could not be removed is tried again, and said, at the sign-out
+    let _ = sessions.forget(others).await;
     Ok(user)
 }
 
@@ -114,11 +110,21 @@ pub fn cancel_login(sessions: State<'_, SessionManager>) {
     sessions.cancel();
 }
 
-/// forgets the session, in memory and in the keychain
+/// forgets the session, in memory and in the keychain. After an error it is gone in memory, and the
+/// call can be made again for the keychain
 #[tauri::command]
 pub async fn logout(sessions: State<'_, SessionManager>) -> Result<(), ErrorResponse> {
-    sessions.logout().await;
-    Ok(())
+    sessions
+        .logout()
+        .await
+        .map_err(|error| sign_out_failed(&error))
+}
+
+fn sign_out_failed(error: &str) -> ErrorResponse {
+    ErrorResponse::new(
+        api_codes::SIGN_OUT_FAILED,
+        t!("ui.login.sign_out_failed", error = error),
+    )
 }
 
 /// what the browser shows when it comes back to the app named `app`
@@ -140,7 +146,11 @@ pub fn pages(app: &str) -> Pages {
 }
 
 fn login_failed(error: &LoginError) -> ErrorResponse {
-    ErrorResponse::new(codes::LOGIN_FAILED, message(error))
+    let code = match error {
+        LoginError::Kept(_) => api_codes::SIGN_OUT_FAILED,
+        _ => codes::LOGIN_FAILED,
+    };
+    ErrorResponse::new(code, message(error))
 }
 
 /// the text of a sign-in that failed
@@ -168,6 +178,7 @@ mod tests {
             LoginError::Refused,
             LoginError::Interfered,
             LoginError::OtherUser,
+            LoginError::Kept("locked".to_string()),
             LoginError::Failed("500".to_string()),
         ] {
             let key = format!("ui.login.error.{}", error.kind());
@@ -176,6 +187,16 @@ mod tests {
                 assert!(message(&error).contains(detail), "{key}");
             }
         }
+    }
+
+    #[test]
+    fn a_sign_in_that_may_still_be_in_the_keychain_can_be_tried_again() {
+        let kept = LoginError::Kept("locked".to_string());
+        for error in [login_failed(&kept), sign_out_failed("locked")] {
+            assert!(error.has(api_codes::SIGN_OUT_FAILED));
+            assert!(error.text().contains("locked"), "{}", error.text());
+        }
+        assert!(login_failed(&LoginError::Cancelled).has(codes::LOGIN_FAILED));
     }
 
     #[test]

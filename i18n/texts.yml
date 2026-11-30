@@ -2803,6 +2803,13 @@ desktop_shared:
       restart: { en: "Restart", de: "Neu starten" }
       restart_hint: { en: "Restart to use %{app} %{version}.", de: "Starte neu, um %{app} %{version} zu verwenden." }
     login:
+      signing_out: { en: "Signing out…", de: "Abmeldung läuft…" }
+      sign_out_title: { en: "The sign-in may still be in the keychain", de: "Die Anmeldung ist vielleicht noch im Schlüsselbund" }
+      sign_out_failed:
+        en: "You are signed out, but the sign-in could not be removed from the keychain. The app may sign in again at its next start. Error: %{error}"
+        de: "Du bist abgemeldet, aber die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden. Die App meldet sich beim nächsten Start vielleicht wieder an. Fehler: %{error}"
+      try_again: { en: "Try again", de: "Erneut versuchen" }
+      not_now: { en: "Not now", de: "Nicht jetzt" }
       # an answer to a call of the session before, which the instance refused
       signed_in_again: { en: "You signed in again in the meantime. Try again.", de: "Du hast dich inzwischen neu angemeldet. Versuche es erneut." }
       address: { en: "SAK address", de: "SAK-Adresse" }
@@ -2845,6 +2852,9 @@ desktop_shared:
           de: "Das System hat keine Zufallszahlen für eine sichere Anmeldung geliefert: %{error}"
         browser: { en: "The browser did not open: %{error}", de: "Der Browser ließ sich nicht öffnen: %{error}" }
         cancelled: { en: "The sign-in was cancelled.", de: "Die Anmeldung wurde abgebrochen." }
+        kept:
+          en: "The sign-in was cancelled, but it may still be in the keychain: %{error}"
+          de: "Die Anmeldung wurde abgebrochen, ist aber vielleicht noch im Schlüsselbund: %{error}"
         timed_out:
           en: "The sign-in in the browser took too long. Sign in again."
           de: "Die Anmeldung im Browser hat zu lange gedauert. Melde dich erneut an."

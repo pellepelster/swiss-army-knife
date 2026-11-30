@@ -79,6 +79,14 @@ async fn fake_a_prompt_that_is_answered_too_late_writes_nothing() {
         Ok("fake"),
         "only in mise run desktop:test:keychain"
     );
+    let keychain = Arc::new(Keychain::new("io.pelle.sak.test", "address"));
+    let read = || {
+        let keychain = keychain.clone();
+        tokio::task::spawn_blocking(move || keychain.read(ACCOUNT))
+    };
+    // a d-bus without a keychain
+    assert_eq!(read().await.unwrap(), Err(NO_KEYCHAIN.to_string()));
+
     let (prompts, secrets_given) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let service = zbus::connection::Builder::session()
         .unwrap()
@@ -99,7 +107,6 @@ async fn fake_a_prompt_that_is_answered_too_late_writes_nothing() {
             .await
             .unwrap();
     };
-    let keychain = Arc::new(Keychain::new("io.pelle.sak.test", "address"));
     let write = || {
         let keychain = keychain.clone();
         tokio::task::spawn_blocking(move || keychain.write(ACCOUNT, "secret"))

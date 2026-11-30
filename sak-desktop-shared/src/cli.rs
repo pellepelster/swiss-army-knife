@@ -6,10 +6,9 @@
 use crate::address::Address;
 use crate::api::ApiError;
 use crate::instances::{FILE_NAME, InstanceStore};
-use crate::secrets::{ADDRESS, Keychain, Secrets};
+use crate::secrets::Secrets;
 use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// whether the arguments ask for the command line: a word (a command, a mistyped one too, which
 /// clap answers with its usage error), help or the version as the first argument. Nothing, or
@@ -73,10 +72,7 @@ pub async fn session(
     }
     let instances = InstanceStore::new(config_dir(identifier).join(FILE_NAME));
     let address = instances.last().ok_or(SessionError::NotSignedIn)?;
-    let sessions = SessionManager::new(
-        Secrets::new(Arc::new(Keychain::new(identifier, ADDRESS))),
-        LOGIN_TIMEOUT,
-    );
+    let sessions = SessionManager::new(Secrets::of_sessions(identifier), LOGIN_TIMEOUT);
     match sessions
         .restore(address.clone(), instances.api(&address))
         .await

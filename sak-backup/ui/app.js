@@ -14,10 +14,6 @@ const menuToggle = document.getElementById('user-menu-toggle');
 
 const LOGIN = { title: 'ui.title', intro: 'ui.intro', onSignedIn: showShell };
 
-function login() {
-  showLogin(LOGIN);
-}
-
 // who is signed in where, admin is a user of every instance; null while nobody is. When the instance
 // is not known it is someone else each time
 let signedIn = null;
@@ -106,9 +102,8 @@ menu(menuToggle, document.getElementById('user-menu'));
 
 const signOutEntry = document.getElementById('sign-out');
 signOutEntry.addEventListener('click', async () => {
-  await signOut();
   signedIn = null;
-  login();
+  await signOut(LOGIN);
 });
 
 // a run goes on with the access of its user: no sign-out before it is over (UX-8)

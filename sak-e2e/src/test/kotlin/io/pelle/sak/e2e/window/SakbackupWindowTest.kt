@@ -690,6 +690,103 @@ class SakbackupWindowTest {
         }
     }
 
+    // a sign-out that waits until the test answers it (__sakOut), the first page has an answer that
+    // comes late; `answers` are more answers of rust
+    private fun signOut(
+        answers: String = "",
+        test: (com.microsoft.playwright.Page) -> Unit,
+    ) = browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+        context.answering(
+            """
+            (() => {
+              const { invoke } = window.__TAURI__.core;
+              const error = (message) => ({ errors: [{ code: 'app.sign_out_failed', message }] });
+              window.__sakOuts = [];
+              return {
+                repositories: () => new Promise((resolve, reject) => { window.__sakLate ??= reject; }),
+                known_instances: async () => ['https://example.org'],
+                logout: () => new Promise((resolve, reject) => {
+                  window.__sakOuts.push({ done: () => resolve(null), fail: (message) => reject(error(message)) });
+                }),
+                $answers
+              };
+            })()
+            """.trimIndent(),
+        )
+        val page = context.openWindow()
+        page.waitForFunction("() => window.__sakLate !== undefined")
+        page.locator("#user-menu-toggle").click()
+        page.locator("#sign-out").click()
+        page.waitForFunction("() => window.__sakOuts.length === 1")
+        test(page)
+    }
+
+    private fun com.microsoft.playwright.Page.answerSignOut(
+        number: Int,
+        answer: String,
+    ) {
+        waitForFunction("number => window.__sakOuts.length === number", number)
+        evaluate("() => { window.__sakOuts.at(-1).$answer; }")
+    }
+
+    @Test
+    fun `a sign-out that may leave the sign-in in the keychain says so and can be tried again`() {
+        signOut { page ->
+            // at once, the keychain can take a while
+            assertThat(page.locator("#view-login")).isVisible()
+            assertThat(page.locator("#login-status")).hasText("Signing out…")
+            assertThat(page.locator("#login-submit")).isDisabled()
+            assertThat(page.locator("#login-cancel")).isHidden()
+            // a late answer of the session before changes nothing of it
+            page.evaluate("() => window.__sakLate(window.__sakErrors.signedOut)")
+            page.waitForTimeout(300.0)
+            assertThat(page.locator("#login-status")).hasText("Signing out…")
+            assertThat(page.locator("#login-submit")).isDisabled()
+
+            page.answerSignOut(1, "fail('It did not answer.')")
+            assertThat(page.locator("#confirm-dialog")).isVisible()
+            assertThat(page.locator("#confirm-dialog-message")).hasText("It did not answer.")
+            assertThat(page.locator("#confirm-dialog-submit")).hasText("Try again")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#login-status")).hasText("Signing out…")
+            page.answerSignOut(2, "done()")
+            assertThat(page.locator("#login-submit")).isEnabled()
+            assertThat(page.locator("#login-status")).hasText("")
+            assertThat(page.locator("#confirm-dialog")).isHidden()
+        }
+        // not now: what is left stays to be read, and a sign-in is possible
+        signOut { page ->
+            page.answerSignOut(1, "fail('It did not answer.')")
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(page.locator("#confirm-dialog")).isHidden()
+            assertThat(page.locator("#login-status")).hasText("It did not answer.")
+            assertThat(page.locator("#login-submit")).isEnabled()
+            assertThat(page.locator("#login-address")).hasValue("https://example.org")
+            assertThat(page.locator("#login-submit")).hasCount(1)
+        }
+    }
+
+    @Test
+    fun `a sign-out is made also when the sign-in screen can not show`() {
+        signOut("known_instances: async () => { throw new Error('broken'); },") { page ->
+            page.answerSignOut(1, "done()")
+        }
+    }
+
+    @Test
+    fun `a cancelled sign-in that may be in the keychain offers to remove it`() {
+        signOut("login: async () => { throw { errors: [{ code: 'app.sign_out_failed', message: 'It may still be there.' }] }; },") { page ->
+            page.answerSignOut(1, "done()")
+            assertThat(page.locator("#login-submit")).isEnabled()
+            page.locator("#login-submit").click()
+            assertThat(page.locator("#confirm-dialog-message")).hasText("It may still be there.")
+            page.locator("#confirm-dialog-submit").click()
+            page.answerSignOut(2, "done()")
+            assertThat(page.locator("#login-status")).hasText("")
+            assertThat(page.locator("#login-submit")).isEnabled()
+        }
+    }
+
     private data class SignIn(
         val user: String,
         val address: String,

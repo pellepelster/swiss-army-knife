@@ -118,20 +118,14 @@ limit of the skipped files with "and n more".
 
 ### Shared
 
-#### `DA-90` A sign-out can leave its token, and says nothing (read)
+#### `DA-90` A kept sign-in of an instance that does not answer cannot be removed at once (read)
 
-- `forget` and `forget_token` (`session.rs`) print a failed removal to the standard error only, which
-  `sakbackup.exe` does not have. The token is valid for up to 30 days.
-- `logout` forgets the token of the session in memory only. One kept for an instance that did not answer at the
-  start cannot be signed out.
-- A cancelled sign-in calls `forget(&address)`: it removes the token of a second sign-in at the same address that
-  ended meanwhile.
-- The entry of the session has no lock among the processes, the passwords have one.
-- On linux the entries that v0.1.78 wrote (with `username`) are not found, by decision. A sign-out and
-  `forget-password` cannot remove them either: the user deletes them.
+When the instance does not answer at the start, or names another api, the app shows the sign-in screen and keeps the
+sign-in in the keychain. The user can remove it only with a sign-in, at this or another instance, and a sign-out:
+the sign-in screen has no button for it.
 
-Fix: `forget` answers a `Result` that the window shows, with a button that tries again; `forget_token` for the
-cancelled sign-in; `with_locks` for the sessions.
+Fix: needs a decision. `DESKTOP-2` gives the sign-in screen one button, and `UX-8` lets no button be hidden. `logout`
+already removes such a sign-in without a session.
 
 #### `DA-91` The update on its edges (read; windows, suspected)
 

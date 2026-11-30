@@ -910,10 +910,23 @@ env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$wor
     kill "$keychain"
     exit "$code"
   ' sh "$program"
-# the fake one of the tests needs a d-bus without a keychain
+# the fake one of the tests needs a d-bus without a keychain, which starts none: no directory of
+# services
+cat > "$work/bus.conf" <<CONF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir=$work/run</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+CONF
 env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$work/data" \
   XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" SAK_TEST_KEYCHAIN=fake \
-  dbus-run-session -- "$program" --ignored fake_ --test-threads 1
+  dbus-run-session --config-file "$work/bus.conf" -- "$program" --ignored fake_ --test-threads 1
 '''
 
 # in docker: the vector configuration of the backend role, sak-backend as the role renders it

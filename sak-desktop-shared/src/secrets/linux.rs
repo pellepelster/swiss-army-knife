@@ -1,7 +1,7 @@
 //! the keychain of linux: an entry of the Secret Service (GNOME Keyring, KWallet, KeePassXC) is found
 //! by its attributes, the service and the account. Its label is only what the user sees
 
-use super::{Keychain, SecretPlace, time_left};
+use super::{Keychain, NO_KEYCHAIN, SecretPlace, time_left};
 use secret_service::{EncryptionType, Error, Item, SecretService};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -17,6 +17,18 @@ const PROMPT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 12
 
 const NO_ANSWER: &str = "the keychain did not answer";
 
+/// what d-bus answers when no program has the Secret Service and it can start none
+const NO_SERVICE: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+
+fn text(error: Error) -> String {
+    let said = error.to_string();
+    match error {
+        Error::Unavailable => NO_KEYCHAIN.to_string(),
+        _ if said.contains(NO_SERVICE) => NO_KEYCHAIN.to_string(),
+        _ => said,
+    }
+}
+
 /// `step`, at most for `limit` and the time its operation has left. After that it is dropped, and the
 /// steps after it never start: a keychain that is unlocked later gets no secret that counts as not
 /// kept. Only a call already sent can still be done
@@ -25,7 +37,7 @@ async fn limited<T>(
     step: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, String> {
     match tokio::time::timeout(time_left(limit), step).await {
-        Ok(done) => done.map_err(|error| error.to_string()),
+        Ok(done) => done.map_err(text),
         Err(_) => Err(NO_ANSWER.to_string()),
     }
 }

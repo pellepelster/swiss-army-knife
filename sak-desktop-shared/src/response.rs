@@ -62,6 +62,8 @@ pub mod api_codes {
     crate::error_codes! {
         /// no session any more: the page shows the sign-in
         SIGNED_OUT = "app.signed_out" => Act,
+        /// a sign-in may still be in the keychain: the page offers to try again
+        SIGN_OUT_FAILED = "app.sign_out_failed" => Act,
     }
 }
 
