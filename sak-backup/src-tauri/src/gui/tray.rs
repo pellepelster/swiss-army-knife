@@ -10,6 +10,7 @@ use crate::core::run::RunEvent;
 use crate::core::runs::{self, Runs};
 use rust_i18n::t;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -119,19 +120,89 @@ pub fn idle(app: &AppHandle) {
     let _ = tray.status.set_text(t!("ui.tray.idle"));
 }
 
+/// how long the system gets to say whether its tray shows the icon, the connection included
+const TRAY_WAIT: Duration = Duration::from_secs(1);
+
+/// a close of the window that waits for that; another one meanwhile changes nothing
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// a question about the tray that goes on, maybe for ever: no other is asked meanwhile
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// what a close of the window does
+#[derive(Debug, PartialEq)]
+enum Close {
+    /// the window goes to the tray, the run goes on
+    Hide,
+    /// the question of quit, which stops the run on a yes (DA-35)
+    Ask,
+    /// nothing runs any more
+    Exit,
+}
+
+fn close(running: bool, tray: bool) -> Close {
+    match (running, tray) {
+        (false, _) => Close::Exit,
+        (true, true) => Close::Hide,
+        // also when it is not known: a hidden window without an icon could not be brought back
+        (true, false) => Close::Ask,
+    }
+}
+
 /// while something runs the window is not closed: hidden when the tray shows the icon, else the
-/// question of quit is asked, which stops the run on a yes (DA-35)
+/// question of quit is asked (`close`). The system is asked for it away from this thread, which
+/// draws the window; the run may be over when it answers
 pub fn close_requested(window: &Window, api: &tauri::CloseRequestApi) {
     let app = window.app_handle();
     if !app.state::<Runs>().is_running() {
         return;
     }
     api.prevent_close();
-    if app.try_state::<Tray>().is_none() || !has_tray() {
-        quit_app(app);
+    if CLOSING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let _ = window.hide();
+    let has_icon = app.try_state::<Tray>().is_some();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let tray = has_icon && answer(has_tray, TRAY_WAIT, &ASKING);
+        let closing = app.clone();
+        let told = app.run_on_main_thread(move || {
+            CLOSING.store(false, Ordering::SeqCst);
+            match close(closing.state::<Runs>().is_running(), tray) {
+                Close::Exit => closing.exit(0),
+                Close::Ask => quit_app(&closing),
+                Close::Hide => hide_window(&closing),
+            }
+        });
+        if told.is_err() {
+            CLOSING.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+/// what `ask` answers within `limit`, else no; no at once while an earlier one of `asking` still
+/// goes on, so at most one thread hangs
+fn answer(
+    ask: impl FnOnce() -> bool + Send + 'static,
+    limit: Duration,
+    asking: &'static AtomicBool,
+) -> bool {
+    if asking.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let (sender, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let answered = ask();
+        asking.store(false, Ordering::SeqCst);
+        let _ = sender.send(answered);
+    });
+    answer.recv_timeout(limit).unwrap_or(false)
+}
+
+fn hide_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.hide();
+    }
     // what runs, when no backup said its percent yet, e.g. a restore
     if let Some(tray) = app
         .try_state::<Tray>()
@@ -223,7 +294,8 @@ fn with_bar(base: &[u8], width: u32, percent: u8) -> Vec<u8> {
 
 /// whether a tray shows the icon: on linux a host of the StatusNotifierItems of freedesktop (the
 /// tray of COSMIC, KDE, an extension of GNOME), which libappindicator needs; macOS and windows
-/// always have one
+/// always have one. It can block for longer than the time limit of its call, the connection has none
+/// (`answer`)
 #[cfg(target_os = "linux")]
 fn has_tray() -> bool {
     use gio::prelude::*;
@@ -261,6 +333,43 @@ fn has_tray() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn a_close_hides_the_window_only_when_the_tray_is_known_to_show_the_icon() {
+        assert_eq!(close(true, true), Close::Hide);
+        assert_eq!(close(true, false), Close::Ask);
+        // the run ended while the system was asked
+        assert_eq!(close(false, true), Close::Exit);
+        assert_eq!(close(false, false), Close::Exit);
+    }
+
+    #[test]
+    fn a_tray_that_does_not_answer_in_time_is_none_and_is_asked_once() {
+        static ASKING: AtomicBool = AtomicBool::new(false);
+        let limit = Duration::from_millis(200);
+        assert!(answer(|| true, limit, &ASKING));
+        assert!(!answer(|| false, limit, &ASKING));
+
+        let (release, hangs) = std::sync::mpsc::channel::<()>();
+        let began = Instant::now();
+        let slow = move || {
+            let _ = hangs.recv();
+            true
+        };
+        assert!(!answer(slow, limit, &ASKING));
+        assert!(began.elapsed() >= limit && began.elapsed() < limit * 5);
+        // no second thread, and no wait, while the first one hangs
+        let again = Instant::now();
+        assert!(!answer(|| panic!("asked again"), limit, &ASKING));
+        assert!(again.elapsed() < limit);
+        // it is asked again once the first one ended
+        drop(release);
+        while ASKING.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(answer(|| true, limit, &ASKING));
+    }
 
     fn running() -> Image<'static> {
         decode(RUNNING).unwrap()
