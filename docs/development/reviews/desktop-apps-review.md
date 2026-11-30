@@ -123,8 +123,9 @@ runs again when it changes.
 
 #### `DA-59` The tests run on linux only, and some never in CI (read)
 
-Only `test-unit` runs the tests of the desktop crates, on linux: the code for windows and macOS is built, but never
-tested. `backup:test:window`, `backup:test:restic`, the integration tests of the apps, clippy and fmt do not run in CI.
+Of the tests of the desktop crates, only those with the releases of restic (`backup:test:restic`) run on macOS and
+windows. The others run in `test-unit`, on linux. `backup:test:window`, the integration tests of the apps, clippy and
+fmt do not run in CI.
 
 Fix: the tests of the shared crate in the macOS and windows jobs of `desktop-apps`; the tests of the window and the
 integration tests in CI; clippy with `-D warnings` and `cargo fmt --check` in `admin-cli:test:unit`.
@@ -175,8 +176,7 @@ These parts are tested only as far as the tests of linux go:
   which the sign-in needs there (`START_SECRET`).
 - **The real apps:** quit, restart and the tray; a D-Bus, docker or podman that does not answer; an AppImage, also its
   restart through `$APPIMAGE`.
-- **restic:** the releases of `sak-backup/restic-versions.txt` on linux only (`mise run backup:test:restic`). A kill or
-  a power cut can leave a lock, which needs `restic unlock`, and the file of the excludes.
+- **restic:** a kill or a power cut can leave a lock, which needs `restic unlock`, and the file of the excludes.
 
 ## Not reviewed
 

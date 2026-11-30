@@ -4,9 +4,9 @@
 //! the content of the snapshot; a file added since stays
 
 use crate::core::passwords::{Given, PasswordStore, choose, run_with};
-use crate::core::restic::Plan;
+use crate::core::restic::{Plan, Restic};
 use crate::core::run::{RunError, failed, prepare};
-use crate::core::runs::Runs;
+use crate::core::runs::{Run, Runs};
 use crate::core::snapshots::{Snapshot, list};
 use sak_desktop_shared::session::SessionManager;
 use std::path::{Path, PathBuf};
@@ -50,30 +50,40 @@ pub async fn restore(
         check,
         move |password| {
             let restic = prepared.restic(password);
-            run.stoppable(&restic, |output| {
-                let snapshots = list(&restic, output)?;
-                let snapshot =
-                    newest_of(&snapshots, &prepared.plan()).ok_or(RunError::NoSnapshot)?;
-                let parts = match &target {
-                    Some(target) => vec![Part {
-                        folder: None,
-                        target: target.clone(),
-                    }],
-                    None => in_place(&snapshot.paths, cfg!(windows))?,
-                };
-                let mut skipped = Vec::new();
-                for part in parts {
-                    let folder = part.folder.as_deref();
-                    skipped.extend(restic.restore(&snapshot.id, folder, &part.target, output)?);
-                }
-                Ok(skipped)
-            })
+            restore_newest(&run, &restic, &prepared.plan(), target.as_deref())
         },
     )
     .await
     .map_err(|error| match error {
         RunError::Cancelled => RunError::RestoreStopped,
         error => error,
+    })
+}
+
+/// `restore` from where restic starts: the newest snapshot of the plan (`newest_of`), below `target`
+/// or, without one, where its files were (`in_place`). A cancel of the run stops it
+pub(crate) fn restore_newest(
+    run: &Run,
+    restic: &Restic,
+    plan: &Plan,
+    target: Option<&Path>,
+) -> Result<Vec<String>, RunError> {
+    run.stoppable(restic, |output| {
+        let snapshots = list(restic, output)?;
+        let snapshot = newest_of(&snapshots, plan).ok_or(RunError::NoSnapshot)?;
+        let parts = match target {
+            Some(target) => vec![Part {
+                folder: None,
+                target: target.to_path_buf(),
+            }],
+            None => in_place(&snapshot.paths, cfg!(windows))?,
+        };
+        let mut skipped = Vec::new();
+        for part in parts {
+            let folder = part.folder.as_deref();
+            skipped.extend(restic.restore(&snapshot.id, folder, &part.target, output)?);
+        }
+        Ok(skipped)
     })
 }
 

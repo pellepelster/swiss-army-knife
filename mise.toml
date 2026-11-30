@@ -647,33 +647,13 @@ run = [
   "./gradlew :sak-e2e:e2eWindow",
 ]
 
-# the releases of sak-backup/restic-versions.txt, each checked against its sha-256 there before every
-# run and kept in build/restic; linux x86_64 only. No backend, a local repository for each
+# on linux, macOS and windows. The tests get the releases of sak-backup/restic-versions.txt themselves
+# and keep their downloads in build/restic/downloads; no backend, a local repository for each test
 [tasks."backup:test:restic"]
 description = "Test sakbackup with each supported release of restic"
-dir = "{{config_root}}"
-shell = "bash -e -c"
-run = '''
-set -euo pipefail
-[ "$(uname -sm)" = "Linux x86_64" ] || { echo "the releases are the ones of linux x86_64" >&2; exit 1; }
-releases="$PWD/build/restic"
-while read -r version checksum _; do
-  file="restic_${version}_linux_amd64.bz2"
-  mkdir -p "$releases/$version"
-  cd "$releases/$version"
-  if ! echo "$checksum  $file" | sha256sum --check --status 2>/dev/null; then
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$file.part" \
-      "https://github.com/restic/restic/releases/download/v$version/$file"
-    echo "$checksum  $file.part" | sha256sum --check --quiet
-    mv "$file.part" "$file"
-  fi
-  bunzip2 --keep --stdout "$file" > restic.part
-  chmod +x restic.part
-  mv restic.part restic
-done < <(grep -v '^#' sak-backup/restic-versions.txt)
-cd "{{config_root}}/sak-backup/src-tauri"
-SAK_TEST_RESTIC="$releases" cargo nextest run --locked --no-fail-fast --run-ignored only -E 'test(/::versions::restic_/)'
-'''
+depends = ["desktop:ui"]
+dir = "{{config_root}}/sak-backup/src-tauri"
+run = "cargo nextest run --locked --no-fail-fast --run-ignored only -E \"test(/::versions::restic_/)\""
 
 [tasks."docs:window"]
 description = "Prepare the sakadmin ui fixtures"

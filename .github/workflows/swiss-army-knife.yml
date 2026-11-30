@@ -295,6 +295,67 @@ jobs:
             ${{ matrix.dir }}/build/${{ matrix.dir }}-linux-*.AppImage*
           if-no-files-found: error
 
+  # sakbackup with each supported release of restic (sak-backup/restic-versions.txt) on each system, a
+  # release needs them all. The tests get the releases themselves; their downloads are cached, and the
+  # tests check the sha-256 of each before they use it, also of one from the cache
+  restic:
+    name: restic (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-26.04
+          - platform: macos
+            runner: macos-15
+          - platform: windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.platform == 'linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y --no-install-recommends $DESKTOP_APT_PACKAGES
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          install: false
+          cache_save_post: true
+      # node copies sak-theme, nextest runs the tests
+      - run: mise install rust node github:nextest-rs/nextest
+      # as in test-unit: by the version of rust and the lockfile of the app, saved by a push to main only
+      - id: rust
+        run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            sak-backup/src-tauri/target
+          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-backup/src-tauri/Cargo.lock') }}
+      - id: downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/restic/downloads
+          key: restic-downloads-${{ matrix.platform }}-${{ runner.arch }}-${{ hashFiles('sak-backup/restic-versions.txt') }}
+      - run: mise run backup:test:restic
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/restic/downloads
+          key: restic-downloads-${{ matrix.platform }}-${{ runner.arch }}-${{ hashFiles('sak-backup/restic-versions.txt') }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            sak-backup/src-tauri/target
+          key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('sak-backup/src-tauri/Cargo.lock') }}
+
   # the android apps (android/): their tests, their release apks and their bundles for google play on
   # every build, so a broken release build shows before a tag. Signed on a tag only: the keystore is a
   # secret of the environment release, which only a job of a tag v* gets (mise run
@@ -390,7 +451,7 @@ jobs:
   # It has no id token: it can not sign what it publishes (SC-4)
   release:
     if: github.ref_type == 'tag'
-    needs: [sak-backend-images, sak-admin-cli-images, desktop-apps, sak-android-apps, docs-build]
+    needs: [sak-backend-images, sak-admin-cli-images, desktop-apps, restic, sak-android-apps, docs-build]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
