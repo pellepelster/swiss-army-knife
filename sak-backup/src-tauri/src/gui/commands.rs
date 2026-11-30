@@ -57,10 +57,10 @@ pub async fn create_plan(
 #[tauri::command]
 pub async fn update_plan(
     sessions: State<'_, SessionManager>,
-    id: u32,
+    id: u64,
     plan: PlanValues,
 ) -> Result<Value, ErrorResponse> {
-    crate::core::plans::update(&sessions, u64::from(id), &plan)
+    crate::core::plans::update(&sessions, id, &plan)
         .await
         .map_err(errors::plan_not_saved)
 }
@@ -75,9 +75,9 @@ pub fn new_plan_keeps() -> Keeps {
 #[tauri::command]
 pub async fn delete_plan(
     sessions: State<'_, SessionManager>,
-    id: u32,
+    id: u64,
 ) -> Result<(), ErrorResponse> {
-    crate::core::plans::delete(&sessions, u64::from(id))
+    crate::core::plans::delete(&sessions, id)
         .await
         .map_err(errors::plan_not_deleted)
 }
@@ -88,9 +88,9 @@ pub async fn delete_plan(
 pub async fn delete_repository(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
-    id: u32,
+    id: u64,
 ) -> Result<DeletedRepository, ErrorResponse> {
-    Ok(passwords::delete_repository(&sessions, &passwords, u64::from(id)).await?)
+    Ok(passwords::delete_repository(&sessions, &passwords, id).await?)
 }
 
 /// folders or files the user picks in the dialog of the system, as absolute paths; none when the
@@ -143,7 +143,7 @@ pub async fn run_backup(
     sessions: State<'_, SessionManager>,
     runs: State<'_, Runs>,
     passwords: State<'_, PasswordStore>,
-    id: u32,
+    id: u64,
     password: Option<String>,
     init: bool,
     remember: bool,
@@ -156,7 +156,7 @@ pub async fn run_backup(
         remember,
     };
     // the progress in the icon of the tray too, which shows no run again however it ends
-    let summary = run::back_up(&sessions, &runs, &passwords, u64::from(id), given, init, {
+    let summary = run::back_up(&sessions, &runs, &passwords, id, given, init, {
         let app = app.clone();
         move |event| {
             super::tray::progress(&app, &event);
@@ -235,7 +235,7 @@ pub async fn restore_backup(
     sessions: State<'_, SessionManager>,
     runs: State<'_, Runs>,
     passwords: State<'_, PasswordStore>,
-    id: u32,
+    id: u64,
     target: Option<String>,
     password: Option<String>,
     remember: bool,
@@ -247,7 +247,7 @@ pub async fn restore_backup(
         typed: password,
         remember,
     };
-    let restored = restore::restore(&sessions, &runs, &passwords, u64::from(id), target, given)
+    let restored = restore::restore(&sessions, &runs, &passwords, id, target, given)
         .await
         .map(|skipped| RestoreSummary { skipped });
     super::tray::idle(&app);
