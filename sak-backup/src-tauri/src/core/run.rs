@@ -4,11 +4,11 @@
 
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
-use crate::core::passwords::{Choice, Given, PasswordStore, Source, run_with};
+use crate::core::passwords::{Choice, Chosen, Given, PasswordStore, Source, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
 use crate::core::repository::Repository;
 use crate::core::restic::{
-    Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
+    Hidden, Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
 };
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
@@ -16,10 +16,13 @@ use sak_desktop_shared::encoding::lines;
 use sak_desktop_shared::session::SessionManager;
 use serde::Serialize;
 use serde_json::Value;
-use std::process::Stdio;
+use std::path::Path;
+use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 /// what a run tells the page while it goes on
 #[derive(Clone, Debug, Serialize)]
@@ -252,16 +255,7 @@ pub async fn back_up(
     let (check, choice) = repository
         .choose(sessions, passwords, &given, Some(&run), !prepared.first)
         .await?;
-    let Choice { chosen, readable } = choice;
-    let Some(chosen) = chosen else {
-        return Err(if !prepared.first {
-            RunError::NoPassword
-        } else if readable || init {
-            RunError::NeedsInit
-        } else {
-            RunError::NeedsInitUnreadable
-        });
-    };
+    let chosen = chosen(choice, prepared.first, init)?;
     may_init(prepared.first, chosen.source, init)?;
     if run.cancelled() {
         return Err(RunError::Cancelled);
@@ -271,20 +265,8 @@ pub async fn back_up(
         passwords.check_new(&account, &chosen.password).await?;
     }
     if first && remember && chosen.source == Source::Typed {
-        // the password is kept before the repository exists, and again before its first backup. A
-        // cancel does not stop the check in between: the password of the repository must be kept
         on_event(RunEvent::Initializing);
-        let uncancelled = repository.check(uncancelled);
-        let create = move |password: &str| repository.restic(password).init();
-        passwords
-            .create(
-                &account,
-                &chosen.password,
-                || run.cancelled(),
-                create,
-                uncancelled,
-            )
-            .await?;
+        create_repository(passwords, repository, &chosen.password, &run).await?;
         if run.cancelled() {
             return Err(RunError::Cancelled);
         }
@@ -313,6 +295,34 @@ pub async fn back_up(
         },
     )
     .await
+}
+
+/// the password `choose` found, else the error that says which one is asked for
+fn chosen(choice: Choice, first: bool, init: bool) -> Result<Chosen, RunError> {
+    let Choice { chosen, readable } = choice;
+    chosen.ok_or(if !first {
+        RunError::NoPassword
+    } else if readable || init {
+        RunError::NeedsInit
+    } else {
+        RunError::NeedsInitUnreadable
+    })
+}
+
+/// creates the repository: its password is kept before it exists, and again before its first
+/// backup. A cancel does not stop the check in between: the password of the repository must be kept
+async fn create_repository(
+    passwords: &PasswordStore,
+    repository: Repository,
+    password: &Zeroizing<String>,
+    run: &Run,
+) -> Result<(), RunError> {
+    let account = repository.account.clone();
+    let uncancelled = repository.check(uncancelled);
+    let create = move |password: &str| repository.restic(password).init();
+    passwords
+        .create(&account, password, || run.cancelled(), create, uncancelled)
+        .await
 }
 
 /// whether a run may go on: a new repository (`first`) is initialized only when asked for (`init`),
@@ -389,19 +399,7 @@ fn run_restic_now(
         }
     }
     let exclude_file = crate::core::restic::exclude_file(plan.excludes).map_err(failed)?;
-    let mut command = restic.command();
-    command
-        .args(["backup", "--json", "--host", plan.host])
-        .args(["--tag", SAK_TAG, "--tag"])
-        .arg(plan.tag())
-        .args(["--files-from-verbatim", "-"])
-        .args(
-            plan.excludes
-                .arguments(exclude_file.as_ref().map(|file| file.path())),
-        )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let mut command = backup_command(restic, plan, exclude_file.as_ref().map(|file| file.path()));
     let mut child = command.spawn().map_err(failed)?;
     let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let paths = give_paths(child.stdin.take().unwrap(), plan.paths);
@@ -414,40 +412,8 @@ fn run_restic_now(
 
     // nothing restic says goes on with the token of the repository
     let hidden = restic.hidden();
-    let errors = std::thread::spawn({
-        let (on_event, hidden) = (on_event.clone(), hidden.clone());
-        move || {
-            let (mut said, mut skipped) = (Vec::new(), false);
-            for line in lines(stderr) {
-                let line = hidden.hide(&line);
-                if let Some(message) = unread(&line) {
-                    skipped = true;
-                    on_event(RunEvent::Skipped { message });
-                }
-                said.push(line);
-            }
-            (said.join("\n"), skipped)
-        }
-    });
-    let mut summary = None;
-    let mut rate = Rate::default();
-    for line in lines(stdout) {
-        match parse(&hidden.hide(&line)) {
-            Some(Parsed::Progress(mut event)) => {
-                if let RunEvent::Progress {
-                    bytes_done,
-                    bytes_per_second,
-                    ..
-                } = &mut event
-                {
-                    *bytes_per_second = rate.of(Instant::now(), *bytes_done);
-                }
-                on_event(event)
-            }
-            Some(Parsed::Summary(done)) => summary = Some(done),
-            None => {}
-        }
-    }
+    let errors = read_errors(stderr, hidden.clone(), on_event.clone());
+    let summary = read_output(stdout, &hidden, &on_event);
     let status = loop {
         if let Some(status) = child.lock().unwrap().try_wait().map_err(failed)? {
             break status;
@@ -469,6 +435,70 @@ fn run_restic_now(
         (Some(0 | 3), Some(summary)) => given.map(|()| summary).map_err(failed),
         _ => Err(crate::core::restic::error_of(&errors)),
     }
+}
+
+/// restic of the backup, which reads the paths from its standard input
+fn backup_command(restic: &Restic, plan: &Plan, exclude_file: Option<&Path>) -> Command {
+    let mut command = restic.command();
+    command
+        .args(["backup", "--json", "--host", plan.host])
+        .args(["--tag", SAK_TAG, "--tag"])
+        .arg(plan.tag())
+        .args(["--files-from-verbatim", "-"])
+        .args(plan.excludes.arguments(exclude_file))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// reads what restic says on its standard error, on a thread of its own: all of it, and whether
+/// something could not be read
+fn read_errors(
+    stderr: ChildStderr,
+    hidden: Hidden,
+    on_event: impl Fn(RunEvent) + Send + 'static,
+) -> JoinHandle<(String, bool)> {
+    std::thread::spawn(move || {
+        let (mut said, mut skipped) = (Vec::new(), false);
+        for line in lines(stderr) {
+            let line = hidden.hide(&line);
+            if let Some(message) = unread(&line) {
+                skipped = true;
+                on_event(RunEvent::Skipped { message });
+            }
+            said.push(line);
+        }
+        (said.join("\n"), skipped)
+    })
+}
+
+/// passes on the progress until restic closes its standard output; its summary, when it gave one
+fn read_output(
+    stdout: ChildStdout,
+    hidden: &Hidden,
+    on_event: &impl Fn(RunEvent),
+) -> Option<RunSummary> {
+    let mut summary = None;
+    let mut rate = Rate::default();
+    for line in lines(stdout) {
+        match parse(&hidden.hide(&line)) {
+            Some(Parsed::Progress(mut event)) => {
+                if let RunEvent::Progress {
+                    bytes_done,
+                    bytes_per_second,
+                    ..
+                } = &mut event
+                {
+                    *bytes_per_second = rate.of(Instant::now(), *bytes_done);
+                }
+                on_event(event)
+            }
+            Some(Parsed::Summary(done)) => summary = Some(done),
+            None => {}
+        }
+    }
+    summary
 }
 
 pub(crate) fn failed(error: impl std::fmt::Display) -> RunError {

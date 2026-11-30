@@ -302,24 +302,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
 
         let mut changes = Vec::new();
 
-        // an ssh key that is not up to date can get a new fingerprint on apply; the server
-        // created with the old key must be recreated
-        let ssh_keys = labels.hash_matches(self.managed.ssh_keys, &dependencies.fingerprints());
-        if resource
-            .ssh_keys
-            .iter()
-            .any(|key| context.has_pending_change(&key.resource_ref()))
-        {
-            changes.push(
-                DiffItem::recreate("ssh keys", "<known after apply>", "")
-                    .with_actual(ssh_keys.actual.as_deref()),
-            );
-        } else if !ssh_keys.matches {
-            changes.push(
-                DiffItem::recreate("ssh keys", &ssh_keys.expected, "")
-                    .with_actual(ssh_keys.actual.as_deref()),
-            );
-        }
+        changes.extend(self.ssh_keys_change(resource, &dependencies, &labels, context));
 
         let user_data = labels.matches_hash(self.managed.user_data, &resource.user_data.hash());
         if !user_data.matches {
@@ -329,52 +312,8 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             );
         }
 
-        // a location, type or image this crate does not know is no reason to recreate the server;
-        // Hetzner forgets the image of a server once the image is deleted
-        if resource.location != runtime.location && runtime.location != Location::unknown {
-            changes.push(DiffItem::recreate(
-                "location",
-                resource.location,
-                runtime.location,
-            ));
-        }
-        if resource.server_type != runtime.server_type && runtime.server_type != ServerType::unknown
-        {
-            changes.push(DiffItem::recreate(
-                "type",
-                resource.server_type,
-                runtime.server_type,
-            ));
-        }
-        if let Some(image) = &runtime.image
-            && *image != resource.image
-        {
-            changes.push(DiffItem::recreate("image", &resource.image, image));
-        }
-
-        let declared: HashSet<u64> = dependencies
-            .volumes
-            .iter()
-            .map(|volume| volume.id)
-            .collect();
-        let attached: HashSet<u64> = runtime.volumes.iter().copied().collect();
-        if declared != attached {
-            let names = |ids: &HashSet<u64>| {
-                let mut names: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
-                names.sort();
-                names.join(", ")
-            };
-            let expected: Vec<&str> = dependencies
-                .volumes
-                .iter()
-                .map(|volume| volume.name.as_str())
-                .collect();
-            changes.push(DiffItem::recreate(
-                "volumes",
-                expected.join(", "),
-                names(&attached),
-            ));
-        }
+        changes.extend(machine_changes(resource, &runtime));
+        changes.extend(volumes_change(&dependencies, &runtime));
 
         for (name, ip, assigned) in [
             ("ipv4", &dependencies.ipv4, runtime.ipv4_id),
@@ -408,58 +347,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
 
         let runtime = match self.find(&resource.as_lookup()).await? {
             Some(runtime) => runtime,
-            None => {
-                info!(
-                    "{} not found, creating ({}) in '{}' from '{}'",
-                    resource.log_text(),
-                    resource.server_type,
-                    resource.location,
-                    resource.image
-                );
-                let UserData::Text(user_data) = &resource.user_data else {
-                    return Err(Error::message(format!(
-                        "{} cannot be created, its user data is known by its hash only",
-                        resource.log_text()
-                    )));
-                };
-                self.wait_for_deleted(&resource.as_lookup()).await?;
-                self.wait_for_volumes(&dependencies.volumes).await?;
-                let request = ServerCreate {
-                    name: resource.name.clone(),
-                    server_type: resource.server_type,
-                    image: resource.image.clone(),
-                    location: Some(resource.location),
-                    ssh_keys: dependencies.ssh_keys.iter().map(|key| key.id).collect(),
-                    volumes: dependencies
-                        .volumes
-                        .iter()
-                        .map(|volume| volume.id)
-                        .collect(),
-                    firewalls: vec![],
-                    user_data: Some(user_data.clone()),
-                    public_net: Some(PublicNetCreate {
-                        enable_ipv4: true,
-                        enable_ipv6: true,
-                        ipv4: dependencies.ipv4.as_ref().map(|ip| ip.id),
-                        ipv6: dependencies.ipv6.as_ref().map(|ip| ip.id),
-                    }),
-                    labels: Some(labels.clone()),
-                    start_after_create: None,
-                };
-                let created = match servers.create(&request).await {
-                    Ok(created) => created,
-                    Err(error) if error.code() == Some(ErrorCode::ResourceUnavailable) => {
-                        return Err(Error::message(format!(
-                            "server type '{}' is currently not available in '{}'",
-                            resource.server_type, resource.location
-                        )));
-                    }
-                    Err(error) => return Err(error.into()),
-                };
-                servers.wait_for_action(&created.action).await?;
-                self.api.wait_for_any_actions(&created.next_actions).await?;
-                created.server.into()
-            }
+            None => self.create(resource, &dependencies, &labels).await?,
         };
 
         // only when they differ: a created server has them already
@@ -515,6 +403,90 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
 }
 
 impl HetznerServerProvisioner {
+    /// an ssh key that is not up to date can get a new fingerprint on apply; the server created
+    /// with the old key must be recreated
+    fn ssh_keys_change(
+        &self,
+        resource: &HetznerServer,
+        dependencies: &Dependencies,
+        labels: &HetznerLabels,
+        context: &dyn DiffContext,
+    ) -> Option<DiffItem> {
+        let ssh_keys = labels.hash_matches(self.managed.ssh_keys, &dependencies.fingerprints());
+        let pending = resource
+            .ssh_keys
+            .iter()
+            .any(|key| context.has_pending_change(&key.resource_ref()));
+        let expected = if pending {
+            "<known after apply>"
+        } else if !ssh_keys.matches {
+            &ssh_keys.expected
+        } else {
+            return None;
+        };
+        Some(DiffItem::recreate("ssh keys", expected, "").with_actual(ssh_keys.actual.as_deref()))
+    }
+
+    /// creates the server, once nothing of a deleted one is in its way
+    async fn create(
+        &self,
+        resource: &HetznerServer,
+        dependencies: &Dependencies,
+        labels: &Labels,
+    ) -> Result<HetznerServerRuntime> {
+        let servers = self.api.servers();
+        info!(
+            "{} not found, creating ({}) in '{}' from '{}'",
+            resource.log_text(),
+            resource.server_type,
+            resource.location,
+            resource.image
+        );
+        let UserData::Text(user_data) = &resource.user_data else {
+            return Err(Error::message(format!(
+                "{} cannot be created, its user data is known by its hash only",
+                resource.log_text()
+            )));
+        };
+        self.wait_for_deleted(&resource.as_lookup()).await?;
+        self.wait_for_volumes(&dependencies.volumes).await?;
+        let request = ServerCreate {
+            name: resource.name.clone(),
+            server_type: resource.server_type,
+            image: resource.image.clone(),
+            location: Some(resource.location),
+            ssh_keys: dependencies.ssh_keys.iter().map(|key| key.id).collect(),
+            volumes: dependencies
+                .volumes
+                .iter()
+                .map(|volume| volume.id)
+                .collect(),
+            firewalls: vec![],
+            user_data: Some(user_data.clone()),
+            public_net: Some(PublicNetCreate {
+                enable_ipv4: true,
+                enable_ipv6: true,
+                ipv4: dependencies.ipv4.as_ref().map(|ip| ip.id),
+                ipv6: dependencies.ipv6.as_ref().map(|ip| ip.id),
+            }),
+            labels: Some(labels.clone()),
+            start_after_create: None,
+        };
+        let created = match servers.create(&request).await {
+            Ok(created) => created,
+            Err(error) if error.code() == Some(ErrorCode::ResourceUnavailable) => {
+                return Err(Error::message(format!(
+                    "server type '{}' is currently not available in '{}'",
+                    resource.server_type, resource.location
+                )));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        servers.wait_for_action(&created.action).await?;
+        self.api.wait_for_any_actions(&created.next_actions).await?;
+        Ok(created.server.into())
+    }
+
     async fn wait_for_detach(&self, volumes: &[u64]) -> Result<()> {
         if volumes.is_empty() {
             return Ok(());
@@ -570,6 +542,60 @@ impl HetznerServerProvisioner {
         }
         Ok(())
     }
+}
+
+/// a location, type or image this crate does not know is no reason to recreate the server;
+/// Hetzner forgets the image of a server once the image is deleted
+fn machine_changes(resource: &HetznerServer, runtime: &HetznerServerRuntime) -> Vec<DiffItem> {
+    let mut changes = Vec::new();
+    if resource.location != runtime.location && runtime.location != Location::unknown {
+        changes.push(DiffItem::recreate(
+            "location",
+            resource.location,
+            runtime.location,
+        ));
+    }
+    if resource.server_type != runtime.server_type && runtime.server_type != ServerType::unknown {
+        changes.push(DiffItem::recreate(
+            "type",
+            resource.server_type,
+            runtime.server_type,
+        ));
+    }
+    if let Some(image) = &runtime.image
+        && *image != resource.image
+    {
+        changes.push(DiffItem::recreate("image", &resource.image, image));
+    }
+    changes
+}
+
+/// the volumes of a server are attached when it is created
+fn volumes_change(dependencies: &Dependencies, runtime: &HetznerServerRuntime) -> Option<DiffItem> {
+    let declared: HashSet<u64> = dependencies
+        .volumes
+        .iter()
+        .map(|volume| volume.id)
+        .collect();
+    let attached: HashSet<u64> = runtime.volumes.iter().copied().collect();
+    if declared == attached {
+        return None;
+    }
+    let names = |ids: &HashSet<u64>| {
+        let mut names: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        names.sort();
+        names.join(", ")
+    };
+    let expected: Vec<&str> = dependencies
+        .volumes
+        .iter()
+        .map(|volume| volume.name.as_str())
+        .collect();
+    Some(DiffItem::recreate(
+        "volumes",
+        expected.join(", "),
+        names(&attached),
+    ))
 }
 
 #[cfg(test)]

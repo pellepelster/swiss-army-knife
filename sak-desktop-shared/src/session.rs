@@ -369,14 +369,7 @@ impl SessionManager {
         // the browser is started with; that one has a secret of its own where only the browser of
         // the user learns it (START_SECRET)
         let start = start_url(&address, port, &state, &challenge);
-        let start_path = if self.start_secret {
-            format!(
-                "{START_PATH}/{}",
-                random_base64::<16>().map_err(LoginError::Random)?
-            )
-        } else {
-            START_PATH.to_string()
-        };
+        let start_path = self.start_path()?;
         open(
             &format!("http://127.0.0.1:{port}{start_path}"),
             &connect_code(&challenge),
@@ -410,6 +403,27 @@ impl SessionManager {
         if cancelled() {
             return Err(LoginError::Cancelled);
         }
+        self.begin(address, api, session_token, user, &cancel).await
+    }
+
+    /// the path of the start page, with a secret where only the browser of the user learns it
+    fn start_path(&self) -> Result<String, LoginError> {
+        if !self.start_secret {
+            return Ok(START_PATH.to_string());
+        }
+        let secret = random_base64::<16>().map_err(LoginError::Random)?;
+        Ok(format!("{START_PATH}/{secret}"))
+    }
+
+    /// keeps the token in the keychain and begins the session, unless `cancel` was set meanwhile
+    async fn begin(
+        &self,
+        address: Address,
+        api: Url,
+        session_token: Zeroizing<String>,
+        user: User,
+        cancel: &AtomicBool,
+    ) -> Result<(User, String), LoginError> {
         if let Some(secrets) = &self.secrets {
             secrets.name(address.as_str(), &format!("SAK {}", address.shown()));
             // never the token of the sign-in before: the next start would sign in its user
@@ -424,7 +438,7 @@ impl SessionManager {
             // the check and the session under one lock: a sign-out that comes after sees the session
             // and removes it, one that came before is seen here
             let mut session = self.session.lock().unwrap();
-            if !cancelled() {
+            if !cancel.load(Ordering::SeqCst) {
                 let signed_in = (user.clone(), api.to_string());
                 *session = Some(Session {
                     id: SessionId::next(),

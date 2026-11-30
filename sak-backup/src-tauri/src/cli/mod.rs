@@ -17,7 +17,10 @@ use crate::core::plans::{Keeps, PlanValues};
 use crate::core::run::{RunError, RunEvent};
 use crate::core::{passwords, plans, restore, run, snapshots};
 pub use args::{Cli, Command};
-use args::{EXIT_LEFT_OUT, InstanceCommand, PlanCommand, RepoCommand, SnapshotCommand};
+use args::{
+    EXIT_LEFT_OUT, ExcludeArgs, InstanceCommand, KeepArgs, PlanCommand, RepoCommand,
+    SnapshotCommand,
+};
 use messages::{api_message, message, plan_message};
 use progress::ProgressLine;
 use rust_i18n::t;
@@ -120,281 +123,372 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
     let sessions = session().await?;
     let passwords = PasswordStore::keychain(|error| tell!("the keychain failed: {error}"));
     match command {
-        InstanceCommand::Repo(RepoCommand::Create { description }) => {
-            let created = api::create_repository(&sessions, &description)
-                .await
-                .map_err(|error| api_message(&error))?;
-            say!(
-                "{}",
-                t!(
-                    "cli.repository_created",
-                    description = text(&created["description"]),
-                    name = text(&created["name"]),
-                    url = text(&created["url"])
-                )
-            );
+        InstanceCommand::Repo(command) => repo(&sessions, &passwords, command).await,
+        InstanceCommand::Plan(command) => plan(&sessions, command).await,
+        InstanceCommand::Run { plan, init } => run_plan(&sessions, &passwords, plan, init).await,
+        InstanceCommand::Snapshot(SnapshotCommand::List { repo }) => {
+            list_snapshots(&sessions, &passwords, &repo).await
         }
-        InstanceCommand::Repo(RepoCommand::List) => {
-            let repositories = api::repositories(&sessions)
-                .await
-                .map_err(|error| api_message(&error))?;
-            for repository in repositories {
-                say!(
-                    "{}\t{}\t{}\t{}",
-                    text(&repository["name"]),
-                    repository["size"],
-                    text(&repository["url"]),
-                    text(&repository["description"])
-                );
-            }
+        InstanceCommand::Snapshot(SnapshotCommand::Delete { id, repo }) => {
+            delete_snapshot(&sessions, &passwords, id, repo).await
         }
-        InstanceCommand::Repo(RepoCommand::ForgetPassword { name }) => {
-            say!("{}", forget_password(&sessions, &passwords, &name).await?);
+        InstanceCommand::Restore { plan, target } => {
+            restore_plan(&sessions, &passwords, plan, target).await
         }
-        InstanceCommand::Plan(PlanCommand::Create {
+    }
+}
+
+async fn repo(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    command: RepoCommand,
+) -> Result<(), Failure> {
+    match command {
+        RepoCommand::Create { description } => create_repository(sessions, &description).await,
+        RepoCommand::List => list_repositories(sessions).await,
+        RepoCommand::ForgetPassword { name } => {
+            say!("{}", forget_password(sessions, passwords, &name).await?);
+            Ok(())
+        }
+    }
+}
+
+async fn plan(sessions: &SessionManager, command: PlanCommand) -> Result<(), Failure> {
+    match command {
+        PlanCommand::Create {
             name,
             repo,
             paths,
             keep,
             excludes,
-        }) => {
-            let repository =
-                by_name(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
-            let paths: Vec<String> = paths
-                .iter()
-                .map(|path| {
-                    std::path::absolute(path)
-                        .map(|path| normalized(&path).to_string_lossy().into_owned())
-                })
-                .collect::<Result<_, _>>()
-                .map_err(|error| error.to_string())?;
-            let host = host();
-            let values = PlanValues {
-                name,
-                repository_id: id(&repository)?,
-                host: host.clone(),
-                paths,
-                keeps: keep.keeps().unwrap_or(Keeps::NEW_PLAN),
-                excludes: excludes.excludes()?.unwrap_or_default(),
-                exclude_caches: excludes.caches().unwrap_or(false),
-            };
-            let created = plans::create(&sessions, &values)
-                .await
-                .map_err(|error| plan_message(&error))?;
-            say!(
-                "{}",
-                t!(
-                    "cli.plan_created",
-                    name = text(&created["name"]),
-                    repository = repo,
-                    host = host
-                )
-            );
-        }
-        InstanceCommand::Plan(PlanCommand::Set {
+        } => create_plan(sessions, name, repo, paths, keep, excludes).await,
+        PlanCommand::Set {
             name,
             keep,
             excludes,
-        }) => {
-            let keeps = keep.keeps();
-            if keeps.is_none() && excludes.is_empty() {
-                return Err(Failure::usage(t!("cli.no_change")));
-            }
-            let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
-            // what is not given stays as it is
-            let mut values = PlanValues::of(&plan).map_err(|error| api_message(&error))?;
-            if let Some(keeps) = keeps {
-                values.keeps = keeps;
-            }
-            if let Some(patterns) = excludes.excludes()? {
-                values.excludes = patterns;
-            }
-            if let Some(caches) = excludes.caches() {
-                values.exclude_caches = caches;
-            }
-            plans::update(&sessions, id(&plan)?, &values)
-                .await
-                .map_err(|error| plan_message(&error))?;
-            say!("{}", t!("cli.plan_changed", name = name));
+        } => set_plan(sessions, name, keep, excludes).await,
+        PlanCommand::Excludes { name } => list_excludes(sessions, &name).await,
+        PlanCommand::Presets => {
+            list_presets();
+            Ok(())
         }
-        InstanceCommand::Plan(PlanCommand::Excludes { name }) => {
-            let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
-            let excludes = crate::core::excludes::Excludes::of(&plan);
-            if !excludes.patterns.is_empty() {
-                say!("{}", excludes.patterns);
-            }
-            if excludes.caches {
-                say!("# {}", t!("cli.excludes_caches_on"));
-            }
-        }
-        InstanceCommand::Plan(PlanCommand::Presets) => {
-            for preset in crate::core::presets::presets(crate::core::presets::System::this()) {
-                say!("{}\t{}", preset.id, preset.name);
-                for pattern in preset.patterns {
-                    say!("\t{pattern}");
-                }
-            }
-        }
-        InstanceCommand::Plan(PlanCommand::Delete { name }) => {
-            let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
-            plans::delete(&sessions, id(&plan)?)
-                .await
-                .map_err(|error| plan_message(&error))?;
-            say!("{}", t!("cli.plan_deleted", name = name));
-        }
-        InstanceCommand::Plan(PlanCommand::List) => {
-            let plans = api::plans(&sessions)
-                .await
-                .map_err(|error| api_message(&error))?;
-            for plan in plans {
-                let paths: Vec<String> = plan["paths"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(text)
-                    .collect();
-                say!(
-                    "{}\t{}\t{}",
-                    text(&plan["name"]),
-                    text(&plan["host"]),
-                    paths.join(" ")
-                );
-            }
-        }
-        InstanceCommand::Run { plan, init } => {
-            let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
-            let runs = signals::stoppable_run();
-            let line = ProgressLine::new();
-            let left_out = Arc::new(AtomicBool::new(false));
-            let summary = with_password(|given, typed_init| {
-                run::back_up(
-                    &sessions,
-                    &runs,
-                    &passwords,
-                    id,
-                    given,
-                    typed_init || init,
-                    {
-                        let (line, left_out) = (line.clone(), left_out.clone());
-                        move |event| match event {
-                            RunEvent::Initializing => {
-                                line.clear();
-                                say!("{}", t!("cli.initializing"))
-                            }
-                            RunEvent::Expiring => {
-                                line.clear();
-                                say!("{}", t!("cli.expiring"))
-                            }
-                            RunEvent::Skipped { message } => {
-                                left_out.store(true, Ordering::SeqCst);
-                                line.clear();
-                                tell!("{}", t!("common.run.skipped", message = message))
-                            }
-                            progress @ RunEvent::Progress { .. } => line.show(&progress),
-                        }
-                    },
-                )
-            })
-            .await;
-            line.clear();
-            let summary = summary?;
-            say!(
-                "{}",
-                t!(
-                    "cli.backed_up",
-                    new = summary.files_new,
-                    changed = summary.files_changed,
-                    added = summary.data_added,
-                    snapshot = summary.snapshot_id.chars().take(8).collect::<String>()
-                )
-            );
-            // the snapshot is there, but the command fails: no older one went (BK-13)
-            if summary.empty {
-                return Err(t!(
-                    "cli.empty",
-                    snapshot = summary.snapshot_id.chars().take(8).collect::<String>()
-                )
-                .to_string()
-                .into());
-            }
-            if summary.removed > 0 {
-                say!("{}", t!("cli.removed", count = summary.removed));
-            }
-            // the backup is done, the command still fails
-            if let Some(error) = summary.expire_failed {
-                return Err(t!("common.run.expire_failed", error = message(&error))
-                    .to_string()
-                    .into());
-            }
-            // last: what failed above is worse
-            if left_out.load(Ordering::SeqCst) {
-                return Err(Failure {
-                    message: t!("cli.left_out").to_string(),
-                    code: EXIT_LEFT_OUT,
-                });
-            }
-        }
-        InstanceCommand::Snapshot(SnapshotCommand::List { repo }) => {
-            let id = id_of(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
-            let listed =
-                with_password(|given, _| snapshots::snapshots(&sessions, &passwords, id, given))
-                    .await?;
-            for snapshot in listed.snapshots {
-                say!(
-                    "{}\t{}\t{}\t{}",
-                    snapshot.short_id,
-                    snapshot.time,
-                    snapshot.hostname,
-                    snapshot.paths.join(" ")
-                );
-            }
-        }
-        InstanceCommand::Snapshot(SnapshotCommand::Delete { id, repo }) => {
-            let repository =
-                id_of(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
-            let runs = signals::stoppable_run();
-            with_password(|given, _| {
-                snapshots::delete(&sessions, &runs, &passwords, repository, id.clone(), given)
-            })
-            .await?;
-            say!("{}", t!("cli.snapshot_deleted", id = id, repository = repo));
-        }
-        InstanceCommand::Restore { plan, target } => {
-            let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
-            let shown = match &target {
-                Some(target) => target.display().to_string(),
-                None => "/".to_string(),
-            };
-            let in_place = shown == "/";
-            let runs = signals::stoppable_run();
-            let skipped = with_password(|given, _| {
-                restore::restore(&sessions, &runs, &passwords, id, target.clone(), given)
-            })
-            .await?;
-            // the others are restored, the command still fails
-            for file in &skipped {
-                tell!("{}", t!("common.run.skipped", message = file));
-            }
-            if !skipped.is_empty() {
-                let count = skipped.len();
-                let said = match in_place {
-                    true => t!("cli.restored_in_place_partly", plan = plan, count = count),
-                    false => t!(
-                        "cli.restored_partly",
-                        plan = plan,
-                        target = shown,
-                        count = count
-                    ),
-                };
-                return Err(said.to_string().into());
-            }
-            let said = match in_place {
-                true => t!("cli.restored_in_place", plan = plan),
-                false => t!("cli.restored", plan = plan, target = shown),
-            };
-            say!("{said}");
+        PlanCommand::Delete { name } => delete_plan(sessions, name).await,
+        PlanCommand::List => list_plans(sessions).await,
+    }
+}
+
+/// creates a repository
+async fn create_repository(sessions: &SessionManager, description: &str) -> Result<(), Failure> {
+    let created = api::create_repository(sessions, description)
+        .await
+        .map_err(|error| api_message(&error))?;
+    say!(
+        "{}",
+        t!(
+            "cli.repository_created",
+            description = text(&created["description"]),
+            name = text(&created["name"]),
+            url = text(&created["url"])
+        )
+    );
+    Ok(())
+}
+
+/// the repositories, a line for each
+async fn list_repositories(sessions: &SessionManager) -> Result<(), Failure> {
+    let repositories = api::repositories(sessions)
+        .await
+        .map_err(|error| api_message(&error))?;
+    for repository in repositories {
+        say!(
+            "{}\t{}\t{}\t{}",
+            text(&repository["name"]),
+            repository["size"],
+            text(&repository["url"]),
+            text(&repository["description"])
+        );
+    }
+    Ok(())
+}
+
+/// creates a backup plan of this computer
+async fn create_plan(
+    sessions: &SessionManager,
+    name: String,
+    repo: String,
+    paths: Vec<PathBuf>,
+    keep: KeepArgs,
+    excludes: ExcludeArgs,
+) -> Result<(), Failure> {
+    let repository = by_name(sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
+    let paths: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            std::path::absolute(path).map(|path| normalized(&path).to_string_lossy().into_owned())
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    let host = host();
+    let values = PlanValues {
+        name,
+        repository_id: id(&repository)?,
+        host: host.clone(),
+        paths,
+        keeps: keep.keeps().unwrap_or(Keeps::NEW_PLAN),
+        excludes: excludes.excludes()?.unwrap_or_default(),
+        exclude_caches: excludes.caches().unwrap_or(false),
+    };
+    let created = plans::create(sessions, &values)
+        .await
+        .map_err(|error| plan_message(&error))?;
+    say!(
+        "{}",
+        t!(
+            "cli.plan_created",
+            name = text(&created["name"]),
+            repository = repo,
+            host = host
+        )
+    );
+    Ok(())
+}
+
+/// changes a backup plan
+async fn set_plan(
+    sessions: &SessionManager,
+    name: String,
+    keep: KeepArgs,
+    excludes: ExcludeArgs,
+) -> Result<(), Failure> {
+    let keeps = keep.keeps();
+    if keeps.is_none() && excludes.is_empty() {
+        return Err(Failure::usage(t!("cli.no_change")));
+    }
+    let plan = by_name(sessions, PLANS, &name, "cli.unknown_plan").await?;
+    // what is not given stays as it is
+    let mut values = PlanValues::of(&plan).map_err(|error| api_message(&error))?;
+    if let Some(keeps) = keeps {
+        values.keeps = keeps;
+    }
+    if let Some(patterns) = excludes.excludes()? {
+        values.excludes = patterns;
+    }
+    if let Some(caches) = excludes.caches() {
+        values.exclude_caches = caches;
+    }
+    plans::update(sessions, id(&plan)?, &values)
+        .await
+        .map_err(|error| plan_message(&error))?;
+    say!("{}", t!("cli.plan_changed", name = name));
+    Ok(())
+}
+
+/// what a backup plan leaves out
+async fn list_excludes(sessions: &SessionManager, name: &str) -> Result<(), Failure> {
+    let plan = by_name(sessions, PLANS, name, "cli.unknown_plan").await?;
+    let excludes = crate::core::excludes::Excludes::of(&plan);
+    if !excludes.patterns.is_empty() {
+        say!("{}", excludes.patterns);
+    }
+    if excludes.caches {
+        say!("# {}", t!("cli.excludes_caches_on"));
+    }
+    Ok(())
+}
+
+/// the presets of excludes of this system
+fn list_presets() {
+    for preset in crate::core::presets::presets(crate::core::presets::System::this()) {
+        say!("{}\t{}", preset.id, preset.name);
+        for pattern in preset.patterns {
+            say!("\t{pattern}");
         }
     }
+}
+
+/// deletes a backup plan; its snapshots stay
+async fn delete_plan(sessions: &SessionManager, name: String) -> Result<(), Failure> {
+    let plan = by_name(sessions, PLANS, &name, "cli.unknown_plan").await?;
+    plans::delete(sessions, id(&plan)?)
+        .await
+        .map_err(|error| plan_message(&error))?;
+    say!("{}", t!("cli.plan_deleted", name = name));
+    Ok(())
+}
+
+/// the backup plans, a line for each
+async fn list_plans(sessions: &SessionManager) -> Result<(), Failure> {
+    let plans = api::plans(sessions)
+        .await
+        .map_err(|error| api_message(&error))?;
+    for plan in plans {
+        let paths: Vec<String> = plan["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(text)
+            .collect();
+        say!(
+            "{}\t{}\t{}",
+            text(&plan["name"]),
+            text(&plan["host"]),
+            paths.join(" ")
+        );
+    }
+    Ok(())
+}
+
+/// runs a backup plan and shows its progress
+async fn run_plan(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    plan: String,
+    init: bool,
+) -> Result<(), Failure> {
+    let id = id_of(sessions, PLANS, &plan, "cli.unknown_plan").await?;
+    let runs = signals::stoppable_run();
+    let line = ProgressLine::new();
+    let left_out = Arc::new(AtomicBool::new(false));
+    let summary = with_password(|given, typed_init| {
+        run::back_up(sessions, &runs, passwords, id, given, typed_init || init, {
+            let (line, left_out) = (line.clone(), left_out.clone());
+            move |event| match event {
+                RunEvent::Initializing => {
+                    line.clear();
+                    say!("{}", t!("cli.initializing"))
+                }
+                RunEvent::Expiring => {
+                    line.clear();
+                    say!("{}", t!("cli.expiring"))
+                }
+                RunEvent::Skipped { message } => {
+                    left_out.store(true, Ordering::SeqCst);
+                    line.clear();
+                    tell!("{}", t!("common.run.skipped", message = message))
+                }
+                progress @ RunEvent::Progress { .. } => line.show(&progress),
+            }
+        })
+    })
+    .await;
+    line.clear();
+    let summary = summary?;
+    say!(
+        "{}",
+        t!(
+            "cli.backed_up",
+            new = summary.files_new,
+            changed = summary.files_changed,
+            added = summary.data_added,
+            snapshot = summary.snapshot_id.chars().take(8).collect::<String>()
+        )
+    );
+    // the snapshot is there, but the command fails: no older one went (BK-13)
+    if summary.empty {
+        return Err(t!(
+            "cli.empty",
+            snapshot = summary.snapshot_id.chars().take(8).collect::<String>()
+        )
+        .to_string()
+        .into());
+    }
+    if summary.removed > 0 {
+        say!("{}", t!("cli.removed", count = summary.removed));
+    }
+    // the backup is done, the command still fails
+    if let Some(error) = summary.expire_failed {
+        return Err(t!("common.run.expire_failed", error = message(&error))
+            .to_string()
+            .into());
+    }
+    // last: what failed above is worse
+    if left_out.load(Ordering::SeqCst) {
+        return Err(Failure {
+            message: t!("cli.left_out").to_string(),
+            code: EXIT_LEFT_OUT,
+        });
+    }
+    Ok(())
+}
+
+/// the snapshots of a repository, a line for each
+async fn list_snapshots(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    repo: &str,
+) -> Result<(), Failure> {
+    let id = id_of(sessions, REPOSITORIES, repo, "cli.unknown_repository").await?;
+    let listed =
+        with_password(|given, _| snapshots::snapshots(sessions, passwords, id, given)).await?;
+    for snapshot in listed.snapshots {
+        say!(
+            "{}\t{}\t{}\t{}",
+            snapshot.short_id,
+            snapshot.time,
+            snapshot.hostname,
+            snapshot.paths.join(" ")
+        );
+    }
+    Ok(())
+}
+
+/// deletes a snapshot of a repository
+async fn delete_snapshot(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    id: String,
+    repo: String,
+) -> Result<(), Failure> {
+    let repository = id_of(sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
+    let runs = signals::stoppable_run();
+    with_password(|given, _| {
+        snapshots::delete(sessions, &runs, passwords, repository, id.clone(), given)
+    })
+    .await?;
+    say!("{}", t!("cli.snapshot_deleted", id = id, repository = repo));
+    Ok(())
+}
+
+/// restores the last snapshot of a backup plan
+async fn restore_plan(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    plan: String,
+    target: Option<PathBuf>,
+) -> Result<(), Failure> {
+    let id = id_of(sessions, PLANS, &plan, "cli.unknown_plan").await?;
+    let shown = match &target {
+        Some(target) => target.display().to_string(),
+        None => "/".to_string(),
+    };
+    let in_place = shown == "/";
+    let runs = signals::stoppable_run();
+    let skipped = with_password(|given, _| {
+        restore::restore(sessions, &runs, passwords, id, target.clone(), given)
+    })
+    .await?;
+    // the others are restored, the command still fails
+    for file in &skipped {
+        tell!("{}", t!("common.run.skipped", message = file));
+    }
+    if !skipped.is_empty() {
+        let count = skipped.len();
+        let said = match in_place {
+            true => t!("cli.restored_in_place_partly", plan = plan, count = count),
+            false => t!(
+                "cli.restored_partly",
+                plan = plan,
+                target = shown,
+                count = count
+            ),
+        };
+        return Err(said.to_string().into());
+    }
+    let said = match in_place {
+        true => t!("cli.restored_in_place", plan = plan),
+        false => t!("cli.restored", plan = plan, target = shown),
+    };
+    say!("{said}");
     Ok(())
 }
 
