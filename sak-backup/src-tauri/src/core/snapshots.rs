@@ -1,7 +1,8 @@
 //! the snapshots of a repository, as restic of this computer lists them with the password the user
 //! gives (BACKUP-3): the instance keeps them encrypted and can not list them itself
 
-use crate::core::passwords::{Given, PasswordStore, choose, name_entry, run_with};
+use crate::core::passwords::{Given, PasswordStore};
+use crate::core::repository::Repository;
 use crate::core::restic::{PLAN_TAG, Restic, error_of, uncancelled};
 use crate::core::run::{RunError, failed};
 use crate::core::runs::{Run, Runs};
@@ -110,54 +111,25 @@ pub async fn delete(
     .ok_or(RunError::UnknownSnapshot)
 }
 
-/// runs restic on the repository with the password typed, else the one of SAK_BACKUP_REPO_PASSWORD,
-/// else the kept one (`choose`), a typed one kept first when asked (`run_with`); none for a repository restic has
-/// not initialized yet, without asking restic
-/// `holding` is the run that changes the repository, which locks it and whose cancel stops the
-/// check of the password too; none for a look at it
+/// runs restic on the repository (`Repository::with_restic`); none for a repository restic has not
+/// initialized yet, without asking restic. `holding` is the run that changes it, none for a look at it
 async fn with_restic<T: Send + 'static>(
     sessions: &SessionManager,
     passwords: &PasswordStore,
     repository_id: u64,
     given: Given,
     holding: Option<Arc<Run>>,
-    run: impl FnOnce(&Restic) -> Result<T, RunError> + Send + 'static,
+    work: impl FnOnce(&Restic) -> Result<T, RunError> + Send + 'static,
 ) -> Result<Option<T>, RunError> {
     let access = crate::core::restic::access(sessions, repository_id).await?;
     if !access.initialized().await? {
         return Ok(None);
     }
-    let account = access.account();
-    if let Some(holding) = &holding {
-        holding.lock(&account)?;
-    }
-    let program = crate::core::restic::supported_program().await?;
-    let repository = access.url();
-    let check = crate::core::restic::check(program.clone(), repository.clone(), move |command| {
-        match &holding {
-            Some(run) => run.output(command),
-            None => uncancelled(command),
-        }
-    });
-    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
-    let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
-    let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
-    run_with(
-        passwords,
-        &account,
-        chosen,
-        given.remember,
-        check,
-        move |password| {
-            run(&Restic {
-                program: &program,
-                repository: &repository,
-                password,
-            })
-        },
-    )
-    .await
-    .map(Some)
+    Repository::of(&access)
+        .await?
+        .with_restic(sessions, passwords, given, holding.as_ref(), work)
+        .await
+        .map(Some)
 }
 
 /// the id of a snapshot, long or short: hexadecimal only, so restic never takes it for an option

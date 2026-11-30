@@ -110,8 +110,10 @@ pub(crate) fn wait(
         // nobody else gets the state or ends the sign-in (SECURITY-4)
         let peer = request.remote_addr().map(|address| address.port());
         if let (Some(peer), Some(port)) = (peer, port) {
-            if peer_user(peer, port) == PeerUser::Other {
-                strangers = true;
+            let user = peer_user(peer, port);
+            if user != PeerUser::Same {
+                // a connection that is gone, e.g. one the browser dropped, is nobody's
+                strangers |= user == PeerUser::Other;
                 respond(request, 404, None);
                 continue;
             }
@@ -163,8 +165,10 @@ fn respond(request: tiny_http::Request, status: u16, page: Option<&(String, Stri
 enum PeerUser {
     /// the user of the app, or a system that does not tell (not linux, no /proc)
     Same,
-    /// another user of the machine, or a connection that is gone already
+    /// another user of the machine
     Other,
+    /// not known, the connection is gone already: refused as one of another user
+    Gone,
 }
 
 /// the user at the other end of the connection from the port `peer` to the port `port` of the
@@ -181,7 +185,8 @@ fn peer_user(peer: u16, port: u16) -> PeerUser {
     };
     match socket_user(&table, peer, port) {
         Some(user) if user == own => PeerUser::Same,
-        _ => PeerUser::Other,
+        Some(_) => PeerUser::Other,
+        None => PeerUser::Gone,
     }
 }
 
@@ -307,7 +312,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_connection_that_is_not_there_is_not_of_the_user() {
-        assert_eq!(peer_user(1, 2), PeerUser::Other);
+        assert_eq!(peer_user(1, 2), PeerUser::Gone);
     }
 
     #[test]

@@ -27,6 +27,7 @@ common:
     skipped: "Übersprungen: %{message}"
     not_read: "%{path} konnte nicht gelesen werden"
     old_restic: "restic %{version} auf diesem Computer ist zu alt. Aktualisiere es auf %{minimum} oder neuer."
+    restored_partly: "Die Wiederherstellung ist fehlgeschlagen, aber einige Dateien sind vielleicht schon wiederhergestellt. %{error}"
     restore_stopped: "Die Wiederherstellung wurde gestoppt. Einige Dateien sind vielleicht schon wiederhergestellt."
     delete_stopped: "Das Löschen des Snapshots wurde gestoppt. Er ist vielleicht schon gelöscht."
     not_in_place: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."

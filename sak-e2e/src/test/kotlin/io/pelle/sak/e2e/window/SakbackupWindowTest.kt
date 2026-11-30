@@ -607,52 +607,46 @@ class SakbackupWindowTest {
     }
 
     @Test
-    fun `a backup that ends with the session says it is done after the sign-in, to the same user of the same instance only`() {
-        val home = "https://example.org"
-        for ((user, address, same) in listOf(
-            Triple("admin", home, true),
-            Triple("berta@example.org", home, false),
-            // admin is a user of every instance
-            Triple("admin", "https://other.example.org", false),
-        )) {
-            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
-                context.answering(
-                    """
-                    (() => {
-                      const user = (username) => ({ username, name: null, expiresAt: null, roles: ['user'] });
-                      let address = '$home';
-                      return {
-                        restore_session: async () => user('admin'),
-                        session_address: async () => address,
-                        known_instances: async () => ['$home'],
-                        login: async () => { address = '$address'; return user('$user'); },
-                        run_backup: async () => ({
-                          filesNew: 2, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0,
-                          expireFailed: window.__sakErrors.signedOut,
-                        }),
-                      };
-                    })()
-                    """.trimIndent(),
-                )
-                val page = context.openWindow()
-                page.backUp()
-                assertThat(page.locator("#view-login")).isVisible()
-                assertThat(page.locator("#login-status")).not().hasText("")
-                page.locator("#login-submit").click()
-                assertThat(page.locator("#view-shell")).isVisible()
-                if (same) {
-                    assertThat(page.locator("#page-run")).isVisible()
-                    assertThat(page.locator("#run-status")).containsText("Backed up")
-                    assertThat(page.locator("#run-status")).containsText("the older snapshots could not be deleted")
-                    // once
-                    page.locator("#run-close").click()
-                    assertThat(page.locator("#page-plans")).isVisible()
-                } else {
-                    assertThat(page.locator("#page-repositories")).isVisible()
-                    assertThat(page.locator("#page-run")).isHidden()
-                    assertThat(page.locator("#run-status")).hasText("")
-                }
-            }
+    fun `a backup whose older snapshots stay is done and says why they stay`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                ({
+                  run_backup: async () => ({
+                    filesNew: 2, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0,
+                    expireFailed: window.__sakErrors.locked,
+                  }),
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.backUp()
+            assertThat(page.locator("#run-status")).containsText("Backed up")
+            assertThat(page.locator("#run-status")).containsText("the older snapshots could not be deleted")
+            assertThat(page.locator("#run-status")).containsText("PID 7 on laptop")
+            assertThat(page.locator("#run-close")).hasText("Back")
+        }
+    }
+
+    @Test
+    fun `a restore that fails in a later part says so with what it skipped until then`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering("({ restore_backup: async () => { throw window.__sakErrors.restoredPartly; } })")
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=plans]").click()
+            page.locator("#plans-list li [aria-haspopup=menu]").first().click()
+            page.locator(
+                "#plans-list li [role=menuitem]",
+                com.microsoft.playwright.Page
+                    .LocatorOptions()
+                    .setHasText("Restore"),
+            ).first().click()
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#page-run")).isVisible()
+            assertThat(page.locator("#run-status"))
+                .hasText("The restore failed, but some files may already have been restored. no space left")
+            assertThat(page.locator("#run-skipped li")).hasText("/home/anna/private.key: permission denied")
+            assertThat(page.locator("#run-close")).hasText("Back")
         }
     }
 

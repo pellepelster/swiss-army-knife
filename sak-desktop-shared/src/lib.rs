@@ -20,6 +20,7 @@ pub mod i18n;
 pub mod install;
 pub mod instances;
 pub mod loopback;
+pub mod process;
 pub mod response;
 pub mod secrets;
 pub mod session;

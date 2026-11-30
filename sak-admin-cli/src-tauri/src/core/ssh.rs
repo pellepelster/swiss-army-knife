@@ -329,6 +329,7 @@ pub fn open_session(runtime: &str, target: &SshTarget, command: &[String]) -> Re
     let session = command.is_empty();
     let tty = session.then(controlling_terminal).flatten();
     let terminal = tty.is_some() || (session && std::io::stdin().is_terminal());
+    // not container::command: the session has the console of sakadmin on windows
     let mut ssh = Command::new(runtime);
     ssh.args(ssh_arguments(
         &container.name,
@@ -365,16 +366,16 @@ pub fn run_streaming(
     stream: Stream<'_>,
     on_line: &mut (dyn FnMut(String) + Send),
 ) -> Result<i32, String> {
-    let container = SessionContainer::start(runtime)?;
+    let session = SessionContainer::start(runtime)?;
     exec_with_input(
         runtime,
-        &container.name,
+        &session.name,
         &["ssh-add", "-q", "-"],
         &target.client_key.private_key(),
     )?;
-    let mut ssh = Command::new(runtime);
+    let mut ssh = container::command(runtime);
     ssh.args(ssh_arguments(
-        &container.name,
+        &session.name,
         &target.host,
         &target.known_hosts(),
         false,

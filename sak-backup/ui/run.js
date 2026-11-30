@@ -170,17 +170,39 @@ close.addEventListener('click', () => {
   else shell.open('plans');
 });
 
-// one run of restic; it throws the error it ended with
-async function run(password, init, remember) {
-  running = true;
-  percent = null;
-  changed();
+function hideProgress() {
   progress.hidden = true;
   file.hidden = true;
   numbers.hidden = true;
+}
+
+// `work` as the run of the page, with what its button and its status say meanwhile; it throws the
+// error the work ended with
+async function asRun(button, said, work) {
+  running = true;
+  percent = null;
+  changed();
+  hideProgress();
   skipped.replaceChildren();
-  close.textContent = text('ui.plans.run_cancel');
-  setStatus(status, text('ui.plans.run_starting'));
+  close.textContent = button;
+  setStatus(status, said);
+  try {
+    await work();
+  } catch (failure) {
+    hideProgress();
+    setStatus(status, '');
+    throw failure;
+  } finally {
+    running = false;
+    percent = null;
+    close.textContent = text('ui.plans.run_back');
+    runEnded();
+    changed();
+  }
+}
+
+// one backup of restic
+async function backUp(password, init, remember) {
   const onEvent = new Channel();
   onEvent.onmessage = (event) => {
     if (isOthers()) return;
@@ -206,52 +228,30 @@ async function run(password, init, remember) {
       file.textContent = event.current_file ? `\u200e${event.current_file}` : '';
       file.title = event.current_file ?? '';
     } else if (event.kind === 'expiring') {
-      progress.hidden = true;
-      file.hidden = true;
-      numbers.hidden = true;
+      hideProgress();
       setStatus(status, text('ui.plans.run_expiring'));
     } else if (event.kind === 'skipped') {
       addSkipped(text('common.run.skipped', { message: event.message }));
     }
   };
-  try {
-    const summary = await invoke('run_backup', { id: shown.plan.id, password, init, remember, onEvent });
-    progress.hidden = true;
-    file.hidden = true;
-    numbers.hidden = true;
-    const done = text('ui.plans.run_done', {
-      new: summary.filesNew,
-      changed: summary.filesChanged,
-      added: size(summary.dataAdded),
-    });
-    // the backup is done either way; then what went of the older snapshots (BACKUP-8), none after an
-    // empty snapshot (BK-13)
-    if (summary.empty) {
-      setFailure(status, `${done} ${text('ui.plans.run_empty')}`);
-    } else if (summary.expireFailed) {
-      const failed = summary.expireFailed;
-      const signIn = errorOf(failed, 'app.signed_out');
-      const why = signIn ? signIn.message : runFailure(failed, shell, shown.repository);
-      setFailure(status, `${done} ${text('common.run.expire_failed', { error: why })}`);
-      // the backup is done: its page shows again after the sign-in of the same user
-      if (signIn && isOwn()) shell.signedOut({ then: showRun });
-    } else if (summary.removed > 0) {
-      setStatus(status, `${done} ${text('ui.plans.run_removed', { count: summary.removed })}`);
-    } else {
-      setStatus(status, done);
-    }
-  } catch (failure) {
-    progress.hidden = true;
-    file.hidden = true;
-    numbers.hidden = true;
-    setStatus(status, '');
-    throw failure;
-  } finally {
-    running = false;
-    percent = null;
-    close.textContent = text('ui.plans.run_back');
-    runEnded();
-    changed();
+  const summary = await invoke('run_backup', { id: shown.plan.id, password, init, remember, onEvent });
+  hideProgress();
+  const done = text('ui.plans.run_done', {
+    new: summary.filesNew,
+    changed: summary.filesChanged,
+    added: size(summary.dataAdded),
+  });
+  // the backup is done either way; then what went of the older snapshots (BACKUP-8), none after an
+  // empty snapshot (BK-13)
+  if (summary.empty) {
+    setFailure(status, `${done} ${text('ui.plans.run_empty')}`);
+  } else if (summary.expireFailed) {
+    const why = errorText(summary.expireFailed);
+    setFailure(status, `${done} ${text('common.run.expire_failed', { error: why })}`);
+  } else if (summary.removed > 0) {
+    setStatus(status, `${done} ${text('ui.plans.run_removed', { count: summary.removed })}`);
+  } else {
+    setStatus(status, done);
   }
 }
 
@@ -319,7 +319,8 @@ export async function startRun(plan, repository) {
   };
   await withRunPassword(
     { title: text('ui.plans.run'), action: text('ui.plans.run_start'), create },
-    (password, remember, init) => run(password, init, remember),
+    (password, remember, init) =>
+      asRun(text('ui.plans.run_cancel'), text('ui.plans.run_starting'), () => backUp(password, init, remember)),
     'ui.plans.run_failed',
   );
 }
@@ -332,43 +333,36 @@ export async function startRestore(plan, repository, target) {
   showRun();
   await withRunPassword(
     { title: text('ui.plans.restore'), hint: plan.name },
-    (password, remember) => restore(target, password, remember),
+    (password, remember) =>
+      asRun(text('ui.plans.run_back'), text('ui.plans.restoring', { name: plan.name }), () => restore(target, password, remember)),
     'ui.plans.restore_failed',
   );
 }
 
-// one restore of restic, maybe skipping files; it throws the error it ended with
+function showSkipped(files) {
+  skipped.replaceChildren(
+    ...files.map((skippedFile) => {
+      const line = document.createElement('li');
+      line.textContent = skippedFile;
+      return line;
+    }),
+  );
+}
+
+// one restore of restic, maybe skipping files
 async function restore(target, password, remember) {
-  running = true;
-  percent = null;
-  changed();
-  progress.hidden = true;
-  file.hidden = true;
-  numbers.hidden = true;
-  skipped.replaceChildren();
-  close.textContent = text('ui.plans.run_back');
-  setStatus(status, text('ui.plans.restoring', { name: shown.plan.name }));
   try {
     const summary = await invoke('restore_backup', { id: shown.plan.id, target, password, remember });
     if (summary.skipped.length > 0) {
       setFailure(status, text('ui.plans.restore_skipped', { count: summary.skipped.length }));
-      skipped.replaceChildren(
-        ...summary.skipped.map((file) => {
-          const line = document.createElement('li');
-          line.textContent = file;
-          return line;
-        }),
-      );
+      showSkipped(summary.skipped);
     } else {
       const name = shown.plan.name;
       setStatus(status, target ? text('ui.plans.restored_to', { name, target }) : text('ui.plans.restored', { name }));
     }
   } catch (failure) {
-    setStatus(status, '');
+    // a later part failed: what the ones before skipped
+    showSkipped(errorOf(failure, 'app.restored_partly')?.data.skipped ?? []);
     throw failure;
-  } finally {
-    running = false;
-    runEnded();
-    changed();
   }
 }

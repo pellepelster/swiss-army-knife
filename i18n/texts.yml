@@ -2353,6 +2353,9 @@ sak_backup:
       old_restic:
         en: "restic %{version} on this computer is too old. Update it to %{minimum} or newer."
         de: "restic %{version} auf diesem Computer ist zu alt. Aktualisiere es auf %{minimum} oder neuer."
+      restored_partly:
+        en: "The restore failed, but some files may already have been restored. %{error}"
+        de: "Die Wiederherstellung ist fehlgeschlagen, aber einige Dateien sind vielleicht schon wiederhergestellt. %{error}"
       restore_stopped:
         en: "The restore was stopped. Some files may already have been restored."
         de: "Die Wiederherstellung wurde gestoppt. Einige Dateien sind vielleicht schon wiederhergestellt."

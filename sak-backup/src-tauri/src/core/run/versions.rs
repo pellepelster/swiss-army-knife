@@ -12,7 +12,9 @@ use crate::core::restic::{MINIMUM, is_supported};
 use crate::core::restore::restore_newest;
 use crate::core::runs::cancel;
 use crate::core::snapshots::{self, Snapshot};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+#[cfg(windows)]
+use std::process::Command;
 
 /// the tests of a release, each a feature
 macro_rules! features {

@@ -5,6 +5,7 @@ mod pull;
 pub use pull::pull;
 
 use rust_i18n::t;
+use sak_desktop_shared::process::{CREATE_NO_WINDOW, set_creation_flags};
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -159,15 +160,9 @@ fn output_within(runtime: &str, args: &[&str], limit: Duration) -> Result<String
 }
 
 pub(crate) fn command(program: &str) -> Command {
-    #[allow(unused_mut)]
     let mut command = Command::new(program);
     // no console window flashing up for every process the windows release build starts
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    set_creation_flags(&mut command, CREATE_NO_WINDOW);
     command
 }
 

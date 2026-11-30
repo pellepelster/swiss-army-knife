@@ -82,21 +82,6 @@ text says to run `restic unlock`, for which the user has no token.
 Fix: on `Locked`, one `unlock` (it removes only locks that are not in use) and one more try; stop the run when the
 window is asked to end.
 
-#### `DA-84` On windows each restic may open a console window (suspected)
-
-`sakbackup.exe` has no console. `Restic::command` (`core/restic.rs`) and `checks::version` set no
-`CREATE_NO_WINDOW`; sakadmin does for its containers (`core/container/mod.rs`), but `core/ssh.rs` starts two commands
-without it. A backup would keep a console open, and closing it stops restic with its lock.
-
-Fix: one function of the shared crate that makes a command without a window, used by both apps. Try it on windows.
-
-#### `DA-85` A restore in parts forgets its first parts when a later one fails (read)
-
-`restore_newest` (`core/restore.rs`) runs one restic for each folder and ends at the first error with `?`. The
-files of the parts before are written, but the user reads only "failed", without the files that were skipped.
-
-Fix: an error that says that files were restored, with the skipped ones.
-
 #### `DA-86` A cancel that comes after restic ended makes a backup that is done a cancelled one (read)
 
 `backup` (`core/run.rs`) answers `Cancelled` when the run is cancelled, also when restic ended with a snapshot. The
@@ -171,13 +156,6 @@ cancelled sign-in; `with_locks` for the sessions.
 Fix: a draft until all files are there; a limit for each read, written to the file; on windows both files staged
 first, the old one moved away and put back on a failure.
 
-#### `DA-92` A request of a connection that is gone counts as another user (read; how often, suspected)
-
-`peer_user` (`loopback.rs`) answers `Other` when it does not find the socket. A request the browser dropped then
-makes a plain time-out of the sign-in say that another user's program asked.
-
-Fix: "not found" is not "another user".
-
 ## Could fix
 
 ### Architecture
@@ -240,14 +218,6 @@ provisioners keep `ManagedLabels`, only the server writes them. `shutdown`, `reb
 the client are not used.
 
 Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
-
-#### `DA-99` sakbackup (read)
-
-- Lock, check, `name_entry`, `choose` and `run_with` are in `run.rs`, `restore.rs` and `snapshots.rs`, each in
-  another order.
-- The texts of `RunError` are in `cli/messages.rs` and in `gui/errors.rs`, for the same keys.
-- `ui/run.js` handles a sign-out in `expireFailed`, which core cannot send, and a window test keeps it.
-- `run` and `restore` of `ui/run.js` share their start and their end.
 
 #### `DA-100` Shared, and names that say sakadmin (read)
 
@@ -337,7 +307,8 @@ build on an older system.
   the next deploy, the plan of an existing deployment with the same version and settings must show no changes.
 - **Since v0.1.78:** the tests with Hetzner did not run with the one lockfile and the changes of the labels.
 - **Windows and macOS:** Ctrl-C on the command line of sakbackup on windows; the keychain; the update of two
-  programs on windows (`DA-91`); a console window (`DA-84`); that another user cannot read the arguments of a
+  programs on windows (`DA-91`); that no restic opens a console window, and that
+  `sakadmin ssh` still has its terminal; that another user cannot read the arguments of a
   process, which the sign-in needs there (`START_SECRET`).
 - **The real apps:** quit, restart and the tray; a D-Bus, docker or podman that does not answer; an AppImage, also
   its restart through `$APPIMAGE`.

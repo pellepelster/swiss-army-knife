@@ -4,10 +4,9 @@
 
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
-use crate::core::passwords::{
-    Check, Choice, Given, PasswordStore, Source, choose, name_entry, run_with,
-};
+use crate::core::passwords::{Choice, Given, PasswordStore, Source, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
+use crate::core::repository::Repository;
 use crate::core::restic::{
     Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
 };
@@ -17,8 +16,7 @@ use sak_desktop_shared::encoding::lines;
 use sak_desktop_shared::session::SessionManager;
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -124,6 +122,12 @@ pub enum RunError {
     Cancelled,
     /// a restore that was stopped: some files may be restored already
     RestoreStopped,
+    /// a restore that failed after a part of it was done (`error`), with the files it skipped
+    /// until then, each with why
+    RestoredPartly {
+        error: Box<RunError>,
+        skipped: Vec<String>,
+    },
     /// a delete of a snapshot that was stopped: the snapshot may be gone already
     DeleteStopped,
     /// the instance refused or did not answer
@@ -132,25 +136,51 @@ pub enum RunError {
     Failed { message: String },
 }
 
+/// the texts of `RunError` that the window and the command line share and put together the same way
+pub(crate) mod texts {
+    use rust_i18n::t;
+
+    pub fn old_restic(version: &str) -> String {
+        let minimum = crate::core::restic::MINIMUM;
+        t!(
+            "common.run.old_restic",
+            version = version,
+            minimum = minimum
+        )
+        .to_string()
+    }
+
+    /// a password to remember that could not be kept
+    pub fn not_stored(created: bool, uncertain: bool) -> String {
+        let said = match created {
+            true => t!("common.password.not_stored_created"),
+            false => t!("common.password.not_stored"),
+        };
+        match uncertain {
+            true => format!("{said} {}", t!("common.password.uncertain")),
+            false => said.to_string(),
+        }
+    }
+
+    /// `error` is the text of why it failed
+    pub fn restored_partly(error: &str) -> String {
+        t!("common.run.restored_partly", error = error).to_string()
+    }
+}
+
 impl From<ApiError> for RunError {
     fn from(error: ApiError) -> Self {
         RunError::Api { error }
     }
 }
 
-/// what restic needs for a backup plan of this computer: the program, the repository with its login,
-/// the host and the paths, and whether the repository has no backup yet
+/// what restic needs for a backup plan of this computer: its repository, the host and the paths, and whether the repository has no backup yet
 pub(crate) struct Prepared {
     pub id: u64,
-    pub program: PathBuf,
-    pub repository: String,
+    pub repository: Repository,
     pub host: String,
     pub paths: Vec<String>,
     pub first: bool,
-    /// the address of the REST backend of its repository, without a login: its kept password
-    pub account: String,
-    /// the id of the repository, not of the plan
-    pub repository_id: u64,
     /// what a run keeps of the snapshots of the plan (BACKUP-8)
     pub keep: Keep,
     /// what a run leaves out
@@ -166,25 +196,6 @@ impl Prepared {
             paths: &self.paths,
             excludes: &self.excludes,
         }
-    }
-
-    /// restic with the repository of the plan and `password`
-    pub fn restic<'a>(&'a self, password: &'a str) -> Restic<'a> {
-        Restic {
-            program: &self.program,
-            repository: &self.repository,
-            password,
-        }
-    }
-}
-
-impl Prepared {
-    /// whether restic takes a password for the repository; `output` runs the command of restic
-    pub fn check(
-        &self,
-        output: impl Fn(&mut Command) -> Result<Output, RunError> + Send + Sync + 'static,
-    ) -> Check {
-        crate::core::restic::check(self.program.clone(), self.repository.clone(), output)
     }
 }
 
@@ -206,17 +217,14 @@ pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepar
                 .collect()
         })
         .unwrap_or_default();
-    let program = crate::core::restic::supported_program().await?;
+    let repository = Repository::of(&access).await?;
     let first = !access.initialized().await?;
     Ok(Prepared {
         id,
-        program,
-        repository: access.url(),
+        repository,
         host,
         paths,
         first,
-        account: access.account(),
-        repository_id: access.id,
         keep: Keep::of(&plan),
         excludes: Excludes::of(&plan),
     })
@@ -238,17 +246,13 @@ pub async fn back_up(
     // before restic, one during the expiry stops forget or prune
     let run = runs.begin()?;
     let prepared = prepare(sessions, id).await?;
-    run.lock(&prepared.account)?;
-    let account = prepared.account.clone();
     let run = Arc::new(run);
-    let check = prepared.check({
-        let run = run.clone();
-        move |command| run.output(command)
-    });
-    let exists = (!prepared.first).then(|| check.clone());
-    let repository_id = prepared.repository_id;
-    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
-    let Choice { chosen, readable } = choose(passwords, &account, given.typed, exists).await?;
+    let repository = prepared.repository.clone();
+    let account = repository.account.clone();
+    let (check, choice) = repository
+        .choose(sessions, passwords, &given, Some(&run), !prepared.first)
+        .await?;
+    let Choice { chosen, readable } = choice;
     let Some(chosen) = chosen else {
         return Err(if !prepared.first {
             RunError::NoPassword
@@ -270,16 +274,8 @@ pub async fn back_up(
         // the password is kept before the repository exists, and again before its first backup. A
         // cancel does not stop the check in between: the password of the repository must be kept
         on_event(RunEvent::Initializing);
-        let (program, repository) = (prepared.program.clone(), prepared.repository.clone());
-        let create = move |password: &str| {
-            Restic {
-                program: &program,
-                repository: &repository,
-                password,
-            }
-            .init()
-        };
-        let uncancelled = prepared.check(uncancelled);
+        let uncancelled = repository.check(uncancelled);
+        let create = move |password: &str| repository.restic(password).init();
         passwords
             .create(
                 &account,
@@ -301,7 +297,7 @@ pub async fn back_up(
         remember,
         check,
         move |password| {
-            let restic = prepared.restic(password);
+            let restic = prepared.repository.restic(password);
             let mut summary = backup(&run, &restic, &prepared.plan(), first, on_event.clone())?;
             // the backup is done; the snapshots the plan no longer keeps go after it (BACKUP-8), but
             // not after an empty one: it would push out the last ones with data (BK-13). A cancel

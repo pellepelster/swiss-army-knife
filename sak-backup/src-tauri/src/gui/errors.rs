@@ -2,7 +2,7 @@
 //! match has a catch-all: an error that is new in core does not build without both
 
 use crate::core::plans::PlanError;
-use crate::core::run::{RunError, RunSummary};
+use crate::core::run::{RunError, RunSummary, texts};
 use rust_i18n::t;
 use sak_desktop_shared::response::{Code, ErrorResponse};
 use serde::Serialize;
@@ -34,6 +34,8 @@ mod codes {
         UNKNOWN_SNAPSHOT = "app.unknown_snapshot" => Show,
         CANCELLED = "app.cancelled" => Show,
         RESTORE_STOPPED = "app.restore_stopped" => Show,
+        /// its data: `skipped`, the files it skipped until it failed
+        RESTORED_PARTLY = "app.restored_partly" => Act,
         DELETE_STOPPED = "app.delete_stopped" => Show,
         RESTART_REFUSED = "app.restart_refused" => Show,
     }
@@ -45,18 +47,6 @@ pub(super) fn restart_refused() -> ErrorResponse {
         codes::RESTART_REFUSED,
         t!("ui.update.restart_while_running"),
     )
-}
-
-/// the text of a password to remember that could not be kept
-fn not_stored(created: bool, uncertain: bool) -> String {
-    let said = match created {
-        true => t!("common.password.not_stored_created"),
-        false => t!("common.password.not_stored"),
-    };
-    match uncertain {
-        true => format!("{said} {}", t!("common.password.uncertain")),
-        false => said.to_string(),
-    }
 }
 
 impl From<RunError> for ErrorResponse {
@@ -83,18 +73,13 @@ impl From<RunError> for ErrorResponse {
             }
             RunError::PasswordNotStored { created, uncertain } => ErrorResponse::with_data(
                 codes::PASSWORD_NOT_STORED,
-                not_stored(created, uncertain),
+                texts::not_stored(created, uncertain),
                 json!({ "created": created }),
             ),
             RunError::RepositoryMissing => new(codes::REPOSITORY_MISSING, "cli.repository_missing"),
-            RunError::OldRestic { version } => ErrorResponse::new(
-                codes::OLD_RESTIC,
-                t!(
-                    "common.run.old_restic",
-                    version = version,
-                    minimum = crate::core::restic::MINIMUM
-                ),
-            ),
+            RunError::OldRestic { version } => {
+                ErrorResponse::new(codes::OLD_RESTIC, texts::old_restic(&version))
+            }
             RunError::NoRestic => new(codes::NO_RESTIC, "ui.plans.run_no_restic"),
             RunError::OtherComputer { host } => ErrorResponse::new(
                 codes::OTHER_COMPUTER,
@@ -113,6 +98,11 @@ impl From<RunError> for ErrorResponse {
             RunError::UnknownSnapshot => new(codes::UNKNOWN_SNAPSHOT, "ui.snapshots.unknown"),
             RunError::Cancelled => new(codes::CANCELLED, "ui.plans.run_cancelled"),
             RunError::RestoreStopped => new(codes::RESTORE_STOPPED, "common.run.restore_stopped"),
+            RunError::RestoredPartly { error, skipped } => ErrorResponse::with_data(
+                codes::RESTORED_PARTLY,
+                texts::restored_partly(&ErrorResponse::from(*error).text()),
+                json!({ "skipped": skipped }),
+            ),
             RunError::DeleteStopped => new(codes::DELETE_STOPPED, "common.run.delete_stopped"),
         }
     }
@@ -191,6 +181,10 @@ pub(super) fn window_fixtures() -> serde_json::Value {
         "repositoryMissing": run(RunError::RepositoryMissing),
         "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string() }),
         "failed": run(RunError::Failed { message: "no space left".to_string() }),
+        "restoredPartly": run(RunError::RestoredPartly {
+            error: Box::new(RunError::Failed { message: "no space left".to_string() }),
+            skipped: vec!["/home/anna/private.key: permission denied".to_string()],
+        }),
         "signedOut": run(ApiError::SignedOut.into()),
         "notSaved": plan_not_saved(other()),
         "notDeleted": plan_not_deleted(other()),
@@ -242,6 +236,10 @@ mod tests {
             RunError::Cancelled,
             RunError::RestoreStopped,
             RunError::DeleteStopped,
+            RunError::RestoredPartly {
+                error: Box::new(RunError::Failed { message: text() }),
+                skipped: vec!["/a".to_string()],
+            },
             RunError::Api {
                 error: ApiError::SignedOut,
             },
@@ -286,6 +284,7 @@ mod tests {
             "common.run.not_read",
             "common.run.old_restic",
             "common.run.restore_stopped",
+            "common.run.restored_partly",
             "ui.plans.delete_other_computer",
             "ui.plans.no_snapshot",
             "ui.plans.other_computer_hint",
@@ -346,15 +345,14 @@ mod tests {
             (&done["filesNew"], &done["expireFailed"]),
             (&json!(2), &Value::Null)
         );
-        let signed_out = json(RunSummary {
-            expire_failed: Some(ApiError::SignedOut.into()),
+        let locked = json(RunSummary {
+            expire_failed: Some(RunError::Locked {
+                by: "PID 7".to_string(),
+            }),
             ..summary
         });
-        assert_eq!(signed_out["filesNew"], 2);
-        assert_eq!(
-            signed_out["expireFailed"]["errors"][0]["code"],
-            "app.signed_out"
-        );
+        assert_eq!(locked["filesNew"], 2);
+        assert_eq!(locked["expireFailed"]["errors"][0]["code"], "app.locked");
     }
 
     /// the forms show an error of the api at its field by its code, the instance has each of them

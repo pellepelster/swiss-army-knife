@@ -8,6 +8,7 @@ use crate::core::api::REPOSITORIES;
 use crate::core::run::{RunError, failed};
 use sak_desktop_shared::api;
 use sak_desktop_shared::encoding::random_hex;
+use sak_desktop_shared::process::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, set_creation_flags};
 use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -91,6 +92,19 @@ pub(crate) fn only_name(name: &str) -> String {
         }
     }
     pattern
+}
+
+/// the creation flags of restic on windows. The console program (`console`) has its terminal, and
+/// Ctrl-C in it ends restic too when it is in no group of its own; any other one has none, and restic
+/// would open a window
+pub(crate) fn creation_flags(own_group: bool, console: bool) -> u32 {
+    let group = if own_group {
+        CREATE_NEW_PROCESS_GROUP
+    } else {
+        0
+    };
+    let window = if console { 0 } else { CREATE_NO_WINDOW };
+    group | window
 }
 
 /// runs a command of restic that no cancel stops
@@ -177,13 +191,13 @@ impl Restic<'_> {
             .env("RESTIC_REPOSITORY", self.repository)
             .env("RESTIC_PASSWORD", self.password)
             .stdin(Stdio::null());
-        if OWN_GROUP.load(Ordering::SeqCst) {
-            #[cfg(unix)]
+        let own_group = OWN_GROUP.load(Ordering::SeqCst);
+        #[cfg(unix)]
+        if own_group {
             std::os::unix::process::CommandExt::process_group(&mut command, 0);
-            // CREATE_NEW_PROCESS_GROUP
-            #[cfg(windows)]
-            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x200);
         }
+        let console = cfg!(feature = "console");
+        set_creation_flags(&mut command, creation_flags(own_group, console));
         command
     }
 
@@ -661,6 +675,18 @@ mod tests {
                 removed.iter().any(|name| name == variable),
                 "{variable} is passed on"
             );
+        }
+    }
+
+    #[test]
+    fn restic_has_no_window_and_still_its_group_on_windows() {
+        for (own_group, console, flags) in [
+            (false, false, 0x0800_0000),
+            (true, false, 0x0800_0200),
+            (false, true, 0),
+            (true, true, 0x200),
+        ] {
+            assert_eq!(creation_flags(own_group, console), flags);
         }
     }
 

@@ -27,6 +27,7 @@ common:
     skipped: "Skipped: %{message}"
     not_read: "%{path} could not be read"
     old_restic: "restic %{version} on this computer is too old. Update it to %{minimum} or newer."
+    restored_partly: "The restore failed, but some files may already have been restored. %{error}"
     restore_stopped: "The restore was stopped. Some files may already have been restored."
     delete_stopped: "Deleting the snapshot was stopped. It may already be deleted."
     not_in_place: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."

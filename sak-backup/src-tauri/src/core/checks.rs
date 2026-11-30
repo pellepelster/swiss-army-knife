@@ -60,7 +60,11 @@ pub(crate) fn version(program: &Path) -> Result<String, String> {
         )
         .to_string()
     };
-    let output = crate::core::restic::without_session(Command::new(program))
+    let mut command = crate::core::restic::without_session(Command::new(program));
+    let console = cfg!(feature = "console");
+    let flags = crate::core::restic::creation_flags(false, console);
+    sak_desktop_shared::process::set_creation_flags(&mut command, flags);
+    let output = command
         .arg("version")
         .stdin(Stdio::null())
         .output()

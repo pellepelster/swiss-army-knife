@@ -10,6 +10,7 @@ pub mod passwords;
 pub mod plans;
 pub mod presets;
 mod progress;
+pub(crate) mod repository;
 pub mod restic;
 pub mod restore;
 pub mod run;

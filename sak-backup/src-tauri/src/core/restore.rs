@@ -3,7 +3,7 @@
 //! SAK_BACKUP_REPO_PASSWORD or kept. restic writes the files of the snapshot back, a changed one with
 //! the content of the snapshot; a file added since stays
 
-use crate::core::passwords::{Given, PasswordStore, choose, name_entry, run_with};
+use crate::core::passwords::{Given, PasswordStore};
 use crate::core::restic::{Plan, Restic, only_name};
 use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::{Run, Runs};
@@ -33,33 +33,19 @@ pub async fn restore(
     if prepared.first {
         return Err(RunError::NoSnapshot);
     }
-    let account = prepared.account.clone();
-    run.lock(&account)?;
     let run = Arc::new(run);
-    let check = prepared.check({
-        let run = run.clone();
-        move |command| run.output(command)
-    });
-    let repository_id = prepared.repository_id;
-    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
-    let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
-    let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
-    run_with(
-        passwords,
-        &account,
-        chosen,
-        given.remember,
-        check,
-        move |password| {
-            let restic = prepared.restic(password);
-            restore_newest(&run, &restic, &prepared.plan(), target.as_deref())
-        },
-    )
-    .await
-    .map_err(|error| match error {
-        RunError::Cancelled => RunError::RestoreStopped,
-        error => error,
-    })
+    let repository = prepared.repository.clone();
+    let restoring = run.clone();
+    let work = move |restic: &Restic| {
+        restore_newest(&restoring, restic, &prepared.plan(), target.as_deref())
+    };
+    repository
+        .with_restic(sessions, passwords, given, Some(&run), work)
+        .await
+        .map_err(|error| match error {
+            RunError::Cancelled => RunError::RestoreStopped,
+            error => error,
+        })
 }
 
 /// `restore` from where restic starts: the newest snapshot of the plan (`newest_of`), below `target`
@@ -82,10 +68,20 @@ pub(crate) fn restore_newest(
             None => in_place(&snapshot.paths, cfg!(windows))?,
         };
         let mut skipped = Vec::new();
-        for part in parts {
+        for (at, part) in parts.into_iter().enumerate() {
             let only: Vec<String> = part.names.iter().map(|name| only_name(name)).collect();
             let folder = part.folder.as_deref();
-            skipped.extend(restic.restore(&snapshot.id, folder, &only, &part.target, output)?);
+            match restic.restore(&snapshot.id, folder, &only, &part.target, output) {
+                Ok(more) => skipped.extend(more),
+                // what the parts before wrote is there
+                Err(error) if at > 0 => {
+                    return Err(RunError::RestoredPartly {
+                        error: Box::new(error),
+                        skipped,
+                    });
+                }
+                Err(error) => return Err(error),
+            }
             // restic does not say that it found none of a name
             for path in part.names.iter().map(|name| part.target.join(name)) {
                 let path = path.to_string_lossy();
@@ -231,6 +227,64 @@ mod tests {
         ];
         assert!(newest_of(&others, &plan).is_none());
         assert!(newest_of(&[], &plan).is_none());
+    }
+
+    /// a restic that has one snapshot of two folders and fails at the restore number `fails_at`, with
+    /// the error of the restore; it writes nothing, so what it restored is said as skipped
+    #[cfg(unix)]
+    fn restore_in_two_parts(fails_at: usize) -> (RunError, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let work = std::env::temp_dir().join(format!(
+            "sak-restore-parts-{}-{fails_at}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+        let paths = ["one/a", "two/b"].map(|path| work.join(path).to_string_lossy().into_owned());
+        let snapshots = serde_json::json!([{
+            "id": "f7dfa4f1aa", "short_id": "f7dfa4f1", "time": "2026-11-30T10:00:00Z",
+            "hostname": "laptop", "paths": paths, "tags": ["sak-plan-7"],
+        }]);
+        std::fs::write(work.join("snapshots.json"), snapshots.to_string()).unwrap();
+        let program = work.join("restic");
+        let script = format!(
+            "#!/bin/sh\ncd '{}' || exit 9\n\
+             if [ \"$1\" = snapshots ]; then cat snapshots.json; exit 0; fi\n\
+             echo x >> restores\n\
+             if [ \"$(wc -l < restores)\" -eq {fails_at} ]; then echo 'Fatal: no space left' >&2; exit 1; fi\n",
+            work.display()
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let restic = Restic {
+            program: &program,
+            repository: "/nowhere",
+            password: "x",
+        };
+        let plan = Plan {
+            id: 7,
+            host: "laptop",
+            paths: &paths,
+            excludes: &crate::core::excludes::NO_EXCLUDES,
+        };
+        let run = Runs::default().begin().unwrap();
+        let error = restore_newest(&run, &restic, &plan, None).unwrap_err();
+        std::fs::remove_dir_all(&work).unwrap();
+        (error, work)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_later_part_that_fails_does_not_hide_the_parts_before() {
+        let failed = failed("no space left");
+        assert_eq!(restore_in_two_parts(1).0, failed);
+        let (error, work) = restore_in_two_parts(2);
+        assert_eq!(
+            error,
+            RunError::RestoredPartly {
+                error: Box::new(failed),
+                skipped: vec![work.join("one/a").to_string_lossy().into_owned()],
+            }
+        );
     }
 
     #[test]

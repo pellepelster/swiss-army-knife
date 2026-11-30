@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::runs::{cancel, lock_in};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn dir(name: &str) -> PathBuf {

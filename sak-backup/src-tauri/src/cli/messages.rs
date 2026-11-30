@@ -1,7 +1,7 @@
 //! the texts of the errors on the command line
 
 use crate::core::plans::PlanError;
-use crate::core::run::RunError;
+use crate::core::run::{RunError, texts};
 use rust_i18n::t;
 use sak_desktop_shared::api::ApiError;
 
@@ -20,12 +20,7 @@ pub(super) fn api_message(error: &ApiError) -> String {
 pub(super) fn message(error: &RunError) -> String {
     match error {
         RunError::Api { error } => api_message(error),
-        RunError::OldRestic { version } => t!(
-            "common.run.old_restic",
-            version = version,
-            minimum = crate::core::restic::MINIMUM
-        )
-        .to_string(),
+        RunError::OldRestic { version } => texts::old_restic(version),
         RunError::NoRestic => t!("cli.no_restic").to_string(),
         RunError::WrongPassword
         | RunError::WrongEnvironmentPassword
@@ -37,15 +32,15 @@ pub(super) fn message(error: &RunError) -> String {
         RunError::NeedsInitUnreadable => t!("cli.needs_init_unreadable").to_string(),
         RunError::OtherNewPassword => t!("common.password.other_new").to_string(),
         RunError::PasswordNotStored { created, uncertain } => {
-            let said = match created {
-                true => t!("common.password.not_stored_created"),
-                false => t!("common.password.not_stored"),
-            };
-            match uncertain {
-                true => format!("{said} {}", t!("common.password.uncertain")),
-                false => said.to_string(),
-            }
+            texts::not_stored(*created, *uncertain)
         }
+        // the skipped files first, one a line, as after a restore that ended
+        RunError::RestoredPartly { error, skipped } => skipped
+            .iter()
+            .map(|file| t!("common.run.skipped", message = file).to_string())
+            .chain([texts::restored_partly(&message(error))])
+            .collect::<Vec<_>>()
+            .join("\n"),
         RunError::NeedsInitEnvironment => t!("cli.needs_init_environment").to_string(),
         RunError::RepositoryMissing => t!("cli.repository_missing").to_string(),
         RunError::NotInPlace { path } => t!("common.run.not_in_place", path = path).to_string(),
@@ -75,6 +70,20 @@ mod tests {
         assert_eq!(
             message(&RunError::NeedsInit),
             "The repository has no backup yet. Run the backup again to create it with a password."
+        );
+    }
+
+    #[test]
+    fn a_restore_that_failed_in_a_later_part_says_what_it_skipped_and_why_it_failed() {
+        let error = RunError::RestoredPartly {
+            error: Box::new(RunError::Failed {
+                message: "no space left".to_string(),
+            }),
+            skipped: vec!["/a: denied".to_string(), "/b".to_string()],
+        };
+        assert_eq!(
+            message(&error),
+            "Skipped: /a: denied\nSkipped: /b\nThe restore failed, but some files may already have been restored. It failed: no space left"
         );
     }
 

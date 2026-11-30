@@ -58,9 +58,7 @@ const shell = {
       section.hidden = section.id !== id;
     }
   },
-  // `then` shows a page again after the sign-in
-  signedOut({ then = null } = {}) {
-    if (then && signedIn) this.afterSignIn(signedIn, then);
+  signedOut() {
     signedIn = null;
     showLogin(LOGIN, text('ui.login.restore.expired'));
   },
