@@ -80,6 +80,7 @@ common:
     settings_kept: "The settings of the SAK instance are kept in %{path}, encrypted with its password."
     settings_password_not_kept: "The password of the mail server could not be saved safely on this computer, so nothing was changed: %{error}"
     settings_not_kept: "The deploy is done, but the settings of the SAK instance could not be saved on this machine: %{error}"
+    settings_not_deleted: "The SAK instance %{name} and its data are deleted, but its settings on this computer are not. Delete the file yourself: %{error}"
     waiting_for_api: "Waiting for the SAK instance to answer at %{url}…"
     not_owned: "%{error}. SAK changes and deletes only resources with the label sak.pelle.io/name and the password hash of the SAK instance; nothing was changed."
     no_user_mode: "Choose who signs in: single, one user who signs in with the password of the SAK instance, or multi, users who sign in by e-mail."

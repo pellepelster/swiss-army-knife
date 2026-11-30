@@ -159,7 +159,7 @@ impl DerivedKey {
 
     /// the private key as openssh writes it, unencrypted; wiped when it goes
     pub fn private_key(&self) -> Zeroizing<String> {
-        Zeroizing::new(encode_private_key(&self.key, &self.comment))
+        encode_private_key(&self.key, &self.comment)
     }
 }
 
@@ -313,43 +313,55 @@ fn public_blob(key: &VerifyingKey) -> Vec<u8> {
 /// the openssh private key format (PROTOCOL.key of openssh), unencrypted: the magic, no cipher
 /// and no kdf, one key, its public blob, then the private section with the check values, the key,
 /// the comment and the padding
-fn encode_private_key(key: &SigningKey, comment: &str) -> String {
+///
+/// Every buffer with the key is wiped (SEC-24), and has the room for all of it from the start: one
+/// that grows leaves a copy behind that nothing wipes
+fn encode_private_key(key: &SigningKey, comment: &str) -> Zeroizing<String> {
+    const LINE: usize = 70;
+    // more than what is around the comment, and around the private section
+    const ROOM: usize = 256;
     let public = key.verifying_key();
     // the two check values must only be equal; a derived key has nothing to hide with them
     let check = 0x5a5a_5a5au32.to_be_bytes();
-    let mut private = Vec::new();
+    let mut private = Zeroizing::new(Vec::with_capacity(ROOM + comment.len()));
+    let room = private.capacity();
     private.extend_from_slice(&check);
     private.extend_from_slice(&check);
     put(&mut private, b"ssh-ed25519");
     put(&mut private, public.as_bytes());
-    let mut secret = key.to_bytes().to_vec();
-    secret.extend_from_slice(public.as_bytes());
-    put(&mut private, &secret);
+    // the private half, then the public one
+    put(&mut private, &*Zeroizing::new(key.to_keypair_bytes()));
     put(&mut private, comment.as_bytes());
     let mut padding = 1u8;
     while private.len() % 8 != 0 {
         private.push(padding);
         padding += 1;
     }
+    debug_assert_eq!(private.capacity(), room);
 
-    let mut blob = b"openssh-key-v1\0".to_vec();
+    let mut blob = Zeroizing::new(Vec::with_capacity(ROOM + private.len()));
+    let room = blob.capacity();
+    blob.extend_from_slice(b"openssh-key-v1\0");
     put(&mut blob, b"none");
     put(&mut blob, b"none");
     put(&mut blob, b"");
     blob.extend_from_slice(&1u32.to_be_bytes());
     put(&mut blob, &public_blob(&public));
     put(&mut blob, &private);
+    debug_assert_eq!(blob.capacity(), room);
 
-    let encoded = STANDARD.encode(blob);
-    let lines: Vec<&str> = encoded
-        .as_bytes()
-        .chunks(70)
-        .map(|chunk| std::str::from_utf8(chunk).unwrap_or_default())
-        .collect();
-    format!(
-        "-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----\n",
-        lines.join("\n")
-    )
+    let encoded = Zeroizing::new(STANDARD.encode(&*blob));
+    let lines = encoded.len().div_ceil(LINE);
+    let mut text = Zeroizing::new(String::with_capacity(ROOM + encoded.len() + lines));
+    let room = text.capacity();
+    text.push_str("-----BEGIN OPENSSH PRIVATE KEY-----\n");
+    for line in encoded.as_bytes().chunks(LINE) {
+        text.push_str(std::str::from_utf8(line).unwrap_or_default());
+        text.push('\n');
+    }
+    text.push_str("-----END OPENSSH PRIVATE KEY-----\n");
+    debug_assert_eq!(text.capacity(), room);
+    text
 }
 
 #[cfg(test)]

@@ -934,6 +934,9 @@ admin_cli:
       settings_not_kept:
         en: "The deploy is done, but the settings of the SAK instance could not be saved on this machine: %{error}"
         de: "Das Ausrollen ist fertig, aber die Einstellungen der SAK-Instanz konnten auf diesem Rechner nicht gespeichert werden: %{error}"
+      settings_not_deleted:
+        en: "The SAK instance %{name} and its data are deleted, but its settings on this computer are not. Delete the file yourself: %{error}"
+        de: "Die SAK-Instanz %{name} und ihre Daten sind gelöscht, ihre Einstellungen auf diesem Computer aber nicht. Lösche die Datei selbst: %{error}"
       waiting_for_api:
         en: "Waiting for the SAK instance to answer at %{url}…"
         de: "Warte, bis die SAK-Instanz unter %{url} antwortet…"

@@ -1187,6 +1187,31 @@ fn the_location_of_the_environment_is_a_known_one_or_an_error_and_never_another_
     }
 }
 
+#[test]
+fn a_destroy_says_that_the_settings_are_still_there_and_where() {
+    use super::apply::settings_deleted;
+    let work = std::env::temp_dir().join(format!("sak-not-deleted-{}", std::process::id()));
+    // a folder is no file that can be deleted, whoever runs the test
+    let path = work.join("config.json");
+    std::fs::create_dir_all(&path).unwrap();
+    let error = settings_deleted("alpha", crate::core::local::delete_file(&path)).unwrap_err();
+    assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
+    for part in ["alpha and its data are deleted", path.to_str().unwrap()] {
+        assert!(error.message.contains(part), "{}", error.message);
+    }
+    assert!(path.exists());
+
+    // deleted, then gone already
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, "{}").unwrap();
+    for _ in 0..2 {
+        let deleted = crate::core::local::delete_file(&path);
+        assert_eq!(settings_deleted("alpha", deleted), Ok(()));
+        assert!(!path.exists());
+    }
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
 // the form shows the sender while the root domain is chosen, so the page has it too
 #[test]
 fn the_page_has_the_default_sender_once_and_the_same() {

@@ -59,15 +59,6 @@ again, the splash screen ends with that error, and the user can only quit.
 
 Fix: a duplicate is no error there.
 
-#### `DA-55` sakadmin: secrets left in memory, and a failure that is hidden (read)
-
-- `encode_private_key` (`core/keys.rs`) leaves the private key in buffers that are not wiped: `private`, `secret`,
-  `blob` and `encoded`.
-- After a destroy with its data, `let _ = delete_settings` (`deployments/apply.rs`) hides that the local settings are
-  still there.
-
-Fix: `Zeroizing` buffers; say that the settings could not be deleted.
-
 #### `DA-63` A sign-out does not say that its token may still be in the keychain (read)
 
 `SessionManager::forget` and `forget_token` only print a failed removal to the standard error. A sign-out looks

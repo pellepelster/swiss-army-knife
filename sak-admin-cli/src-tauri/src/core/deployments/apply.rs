@@ -114,7 +114,8 @@ impl DeploymentManager {
                 self.destroy(&prepared, data_volume, on_event).await?;
                 // with its data the deployment is gone; else a create of the name finds them again
                 if *delete_data {
-                    let _ = crate::core::local::delete_settings(&prepared.spec.name);
+                    let name = &prepared.spec.name;
+                    return settings_deleted(name, crate::core::local::delete_settings(name));
                 }
                 return Ok(());
             }
@@ -343,6 +344,23 @@ fn keep_settings(
     let message = settings_message(&settings, written)?;
     on_event(DeploymentEvent::Provisioning { message });
     Ok(())
+}
+
+/// how a destroy with its data ends: it is done, but settings that are still on this machine are an
+/// error, which stays on the page. They are encrypted, and can hold the password of a mail server
+pub(super) fn settings_deleted(
+    name: &str,
+    deleted: Result<(), String>,
+) -> Result<(), SakadminError> {
+    deleted.map_err(|error| {
+        t!(
+            "common.deployments.settings_not_deleted",
+            name = name,
+            error = error
+        )
+        .to_string()
+        .into()
+    })
 }
 
 /// what a deploy says of the settings `written`; an error stops it, before anything changed

@@ -80,6 +80,7 @@ common:
     settings_kept: "Die Einstellungen der SAK-Instanz liegen in %{path}, verschlüsselt mit ihrem Passwort."
     settings_password_not_kept: "Das Passwort des Mailservers konnte auf diesem Computer nicht sicher gespeichert werden, daher wurde nichts geändert: %{error}"
     settings_not_kept: "Das Ausrollen ist fertig, aber die Einstellungen der SAK-Instanz konnten auf diesem Rechner nicht gespeichert werden: %{error}"
+    settings_not_deleted: "Die SAK-Instanz %{name} und ihre Daten sind gelöscht, ihre Einstellungen auf diesem Computer aber nicht. Lösche die Datei selbst: %{error}"
     waiting_for_api: "Warte, bis die SAK-Instanz unter %{url} antwortet…"
     not_owned: "%{error}. SAK ändert und löscht nur Ressourcen mit dem Label sak.pelle.io/name und dem Passwort-Hash der SAK-Instanz; es wurde nichts geändert."
     no_user_mode: "Wähle, wer sich anmeldet: single, ein Benutzer, der sich mit dem Passwort der SAK-Instanz anmeldet, oder multi, Benutzer, die sich per E-Mail anmelden."

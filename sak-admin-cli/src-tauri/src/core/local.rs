@@ -168,12 +168,16 @@ fn read_plain(path: &Path, key: &BackupKey) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(plain))
 }
 
-/// deletes the settings of the deployment, e.g. with a destroy that deletes its data; none is fine
+/// deletes the settings of the deployment, e.g. with a destroy that deletes its data; none is fine.
+/// The error names the file
 pub fn delete_settings(name: &str) -> Result<(), String> {
-    let path = settings_path(name)?;
-    match std::fs::remove_file(&path) {
+    delete_file(&settings_path(name)?)
+}
+
+pub(crate) fn delete_file(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(not_written(&path, error))
+            Err(format!("{}: {error}", path.display()))
         }
         _ => Ok(()),
     }
