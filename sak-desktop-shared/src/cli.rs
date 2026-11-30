@@ -6,7 +6,7 @@
 use crate::address::Address;
 use crate::api::ApiError;
 use crate::instances::{FILE_NAME, InstanceStore};
-use crate::secrets::Keychain;
+use crate::secrets::{Keychain, Secrets};
 use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -73,7 +73,10 @@ pub async fn session(
     }
     let instances = InstanceStore::new(config_dir(identifier).join(FILE_NAME));
     let address = instances.last().ok_or(SessionError::NotSignedIn)?;
-    let sessions = SessionManager::new(Arc::new(Keychain::new(identifier)), LOGIN_TIMEOUT);
+    let sessions = SessionManager::new(
+        Secrets::new(Arc::new(Keychain::new(identifier))),
+        LOGIN_TIMEOUT,
+    );
     match sessions
         .restore(address.clone(), instances.api(&address))
         .await

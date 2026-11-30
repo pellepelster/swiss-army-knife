@@ -112,7 +112,7 @@ fn failed(error: reqwest::Error) -> ApiError {
 mod tests {
     use super::*;
     use crate::address::Address;
-    use crate::secrets::Memory;
+    use crate::secrets::{Memory, Secrets};
     use crate::session::LOGIN_TIMEOUT;
     use std::sync::Arc;
     use wiremock::matchers::{header, method, path, query_param};
@@ -144,7 +144,7 @@ mod tests {
             .lock()
             .unwrap()
             .insert(address.as_str().to_string(), "token".to_string());
-        let sessions = SessionManager::new(secrets, LOGIN_TIMEOUT);
+        let sessions = SessionManager::new(Secrets::new(secrets), LOGIN_TIMEOUT);
         sessions
             .restore(address, Some(format!("{}/api/v1/", server.uri())))
             .await

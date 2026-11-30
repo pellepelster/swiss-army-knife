@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::address::{Address, secure};
 use crate::loopback::{Pages, START_PATH, wait};
-use crate::secrets::{NoSecrets, SecretStore};
+use crate::secrets::{OnFailure, Secrets};
 use rust_i18n::t;
 use zeroize::Zeroizing;
 
@@ -125,14 +125,15 @@ struct Session {
 
 /// the session of the desktop app at its SAK instance: the one place it is started, kept and
 /// forgotten. Its token is kept in `secrets` too, by the address of the instance, so a start of
-/// the app takes it up again (`restore`); a store that fails leaves it in memory only
+/// the app takes it up again (`restore`); one that can not be kept there, checked, is in memory only
 pub struct SessionManager {
     session: Mutex<Option<Session>>,
     /// the cancel flag of the sign-in that waits for the browser
     pending: Mutex<Option<Arc<AtomicBool>>>,
     timeout: Duration,
     client: reqwest::Client,
-    secrets: Arc<dyn SecretStore>,
+    /// none keeps the session in memory only
+    secrets: Option<Secrets>,
     /// whether the url the browser is started with has a secret (`START_SECRET`)
     start_secret: bool,
 }
@@ -147,12 +148,20 @@ const START_SECRET: bool = !cfg!(target_os = "linux");
 
 impl Default for SessionManager {
     fn default() -> Self {
-        SessionManager::new(Arc::new(NoSecrets), LOGIN_TIMEOUT)
+        SessionManager::with_timeout(LOGIN_TIMEOUT)
     }
 }
 
 impl SessionManager {
-    pub fn new(secrets: Arc<dyn SecretStore>, timeout: Duration) -> Self {
+    pub fn new(secrets: Secrets, timeout: Duration) -> Self {
+        SessionManager {
+            secrets: Some(secrets),
+            ..SessionManager::with_timeout(timeout)
+        }
+    }
+
+    /// a session in memory only
+    pub fn with_timeout(timeout: Duration) -> Self {
         SessionManager {
             session: Mutex::new(None),
             pending: Mutex::new(None),
@@ -163,13 +172,9 @@ impl SessionManager {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("a client of reqwest"),
-            secrets,
+            secrets: None,
             start_secret: START_SECRET,
         }
-    }
-
-    pub fn with_timeout(timeout: Duration) -> Self {
-        SessionManager::new(Arc::new(NoSecrets), timeout)
     }
 
     /// a sign-in with or without the secret in the url of the browser, whatever the system
@@ -192,11 +197,14 @@ impl SessionManager {
         let Some(known) = api else {
             return Ok(None);
         };
-        let Some(token) = self
-            .secret(&address, |secrets, address| secrets.get(address))
-            .await
-            .flatten()
-        else {
+        let Some(secrets) = &self.secrets else {
+            return Ok(None);
+        };
+        let token = secrets.read(address.as_str()).await;
+        let Some(token) = token.unwrap_or_else(|error| {
+            keychain_failed(&error);
+            None
+        }) else {
             return Ok(None);
         };
         let api = self
@@ -206,10 +214,7 @@ impl SessionManager {
         if api.as_str() != known {
             return Err(RestoreError::Changed);
         }
-        match self
-            .take_up(address.clone(), api, Zeroizing::new(token))
-            .await
-        {
+        match self.take_up(address.clone(), api, token).await {
             Err(RestoreError::Expired) => {
                 self.forget(&address).await;
                 Err(RestoreError::Expired)
@@ -265,29 +270,10 @@ impl SessionManager {
 
     /// removes the session the keychain has of `address`, e.g. of an instance no longer known
     pub async fn forget(&self, address: &Address) {
-        self.secret(address, |secrets, address| secrets.delete(address))
-            .await;
-    }
-
-    /// runs `operation` on the keychain away from the async threads (it may wait for d-bus); a
-    /// failure is logged, never the token, and is none
-    async fn secret<T: Send + 'static>(
-        &self,
-        address: &Address,
-        operation: impl FnOnce(&dyn SecretStore, &Address) -> Result<T, String> + Send + 'static,
-    ) -> Option<T> {
-        let secrets = self.secrets.clone();
-        let address = address.clone();
-        let result = tokio::task::spawn_blocking(move || operation(secrets.as_ref(), &address))
-            .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result);
-        match result {
-            Ok(value) => Some(value),
-            Err(error) => {
-                eprintln!("the keychain failed, the session is kept in memory only: {error}");
-                None
-            }
+        if let Some(secrets) = &self.secrets
+            && let Err(error) = secrets.remove(address.as_str()).await
+        {
+            keychain_failed(&error);
         }
     }
 
@@ -390,11 +376,15 @@ impl SessionManager {
         if cancelled() {
             return Err(LoginError::Cancelled);
         }
-        let kept = session_token.clone();
-        self.secret(&address, move |secrets, address| {
-            secrets.set(address, &kept)
-        })
-        .await;
+        if let Some(secrets) = &self.secrets {
+            // never the token of the sign-in before: the next start would sign in its user
+            let stored = secrets
+                .store(address.as_str(), session_token.clone(), OnFailure::Remove)
+                .await;
+            if let Err(error) = stored {
+                keychain_failed(error.cause());
+            }
+        }
         {
             // the check and the session under one lock: a sign-out that comes after sees the session
             // and removes it, one that came before is seen here
@@ -540,6 +530,11 @@ impl SessionManager {
             .await
             .map_err(failed)
     }
+}
+
+/// a line for who looks for it, never the token: the sign-in goes on without the keychain
+fn keychain_failed(error: &str) {
+    eprintln!("the keychain failed, the session is kept in memory only: {error}");
 }
 
 fn failed(error: reqwest::Error) -> LoginError {
@@ -1033,7 +1028,7 @@ mod tests {
         // the instance takes two seconds for the exchange; the user signs out after one
         let server = instance(session_token().set_delay(Duration::from_secs(2))).await;
         let secrets = Arc::new(crate::secrets::Memory::default());
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         let (result, ()) = tokio::join!(sign_in(&manager, &server), async {
             tokio::time::sleep(Duration::from_secs(1)).await;
             manager.logout().await;
@@ -1051,12 +1046,12 @@ mod tests {
     async fn a_sign_in_is_kept_in_the_keychain_and_taken_up_by_the_next_start() {
         let server = instance(session_token()).await;
         let secrets = Arc::new(crate::secrets::Memory::default());
-        let first = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let first = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         sign_in(&first, &server).await.unwrap();
         assert_eq!(kept(&secrets, &server).as_deref(), Some("session-token"));
 
         // the next start of the app
-        let next = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let next = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         assert_eq!(first.session_api(), api_of(&server));
         let user = next
             .restore(address(&server), first.session_api())
@@ -1072,7 +1067,7 @@ mod tests {
 
         next.logout().await;
         assert_eq!(kept(&secrets, &server), None);
-        let after = SessionManager::new(secrets, LOGIN_TIMEOUT);
+        let after = SessionManager::new(Secrets::new(secrets), LOGIN_TIMEOUT);
         assert_eq!(
             after.restore(address(&server), api_of(&server)).await,
             Ok(None)
@@ -1083,7 +1078,7 @@ mod tests {
     async fn a_token_given_is_taken_up_and_never_kept() {
         let server = instance(session_token()).await;
         let secrets = Arc::new(crate::secrets::Memory::default());
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         let user = manager
             .use_token(address(&server), "session-token".to_string())
             .await
@@ -1129,7 +1124,7 @@ mod tests {
             .lock()
             .unwrap()
             .insert(address(&server).as_str().to_string(), "old".to_string());
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         assert_eq!(
             manager.restore(address(&server), api_of(&server)).await,
             Err(RestoreError::Expired)
@@ -1147,7 +1142,7 @@ mod tests {
             .lock()
             .unwrap()
             .insert(address(&server).as_str().to_string(), "kept".to_string());
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         assert_eq!(
             manager.restore(address(&server), api_of(&server)).await,
             Err(RestoreError::Unreachable)
@@ -1162,7 +1157,7 @@ mod tests {
             failing: true,
             ..Default::default()
         });
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         sign_in(&manager, &server).await.unwrap();
         assert!(manager.user().is_some());
         assert_eq!(
@@ -1182,7 +1177,7 @@ mod tests {
             .lock()
             .unwrap()
             .insert(address(&server).as_str().to_string(), "kept".to_string());
-        let manager = SessionManager::new(secrets.clone(), LOGIN_TIMEOUT);
+        let manager = SessionManager::new(Secrets::new(secrets.clone()), LOGIN_TIMEOUT);
         // the address names another api than at the sign-in
         let other = Some("https://api.other.example/v1/".to_string());
         assert_eq!(

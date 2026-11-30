@@ -12,7 +12,9 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 - `window`: the tauri commands of the sign-in. An app manages a `SessionManager` and an `InstanceStore` and
   lists the commands in its `generate_handler!`.
 - `instances`: the SAK addresses of the sign-ins (`InstanceStore`).
-- `secrets`: the session tokens in the keychain of the system (`SecretStore`).
+- `secrets`: the one way a secret is kept. `write_checked` writes it, reads it back and compares; `Secrets` does this
+  for the keychain of the system (session tokens, the passwords of sakbackup) and undoes what it can not keep. The test
+  of a real keychain runs on request: `cargo test the_keychain_of_this_computer -- --ignored`.
 - `i18n`: the language of the system and the texts of the window; its own texts are `desktop_shared` of
   texts.yml.
 - `desktop`: the desktop entry of linux.

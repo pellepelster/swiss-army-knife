@@ -259,8 +259,7 @@ fn escape(text: &str) -> String {
 
 /// whether two secrets are the same, in constant time for texts of the same length (SEC-36)
 fn same(given: &str, expected: &str) -> bool {
-    use subtle::ConstantTimeEq;
-    given.as_bytes().ct_eq(expected.as_bytes()).into()
+    crate::secrets::same(given.as_bytes(), expected.as_bytes())
 }
 
 #[cfg(test)]

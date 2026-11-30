@@ -31,6 +31,8 @@ reqwest = { version = "0.13.5", default-features = false }
 url = "2.5.8"
 # the name of the file of the paths of a run
 getrandom = "0.4.3"
+# the passwords wiped when they go, as sak-desktop-shared has them
+zeroize = "1.8"
 # the order of the snapshots, by the instants of their times (snapshots.rs)
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # the host name a backup belongs to (BACKUP-5)
