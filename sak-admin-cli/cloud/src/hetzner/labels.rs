@@ -153,15 +153,12 @@ impl HetznerLabels {
         self.matches_hash(key, &label_hash(value))
     }
 
-    /// `hash_matches` with the hash already made. A full sha256 from before the hash was cut
-    /// also matches when it starts with the cut hash
+    /// `hash_matches` with the hash already made
     pub fn matches_hash(&self, key: &str, expected: &str) -> HashComparison {
         let actual = self.labels().get(key).cloned();
         let expected = expected.to_string();
         HashComparison {
-            matches: actual.as_deref().is_some_and(|actual| {
-                actual == expected || (actual.len() == 64 && actual.starts_with(&expected))
-            }),
+            matches: actual.as_ref() == Some(&expected),
             expected,
             actual,
         }
@@ -209,12 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn the_full_hash_of_a_label_from_before_still_matches() {
+    fn a_hash_that_only_starts_with_the_one_of_the_value_does_not_match() {
         let mut labels = HetznerLabels::new();
         labels.add("hash-test", HALLO_WELT_HASH).unwrap();
 
-        assert!(labels.hash_matches("hash-test", "hallo welt").matches);
-        assert!(!labels.hash_matches("hash-test", "hallo welt1").matches);
+        assert!(!labels.hash_matches("hash-test", "hallo welt").matches);
     }
 
     #[test]

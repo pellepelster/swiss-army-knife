@@ -107,9 +107,22 @@ async fn statuses(server: Value) -> Vec<(String, DiffStatus, Vec<String>)> {
 
 #[tokio::test]
 async fn an_existing_deployment_has_no_changes() {
+    let found = statuses(existing_today()).await;
+    assert_eq!(found.len(), 6);
+    for (resource, status, changes) in found {
+        assert_eq!(status, DiffStatus::UpToDate, "{resource}: {changes:?}");
+    }
+}
+
+/// the check above can fail: with its hashes under other keys, or with the full ones in two chunks,
+/// the plan recreates the server
+#[tokio::test]
+async fn a_server_with_its_hashes_in_another_way_would_be_recreated() {
     for hashes in [
-        hashes(),
-        // the full hashes of an older sakadmin, in two chunks
+        json!({
+            "other/ssh-keys": &SSH_KEYS[..60],
+            "other/user-data": &USER_DATA[..60],
+        }),
         json!({
             "sak.pelle.io/ssh-keys_0": &SSH_KEYS[..62],
             "sak.pelle.io/ssh-keys_1": &SSH_KEYS[62..],
@@ -117,36 +130,18 @@ async fn an_existing_deployment_has_no_changes() {
             "sak.pelle.io/user-data_1": &USER_DATA[62..],
         }),
     ] {
-        let found = statuses(existing(hashes.clone())).await;
-        assert_eq!(found.len(), 6);
-        for (resource, status, changes) in found {
-            assert_eq!(
-                status,
-                DiffStatus::UpToDate,
-                "{resource}: {changes:?} with {hashes}"
+        let found = statuses(existing(hashes)).await;
+        let (_, status, changes) = found
+            .iter()
+            .find(|(resource, ..)| resource == "server 'sak-web'")
+            .unwrap();
+        assert_eq!(*status, DiffStatus::HasChanges);
+        for name in ["ssh keys", "user data checksum"] {
+            assert!(
+                changes.iter().any(|change| change.contains(name)),
+                "{changes:?}"
             );
         }
-    }
-}
-
-/// the check above can fail: with its hashes under other keys the plan recreates the server
-#[tokio::test]
-async fn a_server_with_its_hashes_under_other_keys_would_be_recreated() {
-    let found = statuses(existing(json!({
-        "other/ssh-keys": &SSH_KEYS[..60],
-        "other/user-data": &USER_DATA[..60],
-    })))
-    .await;
-    let (_, status, changes) = found
-        .iter()
-        .find(|(resource, ..)| resource == "server 'sak-web'")
-        .unwrap();
-    assert_eq!(*status, DiffStatus::HasChanges);
-    for name in ["ssh keys", "user data checksum"] {
-        assert!(
-            changes.iter().any(|change| change.contains(name)),
-            "{changes:?}"
-        );
     }
 }
 
