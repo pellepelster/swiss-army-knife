@@ -18,7 +18,7 @@ what both share (`sak-desktop-shared`), and what is around them: the tasks of `m
 what can be simpler; what is wrong.
 
 How sure a finding is: **read** (traced in the code, not run), **suspected** (depends on how a library, the webview or
-a runner behaves).
+a runner behaves), **run** (seen while it ran).
 
 ## Could fix
 
@@ -33,16 +33,6 @@ sakadmin uses `write_checked` and `is_command_line` of the last two, but compile
 Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5` and the README that say so.
 
 ### Duplication and names
-
-#### `DA-19` The command lines differ where they need not (read)
-
-- No password and no terminal: sakadmin ends with 2 (`cli/secrets.rs`), sakbackup with 1.
-- `EXIT_UPDATE_AVAILABLE` is in `core/error.rs` of sakadmin and in `cli/mod.rs` of sakbackup. It belongs next to
-  `update::run` in the shared crate.
-- sakadmin prints each line with the time and a level, and lists its exit codes in `--help`. sakbackup prints plain
-  lines, and its exit codes are in a comment of the code only.
-- The help of `sakadmin update` names the checksum only, the one of sakbackup also names the signature.
-- sakbackup answers the update before `command()`, which has an `unreachable!` for it. sakadmin needs none.
 
 #### `DA-21` What is still of sakadmin in the shared update (read)
 
@@ -103,6 +93,14 @@ the same gap: when the keychain also keeps the token of the sign-in before, the 
 Fix: `forget` answers a `Result`. After a sign-out, and after such a sign-in, the window says it, with a button that
 tries again.
 
+#### `DA-65` sakbackup can show a line of a stack trace as the error (run)
+
+With a file in `snapshots/` that is no snapshot, restic 0.16.4 ends with a stack trace. `error_of` (`core/restic.rs`)
+finds no line with `Fatal: ` and takes the last one: "It failed: runtime/asm_amd64.s:1695". The other releases were
+not tried.
+
+Fix: the line before the stack trace, "failed to load snapshot …".
+
 ### Tests and release
 
 #### `DA-58` A missing text or an old copy of the shared UI shows only at runtime (read)
@@ -161,10 +159,10 @@ Or build on an older system, when these releases must be supported.
 
 These parts are tested only as far as the tests of linux go:
 
-- **An existing deployment** (the labels of `core/deployments/model`): the tests with Hetzner did not run since the
-  code moved, nor those of `sakadmin backup` and `restore` since they moved to core. Before the next deploy, the plan of
-  an existing deployment with the same version and settings must show no changes.
-- **Windows:** a restore where the files were; Ctrl-C on the command line of sakbackup.
+- **An existing deployment** (the labels of `core/deployments/model`): the tests with Hetzner passed for v0.1.78, also
+  `sakadmin backup` and `restore`, but they create their deployments themselves. Before the next deploy, the plan of an
+  existing deployment with the same version and settings must show no changes.
+- **Windows:** Ctrl-C on the command line of sakbackup.
 - **macOS and windows:** the keychain, and that another user of the computer cannot read the arguments of a process,
   which the sign-in needs there (`START_SECRET`).
 - **The real apps:** quit, restart and the tray; a D-Bus, docker or podman that does not answer; an AppImage, also its
