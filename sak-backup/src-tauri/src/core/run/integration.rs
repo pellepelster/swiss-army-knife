@@ -66,8 +66,10 @@ fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
     assert_eq!(snapshots[0].id, second.snapshot_id);
     assert_eq!(snapshots[1].id, first.snapshot_id);
     assert_eq!(snapshots[0].hostname, "annas-laptop");
-    // each has the tag of its plan
-    assert_eq!(snapshots[0].tags, ["sak-plan-7"]);
+    // each has the tag of sakbackup and the one of its plan
+    for snapshot in &snapshots {
+        assert_eq!(snapshot.tags, ["sak", "sak-plan-7"]);
+    }
     assert_eq!(
         snapshots[0].paths,
         vec![source.to_string_lossy().into_owned()]
@@ -186,6 +188,71 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
         "3"
     );
     assert!(!below(&b).exists());
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
+fn a_run_expires_the_snapshots_from_before_the_tag_of_sakbackup_with_the_others() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("tags");
+    let source = work.join("documents");
+    std::fs::create_dir_all(&source).unwrap();
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    restic.init().unwrap();
+    let paths = vec![source.to_string_lossy().into_owned()];
+    let plan = |id| Plan {
+        id,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let write = |content: &str| std::fs::write(source.join("file.txt"), content).unwrap();
+    // as sakbackup made them before: the tag of the plan only, one with a tag of the user too. A
+    // plan whose id starts with the one of this plan is another one
+    for (round, tags) in ["sak-plan-7", "sak-plan-7,mine", "sak-plan-77", "mine"]
+        .iter()
+        .enumerate()
+    {
+        write(&format!("before {round}"));
+        let output = restic
+            .command()
+            .args(["backup", "--host", "annas-laptop", "--tag", tags])
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    let mut newest = String::new();
+    for round in 1..=2 {
+        write(&format!("now {round}"));
+        newest = run_restic(&Runs::default(), &restic, &plan(7), false, |_| {})
+            .unwrap()
+            .snapshot_id;
+    }
+
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let expired = restic.expire(&plan(7), &keep, &|command| command.output().map_err(failed));
+    assert_eq!(expired, Ok(3));
+    let left = crate::core::snapshots::list(&restic).unwrap();
+    let of = |tag: &str| {
+        left.iter()
+            .filter(|snapshot| snapshot.tags.iter().any(|each| each == tag))
+            .map(|snapshot| snapshot.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("sak-plan-7"), [newest.as_str()]);
+    assert_eq!(of("sak"), [newest.as_str()]);
+    // the one of the other plan and the one made by hand stay
+    assert_eq!((of("sak-plan-77").len(), of("mine").len()), (1, 1));
+    assert_eq!(left.len(), 3);
     std::fs::remove_dir_all(&work).unwrap();
 }
 

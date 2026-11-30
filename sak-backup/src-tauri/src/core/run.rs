@@ -6,7 +6,7 @@ use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
-use crate::core::restic::{Keep, Plan, Restic, files_from};
+use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, files_from};
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::session::SessionManager;
@@ -366,7 +366,8 @@ fn run_restic_now(
     let exclude_file = crate::core::restic::exclude_file(plan.excludes).map_err(failed)?;
     let mut command = restic.command();
     command
-        .args(["backup", "--json", "--host", plan.host, "--tag"])
+        .args(["backup", "--json", "--host", plan.host])
+        .args(["--tag", SAK_TAG, "--tag"])
         .arg(plan.tag())
         .arg("--files-from-verbatim")
         .arg(files.path())

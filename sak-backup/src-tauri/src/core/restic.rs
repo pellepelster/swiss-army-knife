@@ -134,6 +134,11 @@ impl Plan<'_> {
     }
 }
 
+/// the tag of every snapshot sakbackup makes, next to the one of its plan: it tells them from the
+/// ones made by hand (`restic snapshots --tag sak`). Those made before this tag have the one of the
+/// plan only
+pub(crate) const SAK_TAG: &str = "sak";
+
 /// what the tag of the snapshots of a backup plan starts with, its id follows
 pub(crate) const PLAN_TAG: &str = "sak-plan-";
 
@@ -188,8 +193,9 @@ impl Keep {
 impl Restic<'_> {
     /// removes the snapshots of the plan `keep` no longer keeps, then the data no snapshot needs;
     /// how many snapshots it removed. Only snapshots with the tag of the plan are looked at, as one
-    /// group whatever paths they have: those of other plans, of other computers and the ones
-    /// without a tag stay
+    /// group whatever paths and other tags they have (`--group-by ""`: grouped by their tags, the
+    /// ones from before `SAK_TAG` would be a group of their own, which keeps its newest for ever):
+    /// those of other plans, of other computers and the ones without a tag stay
     /// `run` runs each command and gives its output, e.g. one that a cancel stops (`run::Run`)
     pub fn expire(
         &self,
@@ -203,7 +209,7 @@ impl Restic<'_> {
         }
         let output = run(self
             .command()
-            .args(["forget", "--json", "--group-by", "tags", "--tag"])
+            .args(["forget", "--json", "--group-by", "", "--tag"])
             .arg(plan.tag())
             .args(options))?;
         if !output.status.success() {
