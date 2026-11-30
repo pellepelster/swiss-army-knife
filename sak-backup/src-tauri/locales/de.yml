@@ -240,3 +240,4 @@ ui:
     label: "Menü von %{user}"
     admin: "Admin"
     sign_out: "Abmelden"
+    sign_out_running: "Du kannst dich abmelden, wenn das Backup oder die Wiederherstellung fertig ist."

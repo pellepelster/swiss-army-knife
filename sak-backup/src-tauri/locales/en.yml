@@ -240,3 +240,4 @@ ui:
     label: "Menu of %{user}"
     admin: "Admin"
     sign_out: "Sign out"
+    sign_out_running: "You can sign out when the backup or the restore is done."

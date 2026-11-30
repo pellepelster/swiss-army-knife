@@ -624,4 +624,145 @@ class SakbackupWindowTest {
             assertThat(page.locator("#login-submit")).isEnabled()
         }
     }
+
+    private data class SignIn(
+        val user: String,
+        val address: String,
+        val same: Boolean,
+    )
+
+    // the one of the run, another user, and the admin of another instance; all have the plan 3
+    private val signIns =
+        listOf(
+            SignIn("admin", "https://example.org", true),
+            SignIn("berta@example.org", "https://example.org", false),
+            SignIn("admin", "https://other.example.org", false),
+        )
+
+    // a backup that runs until the test ends it (__sakRun), with the file it reads, and a session
+    // that ends once __sakExpired is set; then the sign-in of `next`
+    private fun runOf(
+        next: SignIn,
+        test: (com.microsoft.playwright.Page) -> Unit,
+    ) = browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+        context.answering(
+            """
+            (() => {
+              const { invoke } = window.__TAURI__.core;
+              const user = (username) => ({ username, name: null, expiresAt: null, roles: ['user'] });
+              let address = 'https://example.org';
+              window.__sakRuns = 0;
+              return {
+                restore_session: async () => user('admin'),
+                session_address: async () => address,
+                known_instances: async () => [address],
+                login: async () => { window.__sakExpired = false; address = '${next.address}'; return user('${next.user}'); },
+                repositories: async () => {
+                  if (window.__sakExpired) throw window.__sakErrors.signedOut;
+                  return invoke('repositories');
+                },
+                run_backup: ({ onEvent }) => new Promise((resolve, reject) => {
+                  window.__sakRuns += 1;
+                  window.__sakRun = {
+                    done: () => resolve({
+                      filesNew: 2, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0, expireFailed: null,
+                    }),
+                    fail: (name) => reject(window.__sakErrors[name]),
+                    reads: (file) => onEvent.onmessage({
+                      kind: 'progress', percent: 0.5, files_done: 1, total_files: 2, bytes_done: 1, total_bytes: 2,
+                      bytes_per_second: null, seconds_remaining: null, current_file: file,
+                    }),
+                    skips: (message) => onEvent.onmessage({ kind: 'skipped', message }),
+                  };
+                }),
+              };
+            })()
+            """.trimIndent(),
+        )
+        val page = context.openWindow()
+        page.backUp()
+        page.evaluate("() => { window.__sakRun.reads('/home/anna/private.txt'); window.__sakRun.skips('/home/anna/private.key'); }")
+        assertThat(page.locator("#run-file")).containsText("private.txt")
+        assertThat(page.locator("#run-skipped")).containsText("private.key")
+        // no sign-out while it runs
+        assertThat(page.locator("#sign-out")).isDisabled()
+        assertThat(page.locator("#sign-out")).hasAttribute("title", "You can sign out when the backup or the restore is done.")
+        page.evaluate("() => { window.__sakExpired = true; }")
+        page.locator("#nav button[data-page=repositories]").click()
+        assertThat(page.locator("#view-login")).isVisible()
+        test(page)
+    }
+
+    private fun com.microsoft.playwright.Page.signIn() {
+        locator("#login-submit").click()
+        assertThat(locator("#view-shell")).isVisible()
+    }
+
+    @Test
+    fun `a run that goes on is the one of its user only, not of another with a plan of the same id`() {
+        for (next in signIns) {
+            runOf(next) { page ->
+                page.signIn()
+                page.locator("#nav button[data-page=plans]").click()
+                val row = page.locator("#plans-list > li").first()
+                assertThat(row).isVisible()
+                val start = row.locator(".row-actions > button").first()
+                if (next.same) {
+                    assertThat(page.locator("#plans-list .row-running")).hasCount(1)
+                    assertThat(page.locator("#sign-out")).isDisabled()
+                    start.click()
+                    assertThat(page.locator("#page-run")).isVisible()
+                    page.evaluate("() => window.__sakRun.reads('/home/anna/next.txt')")
+                    assertThat(page.locator("#run-file")).containsText("next.txt")
+                    page.evaluate("() => window.__sakRun.done()")
+                    assertThat(page.locator("#run-status")).containsText("Backed up")
+                    assertThat(page.locator("#sign-out")).isEnabled()
+                } else {
+                    assertThat(page.locator("#plans-list .row-running")).hasCount(0)
+                    assertThat(row.locator(".row-percent")).isHidden()
+                    // one run at a time, whoever's it is
+                    assertThat(start).isDisabled()
+                    assertThat(start).hasText("Back up now")
+                    assertThat(page.locator("#sign-out")).isEnabled()
+                    page.evaluate("() => { window.__sakRun.reads('/home/anna/private.txt'); window.__sakRun.skips('/home/anna/private.key'); }")
+                    check(!page.content().contains("private")) { "the files of the other user are in the page" }
+                    // the password of the other user is not asked for, and nothing runs again
+                    page.evaluate("() => window.__sakRun.fail('wrongKeptPassword')")
+                    assertThat(start).isEnabled()
+                    assertThat(page.locator("#password-dialog")).isHidden()
+                    assertThat(page.locator("#page-plans")).isVisible()
+                    assertThat(page.locator("#run-status")).hasText("")
+                    check(page.evaluate("() => window.__sakRuns") == 1)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a run that ends while nobody is signed in shows how to its user only and asks nobody`() {
+        for (next in signIns) {
+            for ((end, said) in listOf(
+                "done()" to "Backed up",
+                "fail('wrongKeptPassword')" to "The repository refused the remembered password.",
+                "fail('failed')" to "The backup failed: no space left",
+            )) {
+                runOf(next) { page ->
+                    page.evaluate("() => window.__sakRun.$end")
+                    page.waitForTimeout(200.0)
+                    assertThat(page.locator("#password-dialog")).isHidden()
+                    assertThat(page.locator("#view-login")).isVisible()
+                    page.signIn()
+                    if (next.same) {
+                        assertThat(page.locator("#page-run")).isVisible()
+                        assertThat(page.locator("#run-status")).containsText(said)
+                    } else {
+                        assertThat(page.locator("#page-repositories")).isVisible()
+                        assertThat(page.locator("#run-status")).hasText("")
+                        check(!page.content().contains("private")) { "the files of the other user are in the page" }
+                    }
+                    check(page.evaluate("() => window.__sakRuns") == 1)
+                }
+            }
+        }
+    }
 }

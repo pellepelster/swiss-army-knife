@@ -18,7 +18,7 @@ import {
   signedOut,
   thisHost,
 } from './rows.js';
-import { onRunsChanged, runningPlan, runProgress, showRun, startRestore, startRun } from './run.js';
+import { isRunning, onRunsChanged, runningPlan, runProgress, showRun, startRestore, startRun } from './run.js';
 import { editExcludes, patternLines } from './excludes-dialog.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { errorText, failedText } from './shared/errors.js';
@@ -131,12 +131,12 @@ function planRow(plan, names, repositories) {
     start.title = '';
     start.textContent = text(runningPlan() === plan.id ? 'ui.plans.run_show' : 'ui.plans.run');
     if (plan.host !== host) disable(start, text('ui.plans.run_other_computer', { host: plan.host }));
-    else if (runningPlan() !== null && runningPlan() !== plan.id) disable(start, text('ui.plans.run_busy'));
+    else if (isRunning() && runningPlan() !== plan.id) disable(start, text('ui.plans.run_busy'));
     for (const each of [restoreHere, restoreTo]) {
       each.disabled = false;
       each.title = '';
       if (plan.host !== host) disable(each, text('ui.plans.restore_other_computer', { host: plan.host }));
-      else if (runningPlan() !== null) disable(each, text('ui.plans.run_busy'));
+      else if (isRunning()) disable(each, text('ui.plans.run_busy'));
     }
     // the app changes only the backup plans of this computer (BACKUP-5), never the one that runs
     remove.disabled = false;

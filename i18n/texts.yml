@@ -2622,6 +2622,9 @@ sak_backup:
       label: { en: "Menu of %{user}", de: "Menü von %{user}" }
       admin: { en: "Admin", de: "Admin" }
       sign_out: { en: "Sign out", de: "Abmelden" }
+      sign_out_running:
+        en: "You can sign out when the backup or the restore is done."
+        de: "Du kannst dich abmelden, wenn das Backup oder die Wiederherstellung fertig ist."
 
   cli:
     repository_created:

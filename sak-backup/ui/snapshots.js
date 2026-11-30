@@ -14,7 +14,7 @@ import {
   entry,
   thisHost,
 } from './rows.js';
-import { runFailure, runningPlan, size } from './run.js';
+import { isRunning, runFailure, size } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { $, invoke, setFailure, setStatus, text } from './shared/views.js';
 
@@ -73,7 +73,7 @@ function snapshotRow(snapshot) {
   // not while a backup or a restore runs: one run of restic at a time (DA-33)
   const remove = entry(text('ui.delete'), () => deleteSnapshot(snapshot, time, item), {
     danger: true,
-    disabled: runningPlan() === null ? null : text('ui.plans.run_busy'),
+    disabled: isRunning() ? text('ui.plans.run_busy') : null,
   });
   // the size of its files, big at the right as in the list of the repositories; none of an older restic
   const sizes = [];

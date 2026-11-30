@@ -14,7 +14,7 @@ import {
   saveFailed,
   signedOut,
 } from './rows.js';
-import { runFailure, runningPlan, size } from './run.js';
+import { isRunning, runFailure, size } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { failedText } from './shared/errors.js';
 import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
@@ -89,7 +89,7 @@ function repositoryRow(repository) {
   // a soft delete with its backup plans (BACKUP-9); not while a backup or restore runs, which may
   // use it (UX-8)
   const remove = entry(text('ui.delete'), () => deleteRepository(repository), { danger: true });
-  if (runningPlan() !== null) disable(remove, text('ui.repositories.delete_running'));
+  if (isRunning()) disable(remove, text('ui.repositories.delete_running'));
   // what its files take on the instance, encrypted as restic wrote them: big, at the right, as in the
   // web app
   const stored = document.createElement('span');

@@ -7,7 +7,7 @@ import { showVersion } from './shared/update.js';
 import { invoke, loadTexts, show, text } from './shared/views.js';
 import { initPlans, showPlans } from './plans.js';
 import { initRepositories, showRepositories } from './repositories.js';
-import { forgetRun, initRun } from './run.js';
+import { forgetOthersRun, initRun, onRunsChanged, runningPlan } from './run.js';
 import { initSnapshots, showSnapshots } from './snapshots.js';
 
 const menuToggle = document.getElementById('user-menu-toggle');
@@ -18,8 +18,10 @@ function login() {
   showLogin(LOGIN);
 }
 
-// who is signed in where, admin is a user of every instance; null when that is not known
+// who is signed in where, admin is a user of every instance; null while nobody is. When the instance
+// is not known it is someone else each time
 let signedIn = null;
+let unknown = 0;
 // what shows after the sign-in, once and for the same user only: { user, then }
 let after = null;
 
@@ -27,7 +29,8 @@ async function showShell(user) {
   const address = await invoke('session_address').catch(() => null);
   const before = after;
   after = null;
-  signedIn = address ? JSON.stringify([address, user.username]) : null;
+  signedIn = address ? JSON.stringify([address, user.username]) : `unknown ${(unknown += 1)}`;
+  forgetOthersRun();
   const name = displayName(user, text('ui.menu.admin'));
   document.getElementById('user-name').textContent = name;
   menuToggle.setAttribute('aria-label', text('ui.menu.label', { user: name }));
@@ -36,7 +39,6 @@ async function showShell(user) {
     openPage('plans');
     before.then();
   } else {
-    forgetRun();
     openPage('repositories');
   }
   show('view-shell');
@@ -58,8 +60,16 @@ const shell = {
   },
   // `then` shows a page again after the sign-in
   signedOut({ then = null } = {}) {
-    after = then && signedIn ? { user: signedIn, then } : after;
+    if (then && signedIn) this.afterSignIn(signedIn, then);
+    signedIn = null;
     showLogin(LOGIN, text('ui.login.restore.expired'));
+  },
+  // shows a page after the next sign-in, when it is the one of `user`
+  afterSignIn(user, then) {
+    after = { user, then };
+  },
+  user() {
+    return signedIn;
   },
   open(page) {
     openPage(page);
@@ -96,9 +106,18 @@ document.getElementById('nav').addEventListener('click', (event) => {
 // the menu of the user (shared/menu.js), which closes itself after a click on an entry
 menu(menuToggle, document.getElementById('user-menu'));
 
-document.getElementById('sign-out').addEventListener('click', async () => {
+const signOutEntry = document.getElementById('sign-out');
+signOutEntry.addEventListener('click', async () => {
   await signOut();
+  signedIn = null;
   login();
+});
+
+// a run goes on with the access of its user: no sign-out before it is over (UX-8)
+onRunsChanged(() => {
+  const runs = runningPlan() !== null;
+  signOutEntry.disabled = runs;
+  signOutEntry.title = runs ? text('ui.menu.sign_out_running') : '';
 });
 
 await loadTexts();
