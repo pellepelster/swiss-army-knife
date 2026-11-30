@@ -35,6 +35,7 @@ ui:
     restart: "Restart"
     restart_hint: "Restart to use %{app} %{version}."
   login:
+    signed_in_again: "You signed in again in the meantime. Try again."
     address: "SAK address"
     address_hint: "The address of your SAK instance, e.g. sak.example.org"
     sign_in: "Sign in"

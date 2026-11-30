@@ -9,7 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use url::Url;
@@ -113,8 +113,22 @@ impl RestoreError {
     }
 }
 
+/// which session a request is of; each one that is taken up or signed in has its own
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionId(u64);
+
+/// the id of the next session of this process
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
+
+impl SessionId {
+    fn next() -> Self {
+        SessionId(NEXT_SESSION.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// a session at a SAK instance; no Debug, it holds the session token
 struct Session {
+    id: SessionId,
     address: Address,
     /// the api the address names (SERVER-6), with a trailing slash
     api: Url,
@@ -214,9 +228,9 @@ impl SessionManager {
         if api.as_str() != known {
             return Err(RestoreError::Changed);
         }
-        match self.take_up(address.clone(), api, token).await {
+        match self.take_up(address.clone(), api, token.clone()).await {
             Err(RestoreError::Expired) => {
-                self.forget(&address).await;
+                self.forget_token(&address, token).await;
                 Err(RestoreError::Expired)
             }
             taken => taken.map(Some),
@@ -260,6 +274,7 @@ impl SessionManager {
             .await
             .map_err(unreachable)?;
         *self.session.lock().unwrap() = Some(Session {
+            id: SessionId::next(),
             address,
             api,
             token,
@@ -272,6 +287,16 @@ impl SessionManager {
     pub async fn forget(&self, address: &Address) {
         if let Some(secrets) = &self.secrets
             && let Err(error) = secrets.remove(address.as_str()).await
+        {
+            keychain_failed(&error);
+        }
+    }
+
+    /// removes the token the instance refused from the keychain, never another one: a sign-in keeps
+    /// its token there before its session is the current one
+    async fn forget_token(&self, address: &Address, token: Zeroizing<String>) {
+        if let Some(secrets) = &self.secrets
+            && let Err(error) = secrets.remove_if(address.as_str(), token).await
         {
             keychain_failed(&error);
         }
@@ -392,6 +417,7 @@ impl SessionManager {
             if !cancelled() {
                 let signed_in = (user.clone(), api.to_string());
                 *session = Some(Session {
+                    id: SessionId::next(),
                     address,
                     api,
                     token: session_token,
@@ -419,6 +445,26 @@ impl SessionManager {
         if let Some(session) = session {
             self.forget(&session.address).await;
         }
+    }
+
+    /// the instance refused a request of the session `id` (401): it is forgotten, in memory and in
+    /// the keychain, when it is still the current one. A sign-in that waits goes on, and a session
+    /// made since stays (DA-44). True when the app is signed out then, false when it has another
+    /// session
+    pub async fn refused(&self, id: SessionId) -> bool {
+        let ended = {
+            let mut session = self.session.lock().unwrap();
+            if session.as_ref().is_some_and(|current| current.id == id) {
+                session.take()
+            } else {
+                None
+            }
+        };
+        if let Some(ended) = ended {
+            self.forget_token(&ended.address, ended.token).await;
+        }
+        // a sign-in may have ended meanwhile
+        self.session.lock().unwrap().is_none()
     }
 
     /// who is signed in, none before a sign-in and after the sign-out
@@ -449,15 +495,19 @@ impl SessionManager {
     }
 
     /// a request of the session to `path` below the api (e.g. `auth/who-am-i`), with its session
-    /// token
-    pub fn request(&self, method: reqwest::Method, path: &str) -> Option<reqwest::RequestBuilder> {
+    /// token, and which session that is, for `refused`
+    pub fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+    ) -> Option<(SessionId, reqwest::RequestBuilder)> {
         let session = self.session.lock().unwrap();
         let session = session.as_ref()?;
-        Some(
-            self.client
-                .request(method, session.api.join(path).ok()?)
-                .bearer_auth(session.token.as_str()),
-        )
+        let request = self
+            .client
+            .request(method, session.api.join(path).ok()?)
+            .bearer_auth(session.token.as_str());
+        Some((session.id, request))
     }
 
     /// the api of the address, from its `/.well-known/sak.json` (SERVER-6); https only, http too
@@ -776,6 +826,7 @@ mod tests {
         let request = manager
             .request(reqwest::Method::GET, "auth/who-am-i")
             .unwrap()
+            .1
             .build()
             .unwrap();
         assert_eq!(
@@ -1040,6 +1091,17 @@ mod tests {
         // a sign-in afterwards is as always
         sign_in(&manager, &server).await.unwrap();
         assert_eq!(kept(&secrets, &server).as_deref(), Some("session-token"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_session_cancels_no_sign_in_that_waits_a_sign_out_does() {
+        let manager = SessionManager::default();
+        let waiting = Arc::new(AtomicBool::new(false));
+        *manager.pending.lock().unwrap() = Some(waiting.clone());
+        assert!(manager.refused(SessionId::next()).await);
+        assert!(!waiting.load(Ordering::SeqCst));
+        manager.logout().await;
+        assert!(waiting.load(Ordering::SeqCst));
     }
 
     #[tokio::test(flavor = "multi_thread")]

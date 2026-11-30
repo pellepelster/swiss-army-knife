@@ -35,6 +35,7 @@ ui:
     restart: "Neu starten"
     restart_hint: "Starte neu, um %{app} %{version} zu verwenden."
   login:
+    signed_in_again: "Du hast dich inzwischen neu angemeldet. Versuche es erneut."
     address: "SAK-Adresse"
     address_hint: "Die Adresse deiner SAK-Instanz, z. B. sak.example.org"
     sign_in: "Anmelden"

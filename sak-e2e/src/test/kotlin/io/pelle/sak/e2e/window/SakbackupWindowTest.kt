@@ -584,4 +584,44 @@ class SakbackupWindowTest {
             }
         }
     }
+
+    @Test
+    fun `a late answer that the session is gone leaves a sign-in that waits for the browser`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                (() => {
+                  const user = { username: 'admin', name: null, expiresAt: null, roles: ['user'] };
+                  return {
+                    restore_session: async () => user,
+                    // the first page asks for them, its answer comes late
+                    repositories: () => new Promise((resolve, reject) => { window.__sakLate ??= reject; }),
+                    plans: async () => { throw window.__sakErrors.signedOut; },
+                    login: () => new Promise((resolve) => { window.__sakSignIn = () => resolve(user); }),
+                  };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.waitForFunction("() => window.__sakLate !== undefined")
+            page.locator("#nav button[data-page=plans]").click()
+            assertThat(page.locator("#view-login")).isVisible()
+            page.locator("#login-submit").click()
+            assertThat(page.locator("#login-cancel")).isVisible()
+            val waiting = page.locator("#login-status").innerText()
+
+            page.evaluate("() => window.__sakLate(window.__sakErrors.signedOut)")
+            page.waitForTimeout(300.0)
+            assertThat(page.locator("#login-cancel")).isVisible()
+            assertThat(page.locator("#login-submit")).isDisabled()
+            assertThat(page.locator("#login-status")).hasText(waiting)
+            page.evaluate("() => window.__sakSignIn()")
+            assertThat(page.locator("#view-shell")).isVisible()
+
+            // the next time the session is gone the sign-in shows as ever
+            page.locator("#nav button[data-page=plans]").click()
+            assertThat(page.locator("#view-login")).isVisible()
+            assertThat(page.locator("#login-submit")).isEnabled()
+        }
+    }
 }

@@ -6,6 +6,8 @@ import { Channel, element, invoke, setFailure, setStatus, show, text } from './v
 
 let view = null;
 let options = null;
+// a sign-in waits for the browser
+let signingIn = false;
 
 function build() {
   const address = element('input', {
@@ -49,6 +51,7 @@ function build() {
   };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    signingIn = true;
     waiting(true);
     setStatus(status, text('ui.login.waiting'));
     // the code the page in the browser shows too, so the user sees it asks for this app
@@ -58,8 +61,10 @@ function build() {
     };
     try {
       const user = await invoke('login', { address: address.value, onCode });
+      signingIn = false;
       options.onSignedIn(user);
     } catch (error) {
+      signingIn = false;
       waiting(false);
       setFailure(status, errorText(error));
       address.focus();
@@ -71,9 +76,11 @@ function build() {
 
 // shows the sign-in: `title` and `intro` are the keys of texts of the app, `onSignedIn` gets the
 // user (who-am-i) once the browser came back. The address is the one signed in at last, `failure`
-// a text that says why the sign-in shows
+// a text that says why the sign-in shows. One that waits for the browser stays as it is, with its
+// cancel: an answer to an older call can come then (DA-44)
 export async function showLogin({ title, intro, onSignedIn }, failure = '') {
   options = { onSignedIn };
+  if (signingIn) return;
   view ??= build();
   view.title.textContent = text(title);
   view.intro.textContent = text(intro);

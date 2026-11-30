@@ -126,7 +126,11 @@ the same time meanwhile, each with at most 10 s, so one may stay when the runtim
 a time (of the same key only would not do: each typed password is another key), off the workers of the async tasks
 (`keys::derive_alone`). The password view checks one password at a time, then the newest; a late answer for another
 deployment enabled "Next" before, it does not any more. Not tried with a real window or a daemon that hangs, nor on
-macOS and windows. Every new snapshot has the
+macOS and windows. `DA-44`: a request says which session it is of (`SessionId`), and a 401
+ends only that one (`SessionManager::refused`), never a sign-in that waits. That alone would still have removed the new
+token: a sign-in keeps it before its session is the current one. So a 401 removes only the token it refused
+(`remove_if`), also at a start. A late 401 answers an error, not `SignedOut`, and the call is not sent again by itself,
+the user may be another one. The sign-in view stays while it waits for the browser. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -157,14 +161,6 @@ tag `sak` too, so the expiry no longer groups by tags.
 ## Should fix
 
 ### Shared
-
-#### `DA-44` A late 401 signs out the new session (suspected)
-
-`api::call` signs out on any 401 (`api.rs:58-61`), whichever session is current, and cancels a sign-in in progress. A
-request made with the old token whose 401 arrives after a new sign-in removes the new session and its keychain entry.
-
-Fix: `request()` hands out the generation of the session; `call` signs out only when the 401 is of the current one and
-never cancels a sign-in.
 
 ## Could fix
 

@@ -2759,6 +2759,8 @@ desktop_shared:
       restart: { en: "Restart", de: "Neu starten" }
       restart_hint: { en: "Restart to use %{app} %{version}.", de: "Starte neu, um %{app} %{version} zu verwenden." }
     login:
+      # an answer to a call of the session before, which the instance refused
+      signed_in_again: { en: "You signed in again in the meantime. Try again.", de: "Du hast dich inzwischen neu angemeldet. Versuche es erneut." }
       address: { en: "SAK address", de: "SAK-Adresse" }
       address_hint:
         en: "The address of your SAK instance, e.g. sak.example.org"
