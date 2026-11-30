@@ -176,7 +176,7 @@ async fn with_restic<T: Send + 'static>(
     if let Some(holding) = &holding {
         holding.lock(&account)?;
     }
-    let program = crate::core::restic::program().ok_or(RunError::NoRestic)?;
+    let program = crate::core::restic::supported_program().await?;
     let repository = access.url();
     let check = crate::core::restic::check(program.clone(), repository.clone(), move |command| {
         match &holding {

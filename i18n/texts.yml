@@ -2337,6 +2337,10 @@ sak_backup:
       hours: { en: "%{hours} h %{minutes} min", de: "%{hours} h %{minutes} min" }
     run:
       skipped: { en: "Skipped: %{message}", de: "Übersprungen: %{message}" }
+      not_read: { en: "%{path} could not be read", de: "%{path} konnte nicht gelesen werden" }
+      old_restic:
+        en: "restic %{version} on this computer is too old. Update it to %{minimum} or newer."
+        de: "restic %{version} auf diesem Computer ist zu alt. Aktualisiere es auf %{minimum} oder neuer."
       restore_stopped:
         en: "The restore was stopped. Some files may already have been restored."
         de: "Die Wiederherstellung wurde gestoppt. Einige Dateien sind vielleicht schon wiederhergestellt."

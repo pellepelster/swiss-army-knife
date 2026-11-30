@@ -825,31 +825,76 @@ mod integration {
 
         std::fs::create_dir_all(documents.join("new folder")).unwrap();
         std::fs::write(documents.join("new folder/new.txt"), "new").unwrap();
-        std::fs::write(documents.join("letter.txt"), "changed").unwrap();
-        let mut permissions = std::fs::metadata(documents.join("letter.txt"))
-            .unwrap()
-            .permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(documents.join("letter.txt"), permissions.clone()).unwrap();
+        // a folder with files where the file was: no restic replaces it. A read-only file would do
+        // for 0.16 only, a newer one restores it
+        let letter = documents.join("letter.txt");
+        std::fs::remove_file(&letter).unwrap();
+        std::fs::create_dir_all(&letter).unwrap();
+        std::fs::write(letter.join("mine.txt"), "mine").unwrap();
 
         let said = instance.fail(&["restore", "documents"]);
         assert!(said.contains("letter.txt"), "{said}");
         assert!(said.contains("1 files could not be written"), "{said}");
-        assert_eq!(
-            std::fs::read_to_string(documents.join("new folder/new.txt")).unwrap(),
-            "new"
-        );
-        assert_eq!(
-            std::fs::read_to_string(documents.join("letter.txt")).unwrap(),
-            "changed"
-        );
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-        std::fs::set_permissions(documents.join("letter.txt"), permissions).unwrap();
+        // restic gives the folder the permissions of the file, with which it can not be opened
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&letter, mode).unwrap();
+        }
+        for (path, content) in [
+            ("new folder/new.txt", "new"),
+            ("letter.txt/mine.txt", "mine"),
+        ] {
+            let kept = std::fs::read_to_string(documents.join(path)).unwrap();
+            assert_eq!(kept, content);
+        }
 
         instance.fail(&["restore", "documents", "--target", "relative/folder"]);
         assert!(!instance.work.join("relative").exists());
         assert!(!std::env::current_dir().unwrap().join("relative").exists());
+    }
+
+    /// also without the checks of the window, e.g. in a timer: before it does anything
+    #[cfg(unix)]
+    #[test]
+    fn a_restic_that_is_too_old_is_refused_before_it_does_anything() {
+        use std::os::unix::fs::PermissionsExt;
+        let instance = Instance::start("old-restic");
+        let documents = instance.work.join("documents");
+        folder(&documents);
+        instance.back_up("documents", "my-backups", &documents);
+        let listed = instance.run(&["snapshot", "list", "--repo", "my-backups"]);
+        let id = listed.split('\t').next().unwrap();
+
+        let bin = instance.work.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let calls = instance.work.join("calls");
+        let script = format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\necho 'restic 0.15.2 compiled with go1.20'\n",
+            calls.display()
+        );
+        std::fs::write(bin.join("restic"), script).unwrap();
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(bin.join("restic"), mode).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let port = instance.backend.as_ref().unwrap().port;
+        for args in [
+            &["run", "documents"][..],
+            &["restore", "documents"],
+            &["snapshot", "list", "--repo", "my-backups"],
+            &["snapshot", "delete", id, "--repo", "my-backups"],
+        ] {
+            let mut command =
+                sakbackup_command(&instance.work, port, &instance.token, REPO_PASSWORD, args);
+            let output = command.env("PATH", &path).output().unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {said}");
+            let old = "restic 0.15.2 on this computer is too old. Update it to 0.16.0 or newer.";
+            assert!(said.contains(old), "{args:?}: {said}");
+        }
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        assert!(calls.lines().all(|call| call == "version"), "{calls}");
     }
 
     // a plan of another computer is shown, never run or restored here (BACKUP-5)

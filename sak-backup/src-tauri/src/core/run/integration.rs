@@ -755,6 +755,62 @@ fn a_quit_waits_for_what_comes_after_restic_too() {
     assert!(runs.wait(Duration::from_millis(100)));
 }
 
+/// a backup without them looked complete: restic says them as json, in every version
+#[cfg(unix)]
+#[test]
+fn a_backup_says_each_file_and_folder_it_could_not_read_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("unread");
+    let source = work.join("source");
+    let (file, folder, gone) = (
+        source.join("file"),
+        source.join("folder"),
+        work.join("gone"),
+    );
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, "x").unwrap();
+    std::fs::write(source.join("readable"), "x").unwrap();
+    let allow = |mode: u32| {
+        for path in [&file, &folder] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    allow(0o000);
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    let paths = [&source, &gone].map(|path| path.to_string_lossy().into_owned());
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let skipped = Arc::new(Mutex::new(Vec::new()));
+    let summary = run_restic(&Runs::default(), &restic, &plan, true, {
+        let skipped = skipped.clone();
+        move |event| {
+            if let RunEvent::Skipped { message } = event {
+                skipped.lock().unwrap().push(message);
+            }
+        }
+    });
+    allow(0o700);
+    assert_eq!(summary.unwrap().files_new, 1);
+    let skipped = skipped.lock().unwrap();
+    assert_eq!(skipped.len(), 3, "{skipped:?}");
+    for path in [&file, &folder, &gone] {
+        let path = path.to_string_lossy();
+        let said = skipped.iter().filter(|said| said.contains(&*path));
+        assert_eq!(said.count(), 1, "{path} in {skipped:?}");
+    }
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
 #[test]
 fn one_run_at_a_time() {
     let runs = Runs::default();

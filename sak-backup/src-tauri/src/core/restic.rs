@@ -32,6 +32,41 @@ pub(crate) fn program() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// the oldest restic all integration tests pass with: an older one restores no folder of a snapshot
+/// (a restore where the files were on windows) and keeps fewer snapshots with the same numbers
+pub(crate) const MINIMUM: &str = "0.16.0";
+
+/// whether sakbackup works with this version, e.g. `0.18.0` or `0.17.0-dev`; also with one that is
+/// not understood, e.g. of a build of one's own
+pub(crate) fn is_supported(version: &str) -> bool {
+    match (numbers(version), numbers(MINIMUM)) {
+        (Some(found), Some(minimum)) => found >= minimum,
+        _ => true,
+    }
+}
+
+/// `(0, 17, 0)` of `0.17.0-dev`
+fn numbers(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = version.split(['-', '+']).next()?.split('.');
+    let mut number = || parts.next().map_or(Some(0), |part| part.parse().ok());
+    Some((number()?, number()?, number()?))
+}
+
+/// restic of this computer (`program`) when sakbackup works with its version, for both faces and
+/// for a run of a timer, which makes no checks at its start
+pub(crate) async fn supported_program() -> Result<PathBuf, RunError> {
+    let program = program().ok_or(RunError::NoRestic)?;
+    let asked = program.clone();
+    let version = tokio::task::spawn_blocking(move || crate::core::checks::version(&asked))
+        .await
+        .map_err(failed)?;
+    match version {
+        Ok(version) if !is_supported(&version) => Err(RunError::OldRestic { version }),
+        // one that does not say it: what it is used for says what is wrong
+        _ => Ok(program),
+    }
+}
+
 /// whether restic starts in a process group of its own
 static OWN_GROUP: AtomicBool = AtomicBool::new(false);
 
@@ -149,7 +184,7 @@ impl Restic<'_> {
     /// it, so `/` puts them back where they were. The files it could not write, each with why, e.g.
     /// a read-only one it would overwrite; it restored the others
     /// With `folder` only what is below this folder of the root of the snapshot, without the folder
-    /// itself (restic 0.16 and later). `run` runs the command, so that a cancel stops it
+    /// itself. `run` runs the command, so that a cancel stops it
     pub fn restore(
         &self,
         snapshot: &str,
@@ -171,10 +206,7 @@ impl Restic<'_> {
         if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
             return Ok(skipped);
         }
-        // an older restic takes the folder as a part of the id: the snapshot is there
-        let no_snapshot =
-            stderr.contains("no snapshot found") || stderr.contains("no matching ID found");
-        if no_snapshot && folder.is_none() {
+        if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
             return Err(RunError::NoSnapshot);
         }
         Err(error_of(&stderr))
@@ -322,8 +354,54 @@ pub(crate) fn check(
     })
 }
 
+/// what restic wrote to its standard error as text: since 0.18 a command with `--json` gives its
+/// last error as json too (`exit_error`). What it says of a file (`unread`) is not why it ended
+fn text_of(stderr: &str) -> String {
+    let mut text = String::new();
+    for line in stderr.lines() {
+        match serde_json::from_str::<serde_json::Value>(line) {
+            Ok(json) if json["message_type"] == "exit_error" => {
+                text.push_str(json["message"].as_str().unwrap_or_default());
+            }
+            Ok(json) if json["message_type"] == "error" => continue,
+            _ => text.push_str(line),
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// what a line of the standard error of `restic backup --json` says that it left out: a path that is
+/// not there (as text), or a file or a folder it could not read (as json). Each is said once: what
+/// the scan before the backup could not read, the backup can not read either
+pub(crate) fn unread(line: &str) -> Option<String> {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(line) else {
+        let left_out = line.ends_with(", skipping") || line.starts_with("error:");
+        return left_out.then(|| line.to_string());
+    };
+    if json["message_type"] != "error" || json["during"] == "scan" {
+        return None;
+    }
+    let path = json["item"].as_str().unwrap_or_default();
+    // none before 0.17
+    let reason = json["error"]["message"].as_str().unwrap_or_default();
+    Some(match (path.is_empty(), reason.is_empty()) {
+        (_, true) => rust_i18n::t!("common.run.not_read", path = path).to_string(),
+        (false, false) if !reason.contains(path) => format!("{path}: {reason}"),
+        _ => reason.to_string(),
+    })
+}
+
+/// the warning of a backup that could not read everything (exit code 3), as restic says it
+pub(crate) fn warning_of(stderr: &str) -> String {
+    let text = text_of(stderr);
+    let warning = text.lines().rev().find(|line| !line.trim().is_empty());
+    warning.unwrap_or("restic: exit code 3").to_string()
+}
+
 /// the error restic gave, from what it wrote to its standard error
 pub(crate) fn error_of(stderr: &str) -> RunError {
+    let stderr = &text_of(stderr);
     // only what restic itself says of the password: a path it names may hold the words too
     if stderr
         .lines()
@@ -707,5 +785,86 @@ mod tests {
         assert!(give_paths(Breaks(100), &paths).join().unwrap().is_ok());
         let error = give_paths(Breaks(15), &paths).join().unwrap().unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn a_restic_older_than_the_minimum_is_refused_by_its_numbers() {
+        for version in ["0.9.6", "0.15.2", "0.15.99", "0.15.2-dev", "0.15"] {
+            assert!(!is_supported(version), "{version}");
+        }
+        for version in ["0.16.0", "0.16", "0.16.0-dev", "0.17.3", "0.100.0", "1.0.0"] {
+            assert!(is_supported(version), "{version}");
+        }
+        // not understood
+        for version in ["", "master", "0.x.1"] {
+            assert!(is_supported(version), "{version}");
+        }
+    }
+
+    /// as restic 0.16.0 to 0.18.0 say it
+    #[test]
+    fn what_a_backup_left_out_is_said_once_by_every_restic() {
+        let said = |line| unread(line).unwrap_or_default();
+        assert_eq!(
+            said("/gone does not exist, skipping"),
+            "/gone does not exist, skipping"
+        );
+        // 0.16 gives no reason as a text
+        let old = r#"{"message_type":"error","error":{"Op":"open","Path":"/a/b.txt","Err":13},"during":"archival","item":"/a/b.txt"}"#;
+        assert_eq!(said(old), "/a/b.txt could not be read");
+        let empty = r#"{"message_type":"error","error":{},"during":"archival","item":"/a"}"#;
+        assert_eq!(said(empty), "/a could not be read");
+        let new = r#"{"message_type":"error","error":{"message":"open /a/b.txt: permission denied"},"during":"archival","item":"/a/b.txt"}"#;
+        assert_eq!(said(new), "open /a/b.txt: permission denied");
+        let other = r#"{"message_type":"error","error":{"message":"input/output error"},"during":"archival","item":"/a"}"#;
+        assert_eq!(said(other), "/a: input/output error");
+        // the scan says what the backup says again; a path that holds the word is none
+        for nothing in [
+            r#"{"message_type":"error","error":{},"during":"scan","item":"/a"}"#,
+            r#"{"message_type":"exit_error","code":3,"message":"Warning: skipping"}"#,
+            r#"{"message_type":"status","item":"/a, skipping"}"#,
+            "Warning: at least one source file could not be read",
+            "using parent snapshot of /skipping/files",
+        ] {
+            assert_eq!(unread(nothing), None, "{nothing}");
+        }
+        for warning in [
+            "Warning: at least one source file could not be read\n",
+            "{\"message_type\":\"exit_error\",\"code\":3,\"message\":\"Warning: at least one source file could not be read\"}",
+        ] {
+            let warned = warning_of(&format!("{new}\n{warning}"));
+            assert_eq!(
+                warned,
+                "Warning: at least one source file could not be read"
+            );
+        }
+        assert!(!warning_of("").is_empty());
+    }
+
+    #[test]
+    fn an_error_as_json_is_understood_as_the_one_as_text() {
+        let json = |message: &str| {
+            let error =
+                serde_json::json!({ "message_type": "exit_error", "code": 1, "message": message });
+            format!("{error}\n")
+        };
+        for text in [
+            "Fatal: wrong password or no key found",
+            "unable to create lock in backend: repository is already locked by PID 7 on laptop by anna (UID 1000, GID 1000)\nlock was created at 2026-11-30 16:15:47 (490ms ago)\nstorage ID 40b1240d\nthe `unlock` command can be used to remove stale locks",
+            "Fatal: all source directories/files do not exist",
+        ] {
+            assert_eq!(error_of(&json(text)), error_of(text), "{text}");
+            assert!(!format!("{:?}", error_of(&json(text))).contains("message_type"));
+        }
+        assert_eq!(
+            error_of(&json("Fatal: wrong password or no key found")),
+            RunError::WrongPassword
+        );
+        // a file it could not read is not why it ended, whatever its name says
+        let unread = r#"{"message_type":"error","error":{"message":"Fatal: wrong password"},"during":"archival","item":"/a"}"#;
+        assert_eq!(
+            error_of(&format!("{}{unread}", json("Fatal: disk full"))),
+            failed("disk full")
+        );
     }
 }

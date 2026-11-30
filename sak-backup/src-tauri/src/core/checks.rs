@@ -20,7 +20,7 @@ pub fn checks() -> Vec<Box<dyn Check<Found>>> {
     vec![Box::new(ResticCheck)]
 }
 
-/// restic is on this computer and runs: `restic version` answers its version
+/// restic is on this computer and runs, and is new enough: `restic version` answers its version
 pub struct ResticCheck;
 
 impl Check<Found> for ResticCheck {
@@ -36,6 +36,14 @@ impl Check<Found> for ResticCheck {
         let program =
             restic::program().ok_or_else(|| t!("common.checks.restic.missing").to_string())?;
         let version = version(&program)?;
+        if !restic::is_supported(&version) {
+            return Err(t!(
+                "common.run.old_restic",
+                version = version,
+                minimum = restic::MINIMUM
+            )
+            .to_string());
+        }
         let passed = t!("common.checks.restic.passed", version = version).to_string();
         found.restic = Some(version);
         Ok(passed)
@@ -43,7 +51,7 @@ impl Check<Found> for ResticCheck {
 }
 
 /// the version `program version` answers; why not, when it does not run or answers something else
-fn version(program: &Path) -> Result<String, String> {
+pub(crate) fn version(program: &Path) -> Result<String, String> {
     let failed = |error: String| {
         t!(
             "common.checks.restic.failed",

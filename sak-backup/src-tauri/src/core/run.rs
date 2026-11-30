@@ -6,7 +6,9 @@ use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
-use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled};
+use crate::core::restic::{
+    Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
+};
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::session::SessionManager;
@@ -78,6 +80,8 @@ pub enum RunError {
     RepositoryMissing,
     /// restic is not installed on this computer
     NoRestic,
+    /// restic is older than sakbackup needs (`restic::MINIMUM`)
+    OldRestic { version: String },
     /// the repository has no backup yet as the instance says, but the keychain can not be read: it
     /// may have its password, which would say that the repository had one. The page asks before it
     /// runs again with init (BK-6)
@@ -197,7 +201,7 @@ pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepar
                 .collect()
         })
         .unwrap_or_default();
-    let program = crate::core::restic::program().ok_or(RunError::NoRestic)?;
+    let program = crate::core::restic::supported_program().await?;
     let first = !access.initialized().await?;
     Ok(Prepared {
         id,
@@ -407,16 +411,15 @@ fn run_restic_now(
     let errors = std::thread::spawn({
         let on_event = on_event.clone();
         move || {
-            let mut lines = Vec::new();
+            let (mut lines, mut skipped) = (Vec::new(), false);
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if line.contains("skipping") || line.starts_with("error:") {
-                    on_event(RunEvent::Skipped {
-                        message: line.clone(),
-                    });
+                if let Some(message) = unread(&line) {
+                    skipped = true;
+                    on_event(RunEvent::Skipped { message });
                 }
                 lines.push(line);
             }
-            lines
+            (lines.join("\n"), skipped)
         }
     });
     let mut summary = None;
@@ -444,15 +447,20 @@ fn run_restic_now(
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let errors = errors.join().unwrap_or_default();
+    let (errors, skipped) = errors.join().unwrap_or_default();
     let given = paths
         .join()
         .unwrap_or_else(|_| Err(std::io::Error::other("the paths were not given")));
-    // 3: a snapshot, but some paths could not be read
+    // 3: a snapshot, but something could not be read. It is said also when it is not known what
+    if status.code() == Some(3) && !skipped {
+        on_event(RunEvent::Skipped {
+            message: warning_of(&errors),
+        });
+    }
     match (status.code(), summary) {
         // a snapshot of a part of the paths is no backup
         (Some(0 | 3), Some(summary)) => given.map(|()| summary).map_err(failed),
-        _ => Err(crate::core::restic::error_of(&errors.join("\n"))),
+        _ => Err(crate::core::restic::error_of(&errors)),
     }
 }
 

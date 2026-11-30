@@ -24,6 +24,7 @@ mod codes {
         /// the page says it with the name of the repository, which only the page knows
         REPOSITORY_MISSING = "app.repository_missing" => Act,
         NO_RESTIC = "app.no_restic" => Show,
+        OLD_RESTIC = "app.old_restic" => Show,
         OTHER_COMPUTER = "app.other_computer" => Show,
         RUNNING = "app.running" => Show,
         RUNNING_ELSEWHERE = "app.running_elsewhere" => Show,
@@ -87,6 +88,14 @@ impl From<RunError> for ErrorResponse {
                 json!({ "created": created }),
             ),
             RunError::RepositoryMissing => new(codes::REPOSITORY_MISSING, "cli.repository_missing"),
+            RunError::OldRestic { version } => ErrorResponse::new(
+                codes::OLD_RESTIC,
+                t!(
+                    "common.run.old_restic",
+                    version = version,
+                    minimum = crate::core::restic::MINIMUM
+                ),
+            ),
             RunError::NoRestic => new(codes::NO_RESTIC, "ui.plans.run_no_restic"),
             RunError::OtherComputer { host } => ErrorResponse::new(
                 codes::OTHER_COMPUTER,
@@ -218,6 +227,7 @@ mod tests {
             RunError::NeedsInitUnreadable,
             RunError::RepositoryMissing,
             RunError::NoRestic,
+            RunError::OldRestic { version: text() },
             RunError::OtherNewPassword,
             RunError::PasswordNotStored {
                 created: true,
@@ -279,6 +289,8 @@ mod tests {
             "common.run.locked",
             "common.run.delete_stopped",
             "common.run.not_in_place",
+            "common.run.not_read",
+            "common.run.old_restic",
             "common.run.restore_stopped",
             "ui.plans.delete_other_computer",
             "ui.plans.no_snapshot",

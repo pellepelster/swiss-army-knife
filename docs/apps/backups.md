@@ -66,8 +66,10 @@ On Windows, then start `sakbackup.exe` in `%LOCALAPPDATA%\Programs\sakbackup`:
   quits. During a backup, the icon shows the progress as a bar. If you close the window while a backup or a restore
   runs, it goes to the tray and the run goes on. Quit asks first and stops the run. A desktop without a tray, such
   as GNOME without an extension, has no icon, and closing the window works as before.
-- Restic Backup needs [restic](https://restic.net) on your computer. At its start it looks for restic and shows the
-  version it found; without restic it shows how to get it and stops.
+- Restic Backup needs [restic](https://restic.net) 0.16.0 or newer on your computer. At its start it looks for restic
+  and shows the version it found; without restic, or with an older one, it says so and stops. On the command line, a
+  run, a restore and the commands of the snapshots check the version too.
+- If restic cannot read a file or a folder, the backup is made without it, and Restic Backup lists it after the run.
 - Restic Backup is not signed for macOS and Windows, so they warn on the first start.
 - Restic Backup updates only when you ask: click **Check for updates** at the bottom of the window, or run
   `sakbackup update`. It downloads the newest release from GitHub, verifies its checksum and its signature, and

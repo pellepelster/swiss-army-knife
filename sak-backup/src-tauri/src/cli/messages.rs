@@ -21,6 +21,12 @@ pub(super) fn api_message(error: &ApiError) -> String {
 pub(super) fn message(error: &RunError) -> String {
     match error {
         RunError::Api { error } => api_message(error),
+        RunError::OldRestic { version } => t!(
+            "common.run.old_restic",
+            version = version,
+            minimum = crate::core::restic::MINIMUM
+        )
+        .to_string(),
         RunError::NoRestic => t!("cli.no_restic").to_string(),
         RunError::WrongPassword
         | RunError::WrongEnvironmentPassword
