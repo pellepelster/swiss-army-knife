@@ -53,6 +53,7 @@ ui:
       invalid_address: "Enter an address like sak.example.org."
       no_instance: "No SAK instance answers at this address."
       listener: "The app cannot wait for the browser: %{error}"
+      random: "The system provided no random numbers for a secure sign-in: %{error}"
       browser: "The browser did not open: %{error}"
       cancelled: "The sign-in was cancelled."
       timed_out: "The sign-in in the browser took too long. Sign in again."

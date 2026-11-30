@@ -15,6 +15,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::address::{Address, secure};
+use crate::encoding::random_base64;
 use crate::loopback::{Pages, START_PATH, wait};
 use crate::secrets::{OnFailure, Secrets};
 use rust_i18n::t;
@@ -46,6 +47,8 @@ pub enum LoginError {
     NoInstance,
     /// the app could not listen on the loopback
     Listener(String),
+    /// the system gave no random bytes
+    Random(String),
     /// the browser did not open
     Browser(String),
     /// the user cancelled, in the app or in the browser
@@ -70,6 +73,7 @@ impl LoginError {
             LoginError::InvalidAddress => "invalid_address",
             LoginError::NoInstance => "no_instance",
             LoginError::Listener(_) => "listener",
+            LoginError::Random(_) => "random",
             LoginError::Browser(_) => "browser",
             LoginError::Cancelled => "cancelled",
             LoginError::TimedOut => "timed_out",
@@ -84,6 +88,7 @@ impl LoginError {
     pub fn detail(&self) -> Option<&str> {
         match self {
             LoginError::Listener(detail)
+            | LoginError::Random(detail)
             | LoginError::Browser(detail)
             | LoginError::Failed(detail) => Some(detail),
             _ => None,
@@ -356,15 +361,18 @@ impl SessionManager {
             .ok_or_else(|| LoginError::Listener("no port".to_string()))?;
         // a wrong address fails before the browser opens
         let api = self.api(&address).await?;
-        let verifier = random_base64::<32>()?;
-        let state = random_base64::<16>()?;
+        let verifier = random_base64::<32>().map_err(LoginError::Random)?;
+        let state = random_base64::<16>().map_err(LoginError::Random)?;
         let challenge = pkce_challenge(&verifier);
         // the state is in the redirect of the first request of the start page, never in the url
         // the browser is started with; that one has a secret of its own where only the browser of
         // the user learns it (START_SECRET)
         let start = start_url(&address, port, &state, &challenge);
         let start_path = if self.start_secret {
-            format!("{START_PATH}/{}", random_base64::<16>()?)
+            format!(
+                "{START_PATH}/{}",
+                random_base64::<16>().map_err(LoginError::Random)?
+            )
         } else {
             START_PATH.to_string()
         };
@@ -636,13 +644,6 @@ pub fn connect_code(challenge: &str) -> String {
         .map(|byte| ALPHABET[usize::from(byte & 31)] as char)
         .collect();
     format!("{}-{}", &code[..3], &code[3..])
-}
-
-/// N random bytes as base64url; 32 bytes are a verifier of 43 characters
-fn random_base64<const N: usize>() -> Result<String, LoginError> {
-    let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).map_err(|error| LoginError::Listener(error.to_string()))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 #[cfg(test)]

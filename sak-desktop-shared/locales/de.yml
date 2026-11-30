@@ -53,6 +53,7 @@ ui:
       invalid_address: "Gib eine Adresse wie sak.example.org ein."
       no_instance: "Unter dieser Adresse antwortet keine SAK-Instanz."
       listener: "Die App kann nicht auf den Browser warten: %{error}"
+      random: "Das System hat keine Zufallszahlen für eine sichere Anmeldung geliefert: %{error}"
       browser: "Der Browser ließ sich nicht öffnen: %{error}"
       cancelled: "Die Anmeldung wurde abgebrochen."
       timed_out: "Die Anmeldung im Browser hat zu lange gedauert. Melde dich erneut an."

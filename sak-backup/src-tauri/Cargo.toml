@@ -29,8 +29,6 @@ serde_json = "1"
 reqwest = { version = "0.13.5", default-features = false }
 # the address of the REST backend of a repository (run.rs)
 url = "2.5.8"
-# the name of the file of the paths of a run
-getrandom = "0.4.3"
 # the passwords wiped when they go, as sak-desktop-shared has them
 zeroize = "1.8"
 # the order of the snapshots, by the instants of their times (snapshots.rs)
@@ -58,6 +56,8 @@ gio = "0.18.4"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# the files of random content the tests back up
+getrandom = "0.4.3"
 # the SAK instance of the tests of the backup plans (core/plans.rs)
 wiremock = "0.6.5"
 

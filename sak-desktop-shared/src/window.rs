@@ -161,6 +161,7 @@ mod tests {
             LoginError::InvalidAddress,
             LoginError::NoInstance,
             LoginError::Listener("busy".to_string()),
+            LoginError::Random("no source".to_string()),
             LoginError::Browser("none".to_string()),
             LoginError::Cancelled,
             LoginError::TimedOut,

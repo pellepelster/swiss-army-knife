@@ -2811,6 +2811,9 @@ desktop_shared:
         listener:
           en: "The app cannot wait for the browser: %{error}"
           de: "Die App kann nicht auf den Browser warten: %{error}"
+        random:
+          en: "The system provided no random numbers for a secure sign-in: %{error}"
+          de: "Das System hat keine Zufallszahlen für eine sichere Anmeldung geliefert: %{error}"
         browser: { en: "The browser did not open: %{error}", de: "Der Browser ließ sich nicht öffnen: %{error}" }
         cancelled: { en: "The sign-in was cancelled.", de: "Die Anmeldung wurde abgebrochen." }
         timed_out:

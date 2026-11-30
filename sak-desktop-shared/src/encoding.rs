@@ -1,5 +1,8 @@
-//! hex and random bytes, the one place the desktop apps make them, and text of a server made safe
-//! to print
+//! random bytes, as hex or base64url, the one place the desktop apps make them, and text of a server
+//! made safe to print
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 /// the bytes as lower case hex, two digits each
 pub fn hex(bytes: &[u8]) -> String {
@@ -16,6 +19,11 @@ pub fn random<const N: usize>() -> Result<[u8; N], String> {
 /// `N` random bytes as hex, `2 * N` digits
 pub fn random_hex<const N: usize>() -> Result<String, String> {
     Ok(hex(&random::<N>()?))
+}
+
+/// `N` random bytes as base64url without padding, e.g. 43 characters of 32 bytes
+pub fn random_base64<const N: usize>() -> Result<String, String> {
+    Ok(URL_SAFE_NO_PAD.encode(random::<N>()?))
 }
 
 /// a line of a server as a desktop app prints it to a terminal: every control character but a tab
@@ -72,5 +80,17 @@ mod tests {
                 .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase())
         );
         assert_ne!(random::<16>().unwrap(), random::<16>().unwrap());
+    }
+
+    #[test]
+    fn random_base64_is_safe_in_a_url_and_differs() {
+        for _ in 0..50 {
+            let random = random_base64::<32>().unwrap();
+            assert_eq!(random.len(), 43);
+            let safe = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            assert!(random.chars().all(safe), "{random}");
+            assert_eq!(URL_SAFE_NO_PAD.decode(&random).unwrap().len(), 32);
+            assert_ne!(random, random_base64::<32>().unwrap());
+        }
     }
 }

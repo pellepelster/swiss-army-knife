@@ -7,6 +7,7 @@
 use crate::core::api::REPOSITORIES;
 use crate::core::run::{RunError, failed};
 use sak_desktop_shared::api;
+use sak_desktop_shared::encoding::random_hex;
 use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -483,10 +484,8 @@ pub(crate) fn exclude_file(
 
 /// lines in a file of the temporary folder only the user reads; it goes when it is dropped
 fn private_file(kind: &str, lines: &[String]) -> std::io::Result<PrivateFile> {
-    let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).map_err(std::io::Error::other)?;
-    let path =
-        std::env::temp_dir().join(format!("sak-backup-{}.{kind}", u64::from_le_bytes(bytes)));
+    let name = random_hex::<16>().map_err(std::io::Error::other)?;
+    let path = std::env::temp_dir().join(format!("sak-backup-{name}.{kind}"));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
