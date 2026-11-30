@@ -580,7 +580,20 @@ fn may_start(container: &str, since: u64) -> bool {
 
 /// how long the runtime gets to remove a container. One that does not answer until then may leave
 /// it; waiting for ever would remove nothing either
-const REMOVE_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+const REMOVE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `REMOVE_TIMEOUT`, shorter for the test with a runtime that never answers only: a real one may
+/// need more
+fn remove_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(short) = *SHORT_TIMEOUT.lock().unwrap() {
+        return short;
+    }
+    REMOVE_TIMEOUT
+}
+
+#[cfg(test)]
+static SHORT_TIMEOUT: Mutex<Option<Duration>> = Mutex::new(None);
 
 /// the removals `begin_stop` started: the containers of the ones that go on, and of the ones that
 /// took too long, which are not tried again
@@ -668,7 +681,7 @@ fn removals() -> MutexGuard<'static, Removals> {
 
 /// waits until the removals that go on ended, with a second for their threads to say so
 pub fn wait_for_removals() {
-    let limit = REMOVE_TIMEOUT + Duration::from_secs(1);
+    let limit = remove_timeout() + Duration::from_secs(1);
     let _ = REMOVED.wait_timeout_while(removals(), limit, |removals| !removals.going.is_empty());
 }
 
@@ -707,7 +720,7 @@ pub(crate) fn remove_container(runtime: &str, name: &str) -> bool {
     else {
         return true;
     };
-    let deadline = Instant::now() + REMOVE_TIMEOUT;
+    let deadline = Instant::now() + remove_timeout();
     while let Ok(None) = child.try_wait() {
         if Instant::now() >= deadline {
             let _ = child.kill();
@@ -1054,6 +1067,8 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn a_runtime_that_hangs_holds_up_no_stop_and_an_exit_only_once_for_all_containers() {
+        let limit = Duration::from_secs(2);
+        *SHORT_TIMEOUT.lock().unwrap() = Some(limit);
         let (files, runtime, calls) = fake_runtime("hangs", "exec sleep 60");
         let dir = RunDir::create(&runtime).unwrap();
         dir.write("backend.env", "secret").unwrap();
@@ -1072,8 +1087,8 @@ pub(crate) mod tests {
         untrack_container("sakadmin-ssh-hangs-new");
         // all at the same time, not one after the other
         let waited = began.elapsed();
-        assert!(waited >= REMOVE_TIMEOUT, "{waited:?}");
-        assert!(waited < REMOVE_TIMEOUT * 2, "{waited:?}");
+        assert!(waited >= limit, "{waited:?}");
+        assert!(waited < limit * 2, "{waited:?}");
         assert!(removals().going.is_empty());
         // the exit after a quit stops again: what took too long is not tried again
         let again = Instant::now();
