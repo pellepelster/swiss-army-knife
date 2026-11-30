@@ -106,28 +106,14 @@ integration tests in CI; clippy with `-D warnings` and `cargo fmt --check` in `a
 - sakadmin, window: no change of the config, no maintenance and no cancel of a run.
 - sakbackup: no tray. In the window: no restore that ends, and no delete of a snapshot.
 
-#### `DA-61` Fragile spots of the release (read; the first suspected)
-
-- `desktop:build` finds a tool of the AppImage that is not pinned by `Downloading https://` in the log of tauri. When
-  tauri changes this text or its color, the download is not found. Fix: after the build, check the pinned files again
-  and fail on any other file in the cache of tauri.
-- A tag that is not a plain `x.y.z` (`v1.2.0-rc.1`) is built too: its packages have the version 0.1.0 and a name that
-  says another one. `gh release create` does not mark it as a pre-release, so the update offers it. Fix: on a tag,
-  `desktop:build` fails unless the version is plain, or tauri gets the whole version and the release is
-  `--prerelease`.
-- The linux job of `desktop-apps` runs on ubuntu-24.04, the other linux jobs on 26.04. Its glibc decides where the
-  apps start (`DA-64`), but the workflow does not say so. An update of the runner would raise it without a word.
-- An updated AppImage keeps its file name with the old version. The docs could suggest a name without a version.
-- `"targets": "all"` in both `tauri.conf.json` also configures dmg, msi and nsis, which no task builds.
-
 #### `DA-64` The linux apps need a glibc that their packages do not name (read)
 
-The sakbackup of v0.1.77 needs the glibc 2.38 (`__isoc23_strtol`, read with `objdump`). Ubuntu 22.04 has 2.35 and Debian
-12 has 2.36, both still supported, so it cannot start there. The deb names no `libc6`, so it can be installed there. The
-documentation says "for Debian and Ubuntu". The rpm, the AppImage and sakadmin were not checked; they are built on the
-same runner.
+Both apps of v0.1.78 need the glibc 2.39 (read with `objdump`). Ubuntu 22.04 has 2.35 and Debian 12 has 2.36, both
+still supported, so they cannot start there. The deb of sakbackup names no `libc6`, so it can be installed there. The
+documentation says "for Debian and Ubuntu". The packages of sakadmin, the rpm and the AppImage were not checked; they
+have the same programs. `desktop:build` fails in the workflow when a program needs a newer one.
 
-Fix: the deb depends on `libc6 (>= 2.38)`, the rpm on the same glibc, and the documentation names the oldest releases.
+Fix: the deb depends on `libc6 (>= 2.39)`, the rpm on the same glibc, and the documentation names the oldest releases.
 Or build on an older system, when these releases must be supported.
 
 ## Not tried

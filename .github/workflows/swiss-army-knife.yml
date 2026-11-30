@@ -15,8 +15,9 @@ name: swiss-army-knife
 on:
   push:
     branches: [main]
-    # v0.0.0 is the start of the versions of svu (mise run release), never a release
-    tags: ['v*', '!v0.0.0']
+    # only x.y.z: the packages and the updates know no pre-release (desktop:build). v0.0.0 is the start
+    # of the versions of svu (mise run release), never a release
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', '!v0.0.0']
   pull_request:
   workflow_dispatch:
 
@@ -215,6 +216,8 @@ jobs:
             dir: sak-admin-cli
           - app: sakbackup
             dir: sak-backup
+          # older than the other jobs on purpose: its glibc (2.39) decides on which systems the apps
+          # start (DA-64). desktop:build fails when they need a newer one
           - platform: linux
             runner: ubuntu-24.04
           - platform: macos

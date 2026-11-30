@@ -24,7 +24,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "category": "Utility",
     "icon": [
       "../../sak-theme/images/tauri/icon.png",

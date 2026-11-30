@@ -214,18 +214,18 @@ dir = "{{config_root}}/sak-backup"
 run = "node ../sak-admin-cli/node_modules/@tauri-apps/cli/tauri.js dev -- --locked"
 
 # sakbackup of this platform built for release: the binary in target/release/ and the
-# installers (deb, rpm, AppImage; dmg; msi, nsis) in target/release/bundle/. The zip of a
+# packages of linux (deb, rpm, AppImage) in target/release/bundle/; macOS and windows have only the
+# binary, as in a release (`tauri build --bundles` makes others). The zip of a
 # release is desktop:build
 [tasks."backup:build"]
-description = "Build sakbackup and its installers"
+description = "Build sakbackup and its linux packages"
 depends = ["admin-cli:install", "desktop:ui"]
 dir = "{{config_root}}/sak-backup"
 run = "node ../sak-admin-cli/node_modules/@tauri-apps/cli/tauri.js build -- --locked"
 
-# the installers of this platform (deb, rpm, AppImage; dmg; msi, nsis) in
-# target/release/bundle/
+# sakadmin of this platform built for release, as backup:build
 [tasks."admin-cli:build"]
-description = "Build the sakadmin installers"
+description = "Build sakadmin and its linux packages"
 depends = ["admin-cli:install", "desktop:ui", "tools:image:build", "canary:image:build"]
 dir = "{{config_root}}/sak-admin-cli"
 run = "npx --no-install tauri build -- --locked"
@@ -240,9 +240,10 @@ run = "npx --no-install tauri build -- --locked"
 # without a console, and <binary>-cli.exe, the same built with the feature console as a console
 # program, whose commands print to the terminal. On linux the same build also makes the packages
 # <app>-linux-x86_64-<VERSION>.deb, .rpm and .AppImage, each with its .sha256, of the version of the
-# release (0.1.0 of tauri.conf.json for latest). The AppImage takes the tools of linuxdeploy from
-# the cache of tauri, put there pinned by their sha-256 (APPIMAGE_TOOLS); a build where tauri still
-# downloads one fails. Both apps build with the tauri command line of sak-admin-cli/package.json
+# release (0.1.0 of tauri.conf.json for latest); another VERSION than x.y.z or latest fails. The
+# AppImage takes the tools of linuxdeploy from a cache of its own (build/tauri-cache), put there pinned
+# by their sha-256; a build where tauri still downloads one, or that needs a newer glibc in the
+# workflow, fails. Both apps build with the tauri command line of sak-admin-cli/package.json
 # (admin-cli:install). bash on windows too (git bash), which has no zip but 7-Zip
 [tasks."desktop:build"]
 description = "Build a desktop app for a platform"
@@ -256,6 +257,11 @@ shell = "bash -e -c"
 run = '''
 app="$usage_app"
 platform="$usage_platform"
+# the packages and the updates know no other version, e.g. no pre-release
+if [ "$VERSION" != latest ] && ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "the version $VERSION is neither x.y.z nor latest" >&2
+  exit 1
+fi
 case "$app" in
   sak-admin-cli) binary=sakadmin ;;
   sak-backup) binary=sakbackup ;;
@@ -267,12 +273,24 @@ tauri() {
 build() {
   tauri build --no-bundle "$@" -- --locked
 }
-# the file, its address and its sha-256s: what tauri downloads for an AppImage, pinned
+# what tauri downloads for an AppImage, pinned: the file, its address, the sha-256 of the download, and
+# of the file in the cache. tauri zeroes the magic bytes of linuxdeploy (8 to 10) after its download,
+# so it runs without fuse; done here the same way
+tools="AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+linuxdeploy-07333c6-x86_64.AppImage https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 bd9521cd5ff3ca351fecb78cd9b236a4e37b3621014ac05cac0c2d767ffa0474
+linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3"
+# a cache of this build only: the one of the user can have the tools of other projects
+cache_home="{{config_root}}/build/tauri-cache"
+cache="$cache_home/tauri"
+is_tool() {
+  echo "$tools" | cut -d ' ' -f 1 | grep -qxF "$1"
+}
 appimage_tools() {
-  cache="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
   mkdir -p "$cache"
-  # the sha-256 of the download, and of the file in the cache: tauri zeroes the magic bytes of
-  # linuxdeploy (8 to 10) after its download, so it runs without fuse; done here the same way
+  # tauri writes its own scripts again, nothing else stays
+  find "$cache" -mindepth 1 -maxdepth 1 | while read -r path; do
+    is_tool "$(basename "$path")" || rm -rf "$path"
+  done
   while read -r file url downloaded cached; do
     if ! echo "$cached  $cache/$file" | sha256sum --check --status 2>/dev/null; then
       curl -fsSL -o "$cache/$file.part" "$url"
@@ -284,11 +302,32 @@ appimage_tools() {
       chmod +x "$cache/$file.part"
       mv "$cache/$file.part" "$cache/$file"
     fi
-  done <<'TOOLS'
-AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
-linuxdeploy-07333c6-x86_64.AppImage https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 bd9521cd5ff3ca351fecb78cd9b236a4e37b3621014ac05cac0c2d767ffa0474
-linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
-TOOLS
+  done <<< "$tools"
+}
+# after the build: the tools are the pinned ones, and nothing else is there but the two scripts that
+# are in tauri itself, so tauri downloaded nothing, whatever its log says
+check_appimage_tools() {
+  while read -r file _ _ cached; do
+    echo "$cached  $cache/$file" | sha256sum --check --quiet || { echo "$file is not the pinned one" >&2; return 1; }
+  done <<< "$tools"
+  while read -r path; do
+    file="$(realpath --no-symlinks --relative-to="$cache" "$path")"
+    case "$file" in
+      linuxdeploy-plugin-gtk.sh | linuxdeploy-plugin-gstreamer.sh) continue ;;
+    esac
+    is_tool "$file" || { echo "$file is not pinned in desktop:build, pin it" >&2; return 1; }
+  done <<< "$(find "$cache" -mindepth 1)"
+}
+# the newest glibc a program needs, at most the one of the runner (ubuntu-24.04): it decides on which
+# systems the apps start (DA-64), so a newer runner does not raise it without a word
+newest_glibc=GLIBC_2.39
+check_glibc() {
+  needed="$(objdump -T "$1" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -n 1)"
+  [ -n "$needed" ] || { echo "no glibc found in $1" >&2; return 1; }
+  if [ "$(printf '%s\n' "$needed" "$newest_glibc" | sort -V | tail -n 1)" != "$newest_glibc" ]; then
+    echo "$1 needs $needed, newer than $newest_glibc: fewer systems start it" >&2
+    return 1
+  fi
 }
 cd "$app"
 mkdir -p build
@@ -297,7 +336,7 @@ case "$platform" in
     appimage_tools
     # the version of a release in the packages; latest is no version a package manager takes
     config=()
-    if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [ "$VERSION" != latest ]; then
       config=(--config "{\"version\":\"$VERSION\"}")
     fi
     log="$(mktemp)"
@@ -305,11 +344,16 @@ case "$platform" in
     # the packages of a build before, of another version, would be taken too
     rm -rf ../target/release/bundle
     # the tools of an AppImage run without fuse, which a runner does not have
-    APPIMAGE_EXTRACT_AND_RUN=1 tauri build --bundles deb,rpm,appimage "${config[@]}" -- --locked 2>&1 | tee "$log"
+    XDG_CACHE_HOME="$cache_home" APPIMAGE_EXTRACT_AND_RUN=1 tauri build --bundles deb,rpm,appimage "${config[@]}" -- --locked 2>&1 | tee "$log"
     # tauri says "Downloading https://…" for a tool; cargo says "Downloading crates ..."
     if grep -q 'Downloading https://' "$log"; then
       echo "tauri downloaded a tool that is not pinned in desktop:build, pin it" >&2
       exit 1
+    fi
+    check_appimage_tools
+    # a developer may have a newer one
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+      check_glibc "../target/release/$binary"
     fi
     archive="$app-linux-x86_64-${VERSION}.zip"
     rm -f "build/$archive"
