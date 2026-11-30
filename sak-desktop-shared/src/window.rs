@@ -6,7 +6,7 @@ use crate::address::Address;
 use crate::instances::{FILE_NAME, InstanceStore};
 use crate::loopback::Pages;
 use crate::response::{ErrorResponse, codes};
-use crate::secrets::{Keychain, Secrets};
+use crate::secrets::{ADDRESS, Keychain, Secrets};
 use crate::session::{LOGIN_TIMEOUT, LoginError, SessionManager, User, restore_message};
 use rust_i18n::t;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub fn instance_store<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<I
 /// the sessions of the app, kept in the keychain of the system under its identifier
 pub fn session_manager<R: tauri::Runtime>(app: &tauri::App<R>) -> SessionManager {
     SessionManager::new(
-        Secrets::new(Arc::new(Keychain::new(&app.config().identifier))),
+        Secrets::new(Arc::new(Keychain::new(&app.config().identifier, ADDRESS))),
         LOGIN_TIMEOUT,
     )
 }

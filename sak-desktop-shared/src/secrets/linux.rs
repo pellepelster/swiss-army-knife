@@ -7,10 +7,6 @@ use secret_service::{EncryptionType, Error};
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
-/// the attribute with the account, which is an address; `service` is the other one. Both find an
-/// entry: with another one it is not found any more
-const ADDRESS_ATTRIBUTE: &str = "address";
-
 const CONTENT_TYPE: &str = "application/octet-stream";
 
 fn text(error: Error) -> String {
@@ -26,7 +22,7 @@ impl Keychain {
     fn attributes<'a>(&'a self, account: &'a str) -> HashMap<&'a str, &'a str> {
         HashMap::from([
             ("service", self.service.as_str()),
-            (ADDRESS_ATTRIBUTE, account),
+            (self.attribute, account),
         ])
     }
 
@@ -115,6 +111,9 @@ impl SecretPlace for Keychain {
 mod tests {
     use super::*;
     use crate::secrets::{OnFailure, Secrets};
+
+    /// not the one of a sign-in: the attribute is the one `Keychain::new` gets
+    const ATTRIBUTE: &str = "repository";
     use std::sync::Arc;
 
     const SERVICE: &str = "io.pelle.sak.test";
@@ -147,7 +146,7 @@ mod tests {
     async fn keychain_an_entry_has_its_name_and_its_address_and_keeps_its_name() {
         isolated();
         let service_name = format!("{SERVICE}.name");
-        let secrets = Secrets::new(Arc::new(Keychain::new(&service_name)));
+        let secrets = Secrets::new(Arc::new(Keychain::new(&service_name, ATTRIBUTE)));
         let store = |account: &'static str, secret: &str| {
             let (secrets, secret) = (secrets.clone(), Zeroizing::new(secret.to_string()));
             async move { secrets.store(account, secret, OnFailure::Restore).await }
@@ -160,8 +159,10 @@ mod tests {
             let all = entries(&service_name);
             assert_eq!(all.len(), 1, "{all:?}");
             assert_eq!(all[0].0, "SAK https://sak.example.org Restic backup photos");
-            assert_eq!(all[0].1["address"], ADDRESS);
-            assert!(!all[0].1.contains_key("username"), "{all:?}");
+            assert_eq!(all[0].1[ATTRIBUTE], ADDRESS);
+            for other in ["username", "address"] {
+                assert!(!all[0].1.contains_key(other), "{all:?}");
+            }
             // another name is for a new entry only
             secrets.name(ADDRESS, "another name");
         }
@@ -189,14 +190,14 @@ mod tests {
             let collection = service.get_default_collection().unwrap();
             let attributes = HashMap::from([
                 ("service", service_name.as_str()),
-                (ADDRESS_ATTRIBUTE, ADDRESS),
+                (ATTRIBUTE, ADDRESS),
                 ("copy", label),
             ]);
             collection
                 .create_item(label, attributes, label.as_bytes(), false, CONTENT_TYPE)
                 .unwrap();
         }
-        let secrets = Secrets::new(Arc::new(Keychain::new(&service_name)));
+        let secrets = Secrets::new(Arc::new(Keychain::new(&service_name, ATTRIBUTE)));
         let error = secrets.read(ADDRESS).await.unwrap_err();
         assert!(error.contains("more than one"), "{error}");
         let secret = Zeroizing::new("new".to_string());

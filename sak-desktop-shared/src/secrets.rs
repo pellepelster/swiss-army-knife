@@ -29,12 +29,18 @@ pub trait SecretPlace: Send + Sync {
     fn name(&self, _account: &str, _name: &str) {}
 }
 
+/// the attribute of linux with the account of a session token, the SAK address (`Keychain::new`)
+pub const ADDRESS: &str = "address";
+
 /// the keychain of the system: the Secret Service on linux (linux.rs), the Keychain on macOS, the
 /// Credential Manager on windows. An entry is the service (e.g. the identifier of the app) and an
 /// account: the address of an instance for a session token, or what else an app keeps (sakbackup:
 /// the passwords of its repositories)
 pub struct Keychain {
     service: String,
+    /// what linux calls the account of an entry; the others have a fixed name for it
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    attribute: &'static str,
     /// the names of new entries by their account (`SecretPlace::name`), only linux has some: on
     /// windows the name is what an entry is found by
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -42,10 +48,12 @@ pub struct Keychain {
 }
 
 impl Keychain {
-    /// the entries of `service`: with another one they are not found any more
-    pub fn new(service: &str) -> Self {
+    /// the entries of `service`, whose account linux has as `attribute`. Both find an entry: with
+    /// another one it is not found any more
+    pub fn new(service: &str, attribute: &'static str) -> Self {
         Keychain {
             service: service.to_string(),
+            attribute,
             names: Mutex::default(),
         }
     }
@@ -616,7 +624,7 @@ mod tests {
     async fn the_keychain_of_this_computer_keeps_a_secret() {
         let random = || crate::encoding::random_hex::<16>().unwrap();
         let account = format!("test-{}", random());
-        let keychain = || Secrets::new(Arc::new(Keychain::new("io.pelle.sak.test")));
+        let keychain = || Secrets::new(Arc::new(Keychain::new("io.pelle.sak.test", ADDRESS)));
         let mut kept = Vec::new();
         // the second one replaces the first
         for _ in 0..2 {
