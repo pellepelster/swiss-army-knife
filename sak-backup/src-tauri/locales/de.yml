@@ -48,6 +48,7 @@ cli:
   initializing: "Erstelle das Repository…"
   progress: "%{percent} % · %{files} von %{total} Dateien, %{done} von %{size}"
   backed_up: "Gesichert: %{new} neue und %{changed} geänderte Dateien, %{added} Bytes hinzugefügt, Snapshot %{snapshot}."
+  left_out: "Die Sicherung wurde erstellt, aber einige Dateien fehlen darin, siehe oben."
   restored: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt."
   snapshot_deleted: "Snapshot %{id} von %{repository} gelöscht."
   plan_changed: "Plan %{name} geändert."

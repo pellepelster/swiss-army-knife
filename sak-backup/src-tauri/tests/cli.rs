@@ -795,6 +795,72 @@ mod integration {
         assert!(said.contains("The session expired"), "{said}");
     }
 
+    // root reads every file, so these run as a user only
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_ends_a_run_with_3_and_a_failed_expiry_with_1() {
+        use std::os::unix::fs::PermissionsExt;
+        let instance = Instance::start("left-out");
+        let documents = instance.work.join("documents");
+        folder(&documents);
+        instance.back_up("documents", "my-backups", &documents);
+        let letter = documents.join("letter.txt");
+        let mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        mode(&letter, 0o000);
+        if std::fs::read(&letter).is_ok() {
+            return;
+        }
+        let said = instance.end_with(3, REPO_PASSWORD, &["run", "documents"]);
+        assert!(said.contains("letter.txt"), "{said}");
+        assert!(said.contains("some files were left out"), "{said}");
+
+        // another restic backs up into the repository: a backup works beside it, the expiry needs the
+        // repository for itself. That it failed is worse than the file
+        instance.run(&["plan", "set", "documents", "--keep-last", "1"]);
+        let [repository] = instance.restic_dirs().try_into().unwrap();
+        let locks = || std::fs::read_dir(repository.join("locks")).map_or(0, Iterator::count);
+        assert_eq!(locks(), 0);
+        let mut other = Command::new("restic")
+            .args(["backup", "--stdin"])
+            .env("RESTIC_REPOSITORY", &repository)
+            .env("RESTIC_PASSWORD", REPO_PASSWORD)
+            .env("RESTIC_CACHE_DIR", instance.work.join("cache-other"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        for _ in 0..100 {
+            if locks() > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let locked = locks();
+        let port = instance.backend.as_ref().unwrap().port;
+        let output = sakbackup_output(
+            &instance.work,
+            port,
+            &instance.token,
+            REPO_PASSWORD,
+            &["run", "documents"],
+        );
+        // before anything is checked, so it never outlives the test
+        other.kill().unwrap();
+        other.wait().unwrap();
+        mode(&letter, 0o600);
+        assert!(locked > 0, "the other restic has no lock");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(said.contains("letter.txt"), "{said}");
+        assert!(said.contains("restic"), "{said}");
+        assert!(!said.contains("some files were left out"), "{said}");
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("Backed up"), "{said}");
+    }
+
     // no instance is asked: the address is none, nobody is signed in, the help needs neither
     #[test]
     fn a_wrong_address_is_a_wrong_input_and_the_update_needs_no_sign_in() {
@@ -845,8 +911,21 @@ mod integration {
         ]);
         instance.run(&["run", "both", "--init"]);
         std::fs::remove_dir_all(&music).unwrap();
-        let said = instance.run(&["run", "both"]);
+        // the snapshot is made and the older one goes, the exit code still says that a path is missing
+        let port = instance.backend.as_ref().unwrap().port;
+        let output = sakbackup_output(
+            &instance.work,
+            port,
+            &instance.token,
+            REPO_PASSWORD,
+            &["run", "both"],
+        );
+        let said = String::from_utf8_lossy(&output.stdout);
         assert!(said.contains("Deleted 1 older snapshots."), "{said}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(3), "{said}");
+        assert!(said.contains(music.to_str().unwrap()), "{said}");
+        assert!(said.contains("some files were left out"), "{said}");
         assert_eq!(
             instance
                 .run(&["snapshot", "list", "--repo", "my-backups"])

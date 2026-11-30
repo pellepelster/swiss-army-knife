@@ -5,12 +5,16 @@ use crate::core::{excludes, presets};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+/// `run`: the snapshot is there, but not all that the plan names could be read
+pub(super) const EXIT_LEFT_OUT: i32 = 3;
+
 /// the exit codes at the end of the help of each command; a test compares them with the codes
 pub(super) const EXIT_CODES: &str = "Exit codes:
   0  The command did what it should.
   1  The command failed.
   2  The arguments or SAK_BACKUP_ADDRESS are wrong, or a password is needed and there is no
      terminal to type it.
+  3  run: The backup was made, but some files were left out.
   7  update --check: a newer release of sakbackup exists.
   130  Ctrl-C or a signal stopped the command.";
 
@@ -302,6 +306,7 @@ mod tests {
                 EXIT_OK,
                 EXIT_FAILED,
                 EXIT_USAGE,
+                EXIT_LEFT_OUT,
                 EXIT_UPDATE_AVAILABLE,
                 EXIT_STOPPED,
             ]

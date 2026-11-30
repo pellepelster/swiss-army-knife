@@ -2650,6 +2650,9 @@ sak_backup:
     backed_up:
       en: "Backed up: %{new} new and %{changed} changed files, %{added} bytes added, snapshot %{snapshot}."
       de: "Gesichert: %{new} neue und %{changed} geänderte Dateien, %{added} Bytes hinzugefügt, Snapshot %{snapshot}."
+    left_out:
+      en: "The backup was made, but some files were left out, see above."
+      de: "Die Sicherung wurde erstellt, aber einige Dateien fehlen darin, siehe oben."
     restored: { en: "Restored the newest snapshot of %{plan} below %{target}.", de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt." }
     snapshot_deleted: { en: "Deleted the snapshot %{id} of %{repository}.", de: "Snapshot %{id} von %{repository} gelöscht." }
     plan_changed: { en: "Changed the plan %{name}.", de: "Plan %{name} geändert." }

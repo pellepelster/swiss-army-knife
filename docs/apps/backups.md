@@ -70,6 +70,10 @@ On Windows, then start `sakbackup.exe` in `%LOCALAPPDATA%\Programs\sakbackup`:
   and shows the version it found; without restic, or with an older one, it says so and stops. On the command line, a
   run, a restore and the commands of the snapshots check the version too.
 - If restic cannot read a file or a folder, the backup is made without it, and Restic Backup lists it after the run.
+  On the command line, `sakbackup run` then ends with the exit code 3, so a timer shows the run as failed although
+  the backup was made. It is the same when a path of the plan is missing.
+- The exit codes of `sakbackup` are at the end of `sakbackup --help`. Wrong arguments or a missing password end it
+  with 2, a command that failed ends with 1.
 - Restic Backup is not signed for macOS and Windows, so they warn on the first start.
 - Restic Backup updates only when you ask: click **Check for updates** at the bottom of the window, or run
   `sakbackup update`. It downloads the newest release from GitHub, verifies its checksum and its signature, and

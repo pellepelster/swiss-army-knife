@@ -17,7 +17,7 @@ use crate::core::plans::{Keeps, PlanValues};
 use crate::core::run::{RunError, RunEvent};
 use crate::core::{passwords, plans, restore, run, snapshots};
 pub use args::{Cli, Command};
-use args::{InstanceCommand, PlanCommand, RepoCommand, SnapshotCommand};
+use args::{EXIT_LEFT_OUT, InstanceCommand, PlanCommand, RepoCommand, SnapshotCommand};
 use messages::{api_message, message, plan_message};
 use progress::ProgressLine;
 use rust_i18n::t;
@@ -29,6 +29,8 @@ use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// the identifier of the app, its config directory and its entry in the keychain (tauri.conf.json)
 use crate::core::IDENTIFIER;
@@ -263,6 +265,7 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
             let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
             let runs = signals::stoppable_run();
             let line = ProgressLine::new();
+            let left_out = Arc::new(AtomicBool::new(false));
             let summary = with_password(|given, typed_init| {
                 run::back_up(
                     &sessions,
@@ -272,7 +275,7 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
                     given,
                     typed_init || init,
                     {
-                        let line = line.clone();
+                        let (line, left_out) = (line.clone(), left_out.clone());
                         move |event| match event {
                             RunEvent::Initializing => {
                                 line.clear();
@@ -283,6 +286,7 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
                                 say!("{}", t!("cli.expiring"))
                             }
                             RunEvent::Skipped { message } => {
+                                left_out.store(true, Ordering::SeqCst);
                                 line.clear();
                                 tell!("{}", t!("common.run.skipped", message = message))
                             }
@@ -321,6 +325,13 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
                 return Err(t!("common.run.expire_failed", error = message(&error))
                     .to_string()
                     .into());
+            }
+            // last: what failed above is worse
+            if left_out.load(Ordering::SeqCst) {
+                return Err(Failure {
+                    message: t!("cli.left_out").to_string(),
+                    code: EXIT_LEFT_OUT,
+                });
             }
         }
         InstanceCommand::Snapshot(SnapshotCommand::List { repo }) => {
@@ -517,7 +528,6 @@ mod tests {
     use sak_desktop_shared::address::Address;
     use sak_desktop_shared::api::ApiError;
     use sak_desktop_shared::secrets::{Memory, Secrets};
-    use std::sync::Arc;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -48,6 +48,7 @@ cli:
   initializing: "Creating the repository…"
   progress: "%{percent}% · %{files} of %{total} files, %{done} of %{size}"
   backed_up: "Backed up: %{new} new and %{changed} changed files, %{added} bytes added, snapshot %{snapshot}."
+  left_out: "The backup was made, but some files were left out, see above."
   restored: "Restored the newest snapshot of %{plan} below %{target}."
   snapshot_deleted: "Deleted the snapshot %{id} of %{repository}."
   plan_changed: "Changed the plan %{name}."
