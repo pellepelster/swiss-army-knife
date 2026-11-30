@@ -4,13 +4,9 @@
 
 use crate::core::i18n::Hint;
 
-/// the command did what it should
-pub const EXIT_OK: i32 = 0;
-/// anything else failed: a check, a password, the provider, the provisioning
-pub const EXIT_FAILED: i32 = 1;
-/// the arguments are wrong: what the argument parser refuses, a name that is not valid, a
-/// password or token missing without a terminal
-pub const EXIT_USAGE: i32 = 2;
+pub use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
+pub use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
+
 /// domain mode asked, but another deployment manages the root domain in domain mode already
 pub const EXIT_DOMAIN_TAKEN: i32 = 3;
 /// the dns mode asked is not the one the other deployments of the root domain use
@@ -21,8 +17,6 @@ pub const EXIT_NOT_OWNED: i32 = 5;
 /// a resource that must stay (the data volume, a primary ip) would have to be replaced and
 /// lose what it holds; nothing was changed
 pub const EXIT_RECREATE_REFUSED: i32 = 6;
-/// `sakadmin update --check`: a newer release of sakadmin exists
-pub const EXIT_UPDATE_AVAILABLE: i32 = 7;
 
 /// what failed, as far as someone must tell it apart: a script by the exit code, the window by its
 /// own code (gui/errors.rs)
@@ -109,7 +103,7 @@ mod tests {
         ] {
             assert_eq!(kind.exit_code(), code);
         }
-        assert_eq!((EXIT_OK, EXIT_UPDATE_AVAILABLE), (0, 7));
+        assert_eq!((EXIT_OK, EXIT_UPDATE_AVAILABLE, EXIT_STOPPED), (0, 7, 130));
     }
 
     #[test]

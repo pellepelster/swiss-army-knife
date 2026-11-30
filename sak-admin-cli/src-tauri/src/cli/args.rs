@@ -16,6 +16,7 @@ pub(super) const EXIT_CODES: &str = "Exit codes:
   6  The data volume or a primary IP would have to be replaced, which would delete its
      data or address. Nothing was changed.
   7  update --check: a newer release of sakadmin exists.
+  130  Ctrl-C or a signal stopped the command.
 ssh ends with the exit code of the command on the server; when sakadmin or ssh itself fails, 255.";
 
 /// Swiss Army Knife: manage the SAK instances of a Hetzner Cloud project. Without a command the
@@ -42,7 +43,7 @@ pub enum Command {
     Mail(MailCommand),
     /// Update sakadmin to the newest release from github.com
     ///
-    /// Replaces sakadmin only when the release is newer, after checking its sha-256.
+    /// Replaces sakadmin only when the release is newer, after checking its sha-256 and its signature.
     #[command(after_help = EXIT_CODES)]
     Update {
         /// Only check for a newer release, exit code 7 when there is one

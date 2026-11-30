@@ -732,7 +732,8 @@ pub(crate) fn remove_container(runtime: &str, name: &str) -> bool {
     true
 }
 
-/// stops the runs on ctrl+c, a termination or a hangup (unix), then ends the process with 130
+/// stops the runs on ctrl+c, a termination or a hangup (unix), then ends the process with
+/// `EXIT_STOPPED`
 pub fn stop_runs_on_signal() {
     // a runtime of its own: the listener lives as long as the process
     let Ok(listener) = tokio::runtime::Builder::new_current_thread()
@@ -763,7 +764,7 @@ pub fn stop_runs_on_signal() {
                 return;
             }
             stop_runs();
-            std::process::exit(130);
+            std::process::exit(crate::core::error::EXIT_STOPPED);
         })
     });
 }

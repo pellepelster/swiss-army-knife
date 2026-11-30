@@ -179,6 +179,9 @@ async fn install(app: &App) -> Result<Status, String> {
         .await
 }
 
+/// the exit code of `update --check` when `run` found a newer release
+pub const EXIT_UPDATE_AVAILABLE: i32 = 7;
+
 /// what the command `update` of an app does: compares the app with the newest release on github.com
 /// and, unless `check_only`, installs a newer one; each step is a line for `log`. True when a newer
 /// release is there and was not installed (`check_only`)

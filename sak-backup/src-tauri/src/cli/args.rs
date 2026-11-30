@@ -5,9 +5,17 @@ use crate::core::{excludes, presets};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+/// the exit codes at the end of the help of each command; a test compares them with the codes
+pub(super) const EXIT_CODES: &str = "Exit codes:
+  0  The command did what it should.
+  1  The command failed.
+  2  The arguments are wrong.
+  7  update --check: a newer release of sakbackup exists.
+  130  Ctrl-C or a signal stopped the command.";
+
 /// The backups of a SAK instance with restic. Without a command, the window opens.
 #[derive(Parser)]
-#[command(name = "sakbackup", version = sak_desktop_shared::VERSION)]
+#[command(name = "sakbackup", version = sak_desktop_shared::VERSION, after_help = EXIT_CODES)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -16,15 +24,16 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// The repositories of restic the SAK instance keeps
-    #[command(subcommand)]
+    #[command(subcommand, after_help = EXIT_CODES)]
     Repo(RepoCommand),
     /// The plans: a repository and paths of this computer
-    #[command(subcommand)]
+    #[command(subcommand, after_help = EXIT_CODES)]
     Plan(PlanCommand),
     /// The snapshots of a repository, of every computer
-    #[command(subcommand)]
+    #[command(subcommand, after_help = EXIT_CODES)]
     Snapshot(SnapshotCommand),
     /// Back up a plan of this computer now; the first run creates its repository with a typed password, or with --init
+    #[command(after_help = EXIT_CODES)]
     Run {
         /// The name of the plan
         plan: String,
@@ -33,6 +42,7 @@ pub enum Command {
         init: bool,
     },
     /// Restore the newest snapshot of a plan of this computer, by default where its paths were
+    #[command(after_help = EXIT_CODES)]
     Restore {
         /// The name of the plan
         plan: String,
@@ -43,6 +53,7 @@ pub enum Command {
     /// Update sakbackup to the newest release from github.com
     ///
     /// Replaces sakbackup only when the release is newer, after checking its sha-256 and its signature.
+    #[command(after_help = EXIT_CODES)]
     Update {
         /// Only check for a newer release, exit code 7 when there is one
         #[arg(long)]
@@ -158,12 +169,14 @@ impl ExcludeArgs {
 #[derive(Subcommand)]
 pub enum SnapshotCommand {
     /// List the snapshots of a repository, the newest first
+    #[command(after_help = EXIT_CODES)]
     List {
         /// The name of the repository
         #[arg(long)]
         repo: String,
     },
     /// Delete a snapshot of a repository, and the data no other snapshot needs
+    #[command(after_help = EXIT_CODES)]
     Delete {
         /// The id of the snapshot, as `snapshot list` shows it
         id: String,
@@ -177,16 +190,19 @@ pub enum SnapshotCommand {
 pub enum RepoCommand {
     /// Create a repository on the SAK instance; its name for the command line is derived from the
     /// description
+    #[command(after_help = EXIT_CODES)]
     Create {
         /// What the repository is for, e.g. "Photos 2024"
         description: String,
     },
     /// List the repositories: name, size, address and description
+    #[command(after_help = EXIT_CODES)]
     List,
     /// Forget the password of a repository this computer remembers
     ///
     /// Its backups can not be opened without the password: make sure you have it. Runs without a
     /// terminal, e.g. of a timer, then need SAK_BACKUP_REPO_PASSWORD.
+    #[command(after_help = EXIT_CODES)]
     ForgetPassword {
         /// The name of the repository
         name: String,
@@ -197,6 +213,7 @@ pub enum RepoCommand {
 pub enum PlanCommand {
     /// Create a plan of paths of this computer into a repository; without --keep-* it keeps
     /// 7 daily, 4 weekly and 12 monthly snapshots
+    #[command(after_help = EXIT_CODES)]
     Create {
         /// Lower case letters, digits and -
         name: String,
@@ -214,6 +231,7 @@ pub enum PlanCommand {
     /// Change how many snapshots a plan keeps, or what it leaves out: given --keep-*, what is
     /// not given is no longer kept by it; given --exclude, --exclude-file or --preset, they replace
     /// its excludes
+    #[command(after_help = EXIT_CODES)]
     Set {
         /// The name of the plan
         name: String,
@@ -224,24 +242,82 @@ pub enum PlanCommand {
     },
     /// Print what a plan leaves out, its excludes as they are kept: `> file` and
     /// --exclude-file bring them back
+    #[command(after_help = EXIT_CODES)]
     Excludes {
         /// The name of the plan
         name: String,
     },
     /// List the presets of excludes of this computer with their patterns
+    #[command(after_help = EXIT_CODES)]
     Presets,
     /// Delete a plan of this computer; its repository and its snapshots stay
+    #[command(after_help = EXIT_CODES)]
     Delete {
         /// The name of the plan
         name: String,
     },
     /// List the plans of every computer
+    #[command(after_help = EXIT_CODES)]
     List,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
+    use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
+    use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
+
+    /// the help of the command and of each one below it
+    fn helps(command: &mut clap::Command, found: &mut Vec<(String, String)>) {
+        found.push((
+            command.get_name().to_string(),
+            command.render_long_help().to_string(),
+        ));
+        // `help` is of clap
+        let own = |below: &&mut clap::Command| below.get_name() != "help";
+        for below in command.get_subcommands_mut().filter(own) {
+            helps(below, found);
+        }
+    }
+
+    #[test]
+    fn the_help_of_every_command_lists_the_exit_codes() {
+        let codes: Vec<i32> = EXIT_CODES
+            .lines()
+            .skip(1)
+            .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                EXIT_OK,
+                EXIT_FAILED,
+                EXIT_USAGE,
+                EXIT_UPDATE_AVAILABLE,
+                EXIT_STOPPED,
+            ]
+        );
+        let mut found = Vec::new();
+        helps(&mut Cli::command(), &mut found);
+        assert!(found.len() > 15, "{}", found.len());
+        for (name, help) in found {
+            assert!(help.contains(EXIT_CODES), "{name}: {help}");
+        }
+        // clap ends a wrong argument with the code the help names
+        let wrong = Cli::try_parse_from(["sakbackup", "run", "--moon"]);
+        assert_eq!(wrong.err().unwrap().exit_code(), EXIT_USAGE);
+    }
+
+    #[test]
+    fn the_help_of_the_update_names_what_it_checks() {
+        let help = Cli::try_parse_from(["sakbackup", "update", "--help"]);
+        let help = help.err().unwrap().to_string();
+        assert!(
+            help.contains("after checking its sha-256 and its signature"),
+            "{help}"
+        );
+    }
 
     #[test]
     fn the_excludes_of_the_arguments_are_presets_a_file_and_patterns() {

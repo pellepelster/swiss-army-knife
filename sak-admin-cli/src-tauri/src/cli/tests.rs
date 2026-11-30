@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::error::{
     EXIT_DOMAIN_TAKEN, EXIT_FAILED, EXIT_MIXED_DNS_MODES, EXIT_NOT_OWNED, EXIT_RECREATE_REFUSED,
-    EXIT_UPDATE_AVAILABLE, EXIT_USAGE,
+    EXIT_STOPPED, EXIT_UPDATE_AVAILABLE, EXIT_USAGE,
 };
 
 fn parse(words: &[&str]) -> Result<Cli, clap::Error> {
@@ -47,6 +47,7 @@ fn the_help_lists_the_exit_codes_of_the_errors() {
         EXIT_NOT_OWNED,
         EXIT_RECREATE_REFUSED,
         EXIT_UPDATE_AVAILABLE,
+        EXIT_STOPPED,
     ] {
         assert!(EXIT_CODES.contains(&format!("\n  {code}  ")), "{code}");
     }
@@ -62,6 +63,15 @@ fn the_help_lists_the_exit_codes_of_the_errors() {
     assert_eq!(
         parse(&["create", "--moon"]).unwrap_err().exit_code(),
         EXIT_USAGE
+    );
+}
+
+#[test]
+fn the_help_of_the_update_names_what_it_checks() {
+    let help = parse(&["update", "--help"]).unwrap_err().to_string();
+    assert!(
+        help.contains("after checking its sha-256 and its signature"),
+        "{help}"
     );
 }
 

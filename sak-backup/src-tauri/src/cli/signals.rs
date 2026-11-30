@@ -4,12 +4,10 @@
 
 use crate::core::restic::{self, UNLOCK_WAIT};
 use crate::core::runs::{self, Runs};
+use sak_desktop_shared::exit::EXIT_STOPPED;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
-
-/// the exit code of a program that Ctrl-C ended
-pub(super) const EXIT_STOPPED: i32 = 130;
 
 static STOPPED: AtomicBool = AtomicBool::new(false);
 

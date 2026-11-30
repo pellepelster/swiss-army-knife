@@ -3,8 +3,8 @@
 //! SAK_BACKUP_ADDRESS and SAK_BACKUP_SESSION_TOKEN when both are set (scripts and tests), else the
 //! sign-in of the window kept in the keychain for the SAK address used last (DESKTOP-1). The
 //! password of a repository comes from SAK_BACKUP_REPO_PASSWORD, the keychain or is typed, never from
-//! an argument (BACKUP-3). What it does is core/, as for the window. Exit codes: 0 done, 1 failed,
-//! 2 wrong arguments, 7 a newer release (`update --check`), 130 stopped by a signal (signals.rs)
+//! an argument (BACKUP-3). What it does is core/, as for the window. Its exit codes are in its help
+//! (`args::EXIT_CODES`)
 
 mod args;
 mod messages;
@@ -23,7 +23,9 @@ use progress::ProgressLine;
 use rust_i18n::t;
 use sak_desktop_shared::cli::SessionError;
 use sak_desktop_shared::encoding::printable_lines;
+use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED};
 use sak_desktop_shared::session::SessionManager;
+use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -50,16 +52,13 @@ fn shown(line: &str) -> String {
 
 pub use crate::core::restic::{ADDRESS_VARIABLE, SESSION_VARIABLE};
 
-/// the exit code of `update --check` when a newer release is there, as sakadmin has it
-pub const EXIT_UPDATE_AVAILABLE: i32 = 7;
-
 /// runs the command, its exit code
 pub fn run(cli: Cli) -> i32 {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => {
             tell!("{}", sak_desktop_shared::cli::failed_message(error));
-            return 1;
+            return EXIT_FAILED;
         }
     };
     // the update asks github, not the SAK instance: it needs no sign-in
@@ -68,22 +67,22 @@ pub fn run(cli: Cli) -> i32 {
             sak_desktop_shared::update::run(&crate::core::APP, check, &|line| say!("{line}"));
         return match runtime.block_on(update) {
             Ok(true) => EXIT_UPDATE_AVAILABLE,
-            Ok(false) => 0,
+            Ok(false) => EXIT_OK,
             Err(message) => {
                 tell!("{message}");
-                1
+                EXIT_FAILED
             }
         };
     }
     let code = match runtime.block_on(command(cli.command)) {
-        Ok(()) => 0,
+        Ok(()) => EXIT_OK,
         Err(message) => {
             tell!("{message}");
-            1
+            EXIT_FAILED
         }
     };
     match signals::stopped() {
-        true => signals::EXIT_STOPPED,
+        true => EXIT_STOPPED,
         false => code,
     }
 }

@@ -15,6 +15,7 @@ pub mod commands;
 pub mod desktop;
 pub mod encoding;
 pub mod errors;
+pub mod exit;
 pub mod i18n;
 pub mod install;
 pub mod instances;
