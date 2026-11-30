@@ -976,6 +976,7 @@ fn the_page_gets_the_mail_server_of_the_environment() {
         name: None,
         password: None,
         location: None,
+        location_error: None,
         smtp_host: Some("smtp.example.org".to_string()),
         smtp_port: Some("465".to_string()),
         smtp_username: Some("user".to_string()),
@@ -1160,6 +1161,43 @@ fn the_server_type_follows_the_location() {
     assert_eq!(server_type_for(Location::hel1), ServerType::cx23);
     assert_eq!(server_type_for(Location::sin), ServerType::cpx21);
     assert_eq!(LOCATIONS[0].id, Location::nbg1);
+}
+
+#[test]
+fn the_location_of_the_environment_is_a_known_one_or_an_error_and_never_another_one() {
+    // SAFETY: nextest runs each test in a process of its own, nothing reads the variable
+    // at the same time
+    unsafe { std::env::remove_var(LOCATION_VARIABLE) };
+    assert_eq!(default_location().unwrap(), DEFAULT_LOCATION);
+    assert_eq!(defaults().location_error, None);
+    for (value, location) in [(" hel1 ", Location::hel1), ("  ", DEFAULT_LOCATION)] {
+        unsafe { std::env::set_var(LOCATION_VARIABLE, value) };
+        assert_eq!(default_location().unwrap(), location, "{value:?}");
+        assert_eq!(defaults().location_error, None);
+    }
+    // `unknown` is a location of the api of sak-cloud, none sakadmin offers
+    for value in ["hel2", "unknown"] {
+        unsafe { std::env::set_var(LOCATION_VARIABLE, value) };
+        let error = default_location().unwrap_err();
+        assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
+        for part in ["SAK_LOCATION", value, "nbg1, hel1, fsn1, ash, hil, sin"] {
+            assert!(error.message.contains(part), "{}", error.message);
+        }
+        assert_eq!(defaults().location_error, Some(error.message));
+    }
+}
+
+// the form shows the sender while the root domain is chosen, so the page has it too
+#[test]
+fn the_page_has_the_default_sender_once_and_the_same() {
+    let pages = [
+        include_str!("../../../../ui/create.js"),
+        include_str!("../../../../ui/deployment.js"),
+    ];
+    let code = pages.map(|page| page.matches("`noreply@").count());
+    assert_eq!(code, [1, 0]);
+    let sender = default_sender("${rootDomain}");
+    assert!(pages[0].contains(&format!("`{sender}`")), "{sender}");
 }
 
 #[test]

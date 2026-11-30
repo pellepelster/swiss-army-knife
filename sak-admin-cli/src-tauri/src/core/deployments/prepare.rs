@@ -242,7 +242,7 @@ impl DeploymentManager {
     ) -> Result<Prepared, SakadminError> {
         let name = checked_request(deployment)?;
         let (password, intent) = (deployment.password.as_str(), deployment.intent);
-        let (provider, api) = hetzner_api(tokens)?;
+        let (provider, api) = hetzner_api(&tokens)?;
         let existing = discover(&api)
             .await
             .map_err(|error| failed(provider, error))?
@@ -372,16 +372,16 @@ fn checked_request(deployment: &DeploymentRequest) -> Result<&str, SakadminError
 }
 
 /// the api of the first hetzner project of `tokens`
-fn hetzner_api(
-    tokens: Vec<(ProviderType, String)>,
+pub(super) fn hetzner_api(
+    tokens: &[(ProviderType, String)],
 ) -> Result<(ProviderType, Arc<HetznerApi>), SakadminError> {
     let Some((provider, token)) = tokens
-        .into_iter()
+        .iter()
         .find(|(provider, _)| *provider == ProviderType::Hetzner)
     else {
         return Err(t!("common.deployments.no_provider").to_string().into());
     };
-    Ok((provider, Arc::new(HetznerApi::new(&token))))
+    Ok((*provider, Arc::new(HetznerApi::new(token))))
 }
 
 /// the purpose with who signs in, and the acme ca (production by default), as the request has

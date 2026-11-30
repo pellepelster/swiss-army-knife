@@ -30,7 +30,8 @@ pub use records::{
 };
 pub use settings::{AcmeCa, UserMode};
 pub use spec::{
-    DATA_VOLUME_SUFFIX, DataVolume, DeploymentSpec, MAX_NAME_LEN, RESOURCE_PREFIX, check_name,
+    DATA_VOLUME_SUFFIX, DEFAULT_LOCATION, DataVolume, DeploymentSpec, MAX_NAME_LEN,
+    RESOURCE_PREFIX, check_name,
 };
 pub use state::{DeploymentState, DeploymentStatus, ResourceKind, ResourceState, state};
 

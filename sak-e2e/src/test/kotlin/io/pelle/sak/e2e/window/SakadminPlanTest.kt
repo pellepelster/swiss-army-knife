@@ -286,6 +286,38 @@ class SakadminPlanTest {
         }
     }
 
+    // the form opens with the first location then, not with the one asked for
+    @Test
+    fun `a wrong location of the environment is shown in the form, which still opens`() {
+        for (error in listOf("SAK_LOCATION is hel2, which is not a location.", null)) {
+            browser.window().use { context ->
+                context.addInitScript(
+                    """
+                    (() => {
+                      const { invoke } = window.__TAURI__.core;
+                      window.__TAURI__.core.invoke = async (command, args) => {
+                        const answer = await invoke(command, args);
+                        if (command !== 'deployment_defaults') return answer;
+                        return { ...answer, location: 'hel2', locationError: ${error?.let { "'$it'" }} };
+                      };
+                    })();
+                    """.trimIndent(),
+                )
+                val page = context.openWindow()
+                page.locator("#providers-add").click()
+                page.locator("#provider-types button").first().click()
+                page.locator("#token-input").fill("kGq7XnL2cVb9WmR4tYp8sZ1aD6fH3jK5eQ0uI2oP7lN9xC4vB8mT1rE6yU3wA5sD")
+                page.locator("#token-add").click()
+                page.locator("#providers-next").click()
+                page.locator("#deployments-create").click()
+                assertThat(page.locator("#view-create")).isVisible()
+                assertThat(page.locator("#create-location")).hasValue("nbg1")
+                assertThat(page.locator("#create-plan")).isEnabled()
+                assertThat(page.locator("#create-status")).hasText(error ?: "")
+            }
+        }
+    }
+
     private fun Page.checks() = evaluate("() => window.__sakChecks.map((check) => check.asked).join(', ')").toString()
 
     // longer than the page waits for the last key

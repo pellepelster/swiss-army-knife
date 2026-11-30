@@ -110,6 +110,7 @@ common:
       changed: "has changes"
       unknown: "unknown"
     settings_unread: "The user mode, the admin and the mail server of %{name} could not be read from its backend: %{error}"
+    invalid_location: "%{variable} is %{location}, which is not a location. Use one of %{known}."
     unknown_location: "%{name} is in a location this sakadmin does not know. Update sakadmin (sakadmin update) to deploy it."
     not_compared: "%{name} could not be compared with what a deploy declares: %{error}"
   config:

@@ -406,7 +406,7 @@ pub struct DeploymentArgs {
     #[arg(long)]
     pub(super) password: bool,
     /// The location of the server, its data volume and its addresses
-    #[arg(long, env = LOCATION_VARIABLE, default_value = "nbg1", value_parser = parse_location)]
+    #[arg(long, env = LOCATION_VARIABLE, default_value_t = DEFAULT_LOCATION, value_parser = parse_location)]
     pub(super) location: Location,
     /// The DNS mode: domain or subdomain
     ///
@@ -468,17 +468,6 @@ pub struct DeploymentArgs {
     /// Apply a plan that deletes or replaces resources without asking, e.g. in a script
     #[arg(long)]
     pub(super) yes: bool,
-}
-
-pub(super) fn parse_location(value: &str) -> Result<Location, String> {
-    LOCATIONS
-        .iter()
-        .find(|location| key(&location.id) == value)
-        .map(|location| location.id)
-        .ok_or_else(|| {
-            let known: Vec<String> = LOCATIONS.iter().map(|location| key(&location.id)).collect();
-            format!("one of {}", known.join(", "))
-        })
 }
 
 pub(super) fn parse_acme_ca(value: &str) -> Result<AcmeCa, String> {

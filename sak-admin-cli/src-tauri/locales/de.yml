@@ -110,6 +110,7 @@ common:
       changed: "hat Änderungen"
       unknown: "unbekannt"
     settings_unread: "Der Benutzermodus, der Admin und der Mailserver von %{name} konnten nicht aus ihrem Backend gelesen werden: %{error}"
+    invalid_location: "%{variable} ist %{location}, das ist kein Standort. Verwende einen von %{known}."
     unknown_location: "%{name} ist an einem Standort, den dieses sakadmin nicht kennt. Aktualisiere sakadmin (sakadmin update), um sie auszurollen."
     not_compared: "%{name} konnte nicht mit dem verglichen werden, was ein Ausrollen anlegt: %{error}"
   config:

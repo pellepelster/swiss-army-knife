@@ -996,6 +996,9 @@ admin_cli:
       settings_unread:
         en: "The user mode, the admin and the mail server of %{name} could not be read from its backend: %{error}"
         de: "Der Benutzermodus, der Admin und der Mailserver von %{name} konnten nicht aus ihrem Backend gelesen werden: %{error}"
+      invalid_location:
+        en: "%{variable} is %{location}, which is not a location. Use one of %{known}."
+        de: "%{variable} ist %{location}, das ist kein Standort. Verwende einen von %{known}."
       unknown_location:
         en: "%{name} is in a location this sakadmin does not know. Update sakadmin (sakadmin update) to deploy it."
         de: "%{name} ist an einem Standort, den dieses sakadmin nicht kennt. Aktualisiere sakadmin (sakadmin update), um sie auszurollen."

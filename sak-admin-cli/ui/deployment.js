@@ -2,7 +2,7 @@
 // running deployment, else from this machine; the check, the config form and the deploys use it.
 // The check is a plan of a deploy as the deployment is. Without a configuration check and the
 // deploys stay disabled, config… gives one. Force deploy runs the playbook again
-import { showCreate } from './create.js';
+import { defaultSender, showCreate } from './create.js';
 import { STATES, frontendLink, resource } from './deployments.js';
 import { showMaintenance } from './maintenance.js';
 import { openedDeployment } from './password.js';
@@ -89,7 +89,7 @@ function showConfig() {
       rows.push(configRow(text('ui.create.smtp'), `${host}:${port}`));
       rows.push(configRow(text('ui.deployment.config.smtp_username'), username));
       rows.push(configRow(text('ui.deployment.config.smtp_password'), maskedPassword(password, passwordSet)));
-      rows.push(configRow(text('ui.create.smtp_from'), settings.smtp.from || `noreply@${settings.rootDomain ?? ''}`));
+      rows.push(configRow(text('ui.create.smtp_from'), settings.smtp.from || defaultSender(settings.rootDomain ?? '')));
     }
   }
   configList.replaceChildren(...rows);

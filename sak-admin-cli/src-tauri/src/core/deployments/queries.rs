@@ -72,15 +72,10 @@ impl DeploymentManager {
         name: &str,
     ) -> Result<DiscoveredDeployment, SakadminError> {
         let name = checked_name(name)?;
-        let Some((provider, token)) = tokens
-            .iter()
-            .find(|(provider, _)| *provider == ProviderType::Hetzner)
-        else {
-            return Err(t!("common.deployments.no_provider").to_string().into());
-        };
-        discover(&HetznerApi::new(token))
+        let (provider, api) = hetzner_api(tokens)?;
+        discover(&api)
             .await
-            .map_err(|error| failed(*provider, error))?
+            .map_err(|error| failed(provider, error))?
             .into_iter()
             .find(|deployment| deployment.name == name)
             .ok_or_else(|| {
@@ -170,13 +165,8 @@ impl DeploymentManager {
         tokens: Vec<(ProviderType, String)>,
         name: &str,
     ) -> Result<Vec<RootDomainResponse>, String> {
-        let Some((provider, token)) = tokens
-            .into_iter()
-            .find(|(provider, _)| *provider == ProviderType::Hetzner)
-        else {
-            return Err(t!("common.deployments.no_provider").to_string());
-        };
-        let runtime = crate::core::deployments::model::provider(Arc::new(HetznerApi::new(&token)));
+        let (provider, api) = hetzner_api(&tokens).map_err(|error| error.message)?;
+        let runtime = crate::core::deployments::model::provider(api);
         let domains = root_domains(&runtime)
             .await
             .map_err(|error| failed(provider, error))?;

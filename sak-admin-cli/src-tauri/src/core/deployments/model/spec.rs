@@ -353,6 +353,9 @@ impl DeploymentSpec {
     }
 }
 
+/// the location of a new deployment unless another one is given
+pub const DEFAULT_LOCATION: Location = Location::nbg1;
+
 /// the spec of an existing deployment as far as its resources tell, for the state a list shows.
 /// Its server has the hash of its user data, not the text, so it only compares, never applies
 pub(super) struct ObservedSpec {
@@ -370,7 +373,7 @@ impl ObservedSpec {
         let location = deployment
             .location()
             .map_err(Error::message)?
-            .unwrap_or(Location::nbg1);
+            .unwrap_or(DEFAULT_LOCATION);
         let mut spec = DeploymentSpec::new(
             &deployment.name,
             deployment

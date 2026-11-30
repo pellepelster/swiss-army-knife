@@ -34,8 +34,9 @@ const smtpInputs = Object.fromEntries(
 // until the user gives a sender, it is noreply@<root domain> and follows the root domain
 let senderGiven = false;
 
-function defaultSender() {
-  return rootDomainInput.value ? `noreply@${rootDomainInput.value}` : '';
+// the sender without a given one, as rust has it (default_sender); none without a root domain
+export function defaultSender(rootDomain = rootDomainInput.value) {
+  return rootDomain ? `noreply@${rootDomain}` : '';
 }
 
 function sender() {
@@ -416,6 +417,10 @@ async function prefill() {
   if (!existing && !passwordInput.value && !repeatInput.value && defaults.password) {
     passwordInput.value = defaults.password;
     repeatInput.value = defaults.password;
+  }
+  // the form has the first location then, which is not the one asked for
+  if (!existing && defaults.locationError) {
+    setFailure(status, defaults.locationError);
   }
 }
 

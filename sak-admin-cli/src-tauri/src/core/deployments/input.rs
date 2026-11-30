@@ -11,6 +11,8 @@ pub struct DeploymentDefaults {
     pub(super) name: Option<String>,
     pub(super) password: Option<String>,
     pub(super) location: Option<String>,
+    /// why the location of SAK_LOCATION is none, none when it is one or not set
+    pub(super) location_error: Option<String>,
     /// the mail server of SAK_SMTP_HOST, SAK_SMTP_PORT, SAK_SMTP_USERNAME, SAK_SMTP_PASSWORD,
     /// SAK_SMTP_STARTTLS and SAK_SMTP_FROM
     pub(super) smtp_host: Option<String>,
@@ -39,7 +41,7 @@ pub const SMTP_FROM_VARIABLE: &str = "SAK_SMTP_FROM";
 pub const ADMIN_EMAIL_VARIABLE: &str = "SAK_ADMIN_EMAIL";
 pub const USER_MODE_VARIABLE: &str = "SAK_USER_MODE";
 
-pub use crate::core::deployments::model::{AcmeCa, UserMode};
+pub use crate::core::deployments::model::{AcmeCa, DEFAULT_LOCATION, UserMode};
 
 /// the acme directory caddy gets the certificates of `ca` from, none for its default issuers
 pub fn acme_directory(ca: AcmeCa) -> Option<&'static str> {
@@ -174,7 +176,7 @@ pub struct LocationResponse {
 /// the locations of hetzner; the first is the one proposed
 pub(crate) const LOCATIONS: &[LocationResponse] = &[
     LocationResponse {
-        id: Location::nbg1,
+        id: DEFAULT_LOCATION,
         name: "Nuremberg, Germany",
     },
     LocationResponse {
@@ -199,6 +201,39 @@ pub(crate) const LOCATIONS: &[LocationResponse] = &[
     },
 ];
 
+/// the location of its name, as the command line and SAK_LOCATION give it
+pub fn parse_location(value: &str) -> Result<Location, String> {
+    LOCATIONS
+        .iter()
+        .find(|location| key(&location.id) == value)
+        .map(|location| location.id)
+        .ok_or_else(|| format!("one of {}", known_locations()))
+}
+
+fn known_locations() -> String {
+    let known: Vec<String> = LOCATIONS.iter().map(|location| key(&location.id)).collect();
+    known.join(", ")
+}
+
+/// the location of SAK_LOCATION, `DEFAULT_LOCATION` when it is not set. One that is none is a usage
+/// error, as on the command line: nothing is created elsewhere than asked
+pub fn default_location() -> Result<Location, SakadminError> {
+    let Some(value) = variable(LOCATION_VARIABLE) else {
+        return Ok(DEFAULT_LOCATION);
+    };
+    parse_location(&value).map_err(|_| {
+        SakadminError::new(
+            t!(
+                "common.deployments.invalid_location",
+                variable = LOCATION_VARIABLE,
+                location = value,
+                known = known_locations()
+            ),
+            ErrorKind::Usage,
+        )
+    })
+}
+
 /// the type the server `has`, so a deploy does not recreate a server resized in the console
 pub(super) fn server_type_of(has: Option<ServerType>, location: Location) -> ServerType {
     has.filter(|server_type| *server_type != ServerType::unknown)
@@ -220,6 +255,7 @@ pub fn defaults() -> DeploymentDefaults {
         name: variable(NAME_VARIABLE),
         password: variable(PASSWORD_VARIABLE),
         location: variable(LOCATION_VARIABLE),
+        location_error: default_location().err().map(|error| error.message),
         smtp_host: variable(SMTP_HOST_VARIABLE),
         smtp_port: variable(SMTP_PORT_VARIABLE),
         smtp_username: variable(SMTP_USERNAME_VARIABLE),
