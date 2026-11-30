@@ -124,10 +124,21 @@ impl Restic<'_> {
     /// restores the snapshot below `target`; restic writes every path below it as the snapshot has
     /// it, so `/` puts them back where they were. The files it could not write, each with why, e.g.
     /// a read-only one it would overwrite; it restored the others
-    pub fn restore(&self, snapshot: &str, target: &Path) -> Result<Vec<String>, RunError> {
+    /// With `folder` only what is below this folder of the root of the snapshot, without the folder
+    /// itself (restic 0.16 and later)
+    pub fn restore(
+        &self,
+        snapshot: &str,
+        folder: Option<&str>,
+        target: &Path,
+    ) -> Result<Vec<String>, RunError> {
+        let from = match folder {
+            Some(folder) => format!("{snapshot}:/{folder}"),
+            None => snapshot.to_string(),
+        };
         let output = self
             .command()
-            .args(["restore", snapshot, "--target"])
+            .args(["restore", &from, "--target"])
             .arg(target)
             .output()
             .map_err(failed)?;
@@ -137,7 +148,10 @@ impl Restic<'_> {
         if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
             return Ok(skipped);
         }
-        if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
+        // an older restic takes the folder as a part of the id: the snapshot is there
+        let no_snapshot =
+            stderr.contains("no snapshot found") || stderr.contains("no matching ID found");
+        if no_snapshot && folder.is_none() {
             return Err(RunError::NoSnapshot);
         }
         Err(error_of(&stderr))

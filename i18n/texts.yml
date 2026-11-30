@@ -2336,6 +2336,9 @@ sak_backup:
       hours: { en: "%{hours} h %{minutes} min", de: "%{hours} h %{minutes} min" }
     run:
       skipped: { en: "Skipped: %{message}", de: "Übersprungen: %{message}" }
+      not_in_place:
+        en: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
+        de: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
       # `restic unlock` without --remove-all leaves a lock that is in use
       locked:
         en: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
@@ -2653,6 +2656,10 @@ sak_backup:
     needs_init:
       en: "The repository has no backup yet. Run the backup again to create it with a password."
       de: "Das Repository hat noch kein Backup. Starte das Backup erneut, um es mit einem Passwort zu erstellen."
+    restored_in_place: { en: "Restored the newest snapshot of %{plan} where its files were.", de: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren." }
+    restored_in_place_partly:
+      en: "Restored the newest snapshot of %{plan} where its files were, but %{count} files could not be written."
+      de: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren, aber %{count} Dateien konnten nicht geschrieben werden."
     restored_partly:
       en: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
       de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."

@@ -315,7 +315,11 @@ async fn command(command: Command) -> Result<(), String> {
         }
         Command::Restore { plan, target } => {
             let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
-            let shown = target.display().to_string();
+            let shown = match &target {
+                Some(target) => target.display().to_string(),
+                None => "/".to_string(),
+            };
+            let in_place = shown == "/";
             let runs = Runs::default();
             let skipped = with_password(|given, _| {
                 restore::restore(&sessions, &runs, &passwords, id, target.clone(), given)
@@ -326,15 +330,23 @@ async fn command(command: Command) -> Result<(), String> {
                 tell!("{}", t!("common.run.skipped", message = file));
             }
             if !skipped.is_empty() {
-                return Err(t!(
-                    "cli.restored_partly",
-                    plan = plan,
-                    target = shown,
-                    count = skipped.len()
-                )
-                .to_string());
+                let count = skipped.len();
+                let said = match in_place {
+                    true => t!("cli.restored_in_place_partly", plan = plan, count = count),
+                    false => t!(
+                        "cli.restored_partly",
+                        plan = plan,
+                        target = shown,
+                        count = count
+                    ),
+                };
+                return Err(said.to_string());
             }
-            say!("{}", t!("cli.restored", plan = plan, target = shown));
+            let said = match in_place {
+                true => t!("cli.restored_in_place", plan = plan),
+                false => t!("cli.restored", plan = plan, target = shown),
+            };
+            say!("{said}");
         }
     }
     Ok(())

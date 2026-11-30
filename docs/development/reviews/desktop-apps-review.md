@@ -111,7 +111,10 @@ tauri 2.12.7). Tried with a program that inherits them, not with an AppImage. `D
 cancelled backup or expiry runs `restic unlock` once its restic has ended (`Restic::unlock`, at most 15 s), also
 before a quit of the tray; the locks in use stay. SIGINT does not help, restic 0.16.4 leaves its lock then too. The
 test that failed now and then cancels once the lock is there. The quit was not tried with a tray. A lock left by a
-sakbackup before this, or by a computer that lost its power, still needs `restic unlock`. Every new snapshot has the
+sakbackup before this, or by a computer that lost its power, still needs `restic unlock`. `DA-39`: without a target, a restore on windows is one for each drive, of its folder in the snapshot
+at its root (`restore::in_place`; `C:\Users` is `/C/Users` there, read in restic 0.16.4, the restore of a folder tried
+on linux). It needs restic 0.16. A share of the network and a path of another system are refused before anything is
+written. Not tried on windows. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -141,18 +144,6 @@ tag `sak` too, so the expiry no longer groups by tags.
 
 
 ## Should fix
-
-### sakadmin
-
-### sakbackup
-
-#### `DA-39` "Restore where the files were" can not work on windows (read, checked)
-
-The target defaults to `/` in the window (`gui/commands.rs:206`) and on the command line (`cli/mod.rs:60`); `restore`
-refuses a target that is not absolute (`core/restore.rs:22`), and `/` is not absolute on windows. What restic wants
-there was not verified.
-
-Fix: the target an `Option<PathBuf>` in core, `None` for in place, the root of the platform decided there once.
 
 ### Shared
 

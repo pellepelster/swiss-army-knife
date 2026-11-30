@@ -43,6 +43,56 @@ fn working(restic: &Restic, locks: &std::path::Path) -> std::process::Child {
     child
 }
 
+/// a snapshot as one of windows: the drives are folders of its root. A restore of the folder of a
+/// drive at the root of the drive puts its files where they were, one of all would not
+#[test]
+fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("drives");
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    restic.init().unwrap();
+    let source = work.join("source");
+    let letter = |drive: &str| source.join(drive).join("Users").join("letter.txt");
+    for drive in ["C", "d"] {
+        std::fs::create_dir_all(letter(drive).parent().unwrap()).unwrap();
+        std::fs::write(letter(drive), drive).unwrap();
+    }
+    let output = restic
+        .command()
+        .current_dir(&source)
+        .args(["backup", "C/Users", "d/Users"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let snapshot = crate::core::snapshots::list(&restic).unwrap().remove(0);
+
+    for drive in ["C", "d"] {
+        let root = work.join(format!("root-{drive}"));
+        // changed since: it gets its content back
+        std::fs::create_dir_all(root.join("Users")).unwrap();
+        std::fs::write(root.join("Users/letter.txt"), "changed").unwrap();
+        assert_eq!(restic.restore(&snapshot.id, Some(drive), &root), Ok(vec![]));
+        let restored = std::fs::read_to_string(root.join("Users/letter.txt"));
+        assert_eq!(restored.unwrap(), drive);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    }
+    let root = work.join("all");
+    assert_eq!(restic.restore(&snapshot.id, None, &root), Ok(vec![]));
+    assert!(root.join("C/Users/letter.txt").exists());
+    // a drive it does not have is no missing snapshot
+    let missing = restic.restore(&snapshot.id, Some("E"), &root);
+    assert!(
+        matches!(missing, Err(RunError::Failed { .. })),
+        "{missing:?}"
+    );
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
 #[test]
 fn a_cancelled_expiry_removes_the_lock_that_was_left_and_none_in_use() {
     let program = crate::core::restic::program().expect("restic on the path");
@@ -275,7 +325,7 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
     let chosen = crate::core::restore::newest_of(&snapshots, &documents).unwrap();
     assert_eq!(chosen.id, newest);
     let target = work.join("restored");
-    assert_eq!(restic.restore(&chosen.id, &target), Ok(vec![]));
+    assert_eq!(restic.restore(&chosen.id, None, &target), Ok(vec![]));
     let below = |folder: &PathBuf| target.join(folder.strip_prefix("/").unwrap());
     assert_eq!(
         std::fs::read_to_string(below(&a).join("file.txt")).unwrap(),

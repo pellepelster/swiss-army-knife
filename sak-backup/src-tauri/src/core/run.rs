@@ -115,6 +115,11 @@ pub enum RunError {
     },
     /// the repository has no snapshot of the backup plan to restore, or none at all
     NoSnapshot,
+    /// the path of a snapshot can not be put back where it was on this computer, e.g. one of a share
+    /// of the network of windows; it can be restored below a folder
+    NotInPlace {
+        path: String,
+    },
     /// the repository has no snapshot of the id
     UnknownSnapshot,
     Cancelled,

@@ -43,6 +43,7 @@ pub(super) fn message(error: &RunError) -> String {
         }
         RunError::NeedsInitEnvironment => t!("cli.needs_init_environment").to_string(),
         RunError::RepositoryMissing => t!("cli.repository_missing").to_string(),
+        RunError::NotInPlace { path } => t!("common.run.not_in_place", path = path).to_string(),
         RunError::UnknownSnapshot => t!("cli.unknown_snapshot").to_string(),
         // seldom on the command line: its run is the only one of its process and is not cancelled,
         // and a new repository gets the password typed twice (`with_password`); a repository that

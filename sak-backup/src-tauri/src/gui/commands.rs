@@ -226,7 +226,7 @@ pub async fn restore_backup(
 ) -> Result<RestoreSummary, RunError> {
     // no restart of sakbackup meanwhile (restart)
     let _busy = runs.busy();
-    let target = PathBuf::from(target.unwrap_or_else(|| "/".to_string()));
+    let target = target.map(PathBuf::from);
     let given = Given {
         typed: password,
         remember,

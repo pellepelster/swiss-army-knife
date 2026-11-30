@@ -26,6 +26,7 @@ common:
     hours: "%{hours} h %{minutes} min"
   run:
     skipped: "Skipped: %{message}"
+    not_in_place: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
     locked: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
     expire_failed: "The backup is done, but the older snapshots could not be deleted: %{error}"
   password:
@@ -55,6 +56,8 @@ cli:
   running: "Another backup or a restore is running."
   running_elsewhere: "Another sakbackup is using this repository. Try again when it is done."
   needs_init: "The repository has no backup yet. Run the backup again to create it with a password."
+  restored_in_place: "Restored the newest snapshot of %{plan} where its files were."
+  restored_in_place_partly: "Restored the newest snapshot of %{plan} where its files were, but %{count} files could not be written."
   restored_partly: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
   unknown_repository: "You have no repository %{name}."
   unknown_plan: "You have no plan %{name}."

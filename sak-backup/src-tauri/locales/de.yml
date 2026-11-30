@@ -26,6 +26,7 @@ common:
     hours: "%{hours} h %{minutes} min"
   run:
     skipped: "Übersprungen: %{message}"
+    not_in_place: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
     locked: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
     expire_failed: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
   password:
@@ -55,6 +56,8 @@ cli:
   running: "Ein anderes Backup oder eine andere Wiederherstellung läuft."
   running_elsewhere: "Ein anderes sakbackup arbeitet gerade mit diesem Repository. Versuche es erneut, wenn es fertig ist."
   needs_init: "Das Repository hat noch kein Backup. Starte das Backup erneut, um es mit einem Passwort zu erstellen."
+  restored_in_place: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren."
+  restored_in_place_partly: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren, aber %{count} Dateien konnten nicht geschrieben werden."
   restored_partly: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."
   unknown_repository: "Du hast kein Repository %{name}."
   unknown_plan: "Du hast keinen Plan %{name}."

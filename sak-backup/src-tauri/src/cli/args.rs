@@ -36,9 +36,9 @@ pub enum Command {
     Restore {
         /// The name of the plan
         plan: String,
-        /// The directory the paths are restored below, / puts them back where they were
-        #[arg(long, default_value = "/")]
-        target: PathBuf,
+        /// The directory the paths are restored below; without it or with / they are put back where they were
+        #[arg(long)]
+        target: Option<PathBuf>,
     },
     /// Update sakbackup to the newest release from github.com
     ///

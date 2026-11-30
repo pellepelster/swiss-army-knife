@@ -9,19 +9,21 @@ use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::Runs;
 use crate::core::snapshots::{Snapshot, list};
 use sak_desktop_shared::session::SessionManager;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// restores the backup plan `id` below `target`, an absolute folder; `/` puts the files back where
-/// they were. The files restic could not write, each with why; it restored the others
+/// restores the backup plan `id` below `target`, an absolute folder; none puts the files back where
+/// they were (`parts`). The files restic could not write, each with why; it restored the others
 pub async fn restore(
     sessions: &SessionManager,
     runs: &Runs,
     passwords: &PasswordStore,
     id: u64,
-    target: PathBuf,
+    target: Option<PathBuf>,
     given: Given,
 ) -> Result<Vec<String>, RunError> {
-    if !target.is_absolute() {
+    // `/` is the place of the files on every system, as the command line has it
+    let target = target.filter(|target| target != Path::new("/"));
+    if let Some(target) = target.as_ref().filter(|target| !target.is_absolute()) {
         return Err(failed(target.display()));
     }
     // one run at a time, of this process and of every other sakbackup on the repository (DA-33)
@@ -46,10 +48,68 @@ pub async fn restore(
             let restic = prepared.restic(password);
             let snapshots = list(&restic)?;
             let snapshot = newest_of(&snapshots, &prepared.plan()).ok_or(RunError::NoSnapshot)?;
-            restic.restore(&snapshot.id, &target)
+            let parts = match &target {
+                Some(target) => vec![Part {
+                    folder: None,
+                    target: target.clone(),
+                }],
+                None => in_place(&snapshot.paths, cfg!(windows))?,
+            };
+            let mut skipped = Vec::new();
+            for part in parts {
+                let folder = part.folder.as_deref();
+                skipped.extend(restic.restore(&snapshot.id, folder, &part.target)?);
+            }
+            Ok(skipped)
         },
     )
     .await
+}
+
+/// what one restic restores: what is below `folder` of the root of the snapshot, all without one
+#[derive(Debug, PartialEq)]
+struct Part {
+    folder: Option<String>,
+    target: PathBuf,
+}
+
+/// what puts the files of a snapshot with `paths` back where they were. Off windows it is one
+/// restore at `/`. restic has `C:\Users` of windows as `/C/Users`, so a restore at `C:\` would write
+/// `C:\C\Users`: there it is one for each drive, of its folder at its root. A path with another root
+/// is refused before anything is written, never guessed: a share of the network of windows
+/// (`\\server\share`), or one of another system, e.g. when the computer of the name has two
+fn in_place(paths: &[String], windows: bool) -> Result<Vec<Part>, RunError> {
+    let mut parts: Vec<Part> = Vec::new();
+    for path in paths {
+        let part = if windows {
+            drive(path).map(|drive| Part {
+                // restic keeps the case of the letter
+                folder: Some(drive.to_string()),
+                target: PathBuf::from(format!("{drive}:\\")),
+            })
+        } else {
+            path.starts_with('/').then(|| Part {
+                folder: None,
+                target: PathBuf::from("/"),
+            })
+        };
+        let part = part.ok_or_else(|| RunError::NotInPlace { path: path.clone() })?;
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    if parts.is_empty() {
+        return Err(failed("the snapshot has no paths"));
+    }
+    Ok(parts)
+}
+
+/// the letter of the drive of an absolute path of windows, `C` of `C:\Users`
+fn drive(path: &str) -> Option<char> {
+    let mut chars = path.chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic)?;
+    let root = chars.next() == Some(':') && matches!(chars.next(), Some('\\' | '/'));
+    root.then_some(letter)
 }
 
 /// the snapshot a restore of the plan takes, of `snapshots` with the newest first: the newest one
@@ -114,5 +174,53 @@ mod tests {
         // none of the plan
         assert!(newest_of(&before[..3], &plan).is_none());
         assert!(newest_of(&[], &plan).is_none());
+    }
+
+    #[test]
+    fn files_are_put_back_at_the_root_of_the_system_or_of_each_drive_of_windows() {
+        let paths = |paths: &[&str]| {
+            paths
+                .iter()
+                .map(|path| path.to_string())
+                .collect::<Vec<_>>()
+        };
+        let part = |folder: Option<&str>, target: &str| Part {
+            folder: folder.map(String::from),
+            target: PathBuf::from(target),
+        };
+        assert_eq!(
+            in_place(&paths(&["/home/anna", "/etc"]), false),
+            Ok(vec![part(None, "/")])
+        );
+        // each drive once, in the case restic has it
+        let drives = paths(&["C:\\Users\\anna", "d:/data", "C:\\"]);
+        assert_eq!(
+            in_place(&drives, true),
+            Ok(vec![part(Some("C"), "C:\\"), part(Some("d"), "d:\\")])
+        );
+        // nothing is restored when one of them has no known place: it is the last one here
+        for (path, windows) in [
+            ("\\\\server\\share\\data", true),
+            ("\\\\?\\C:\\data", true),
+            ("//server/share", true),
+            // relative to the current folder of the drive, or of no drive
+            ("C:data", true),
+            ("C:", true),
+            ("\\data", true),
+            ("", true),
+            // of another system
+            ("/home/anna", true),
+            ("C:\\Users", false),
+            ("data", false),
+        ] {
+            let good = if windows { "C:\\Users" } else { "/home" };
+            assert_eq!(
+                in_place(&paths(&[good, path]), windows),
+                Err(RunError::NotInPlace {
+                    path: path.to_string()
+                })
+            );
+        }
+        assert!(in_place(&[], true).is_err() && in_place(&[], false).is_err());
     }
 }

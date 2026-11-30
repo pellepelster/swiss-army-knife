@@ -20,6 +20,7 @@ export function runFailure(failure, shell, repository, failed) {
     running_elsewhere: () => text('ui.plans.run_elsewhere'),
     locked: () => text('common.run.locked', { by: failure.by }),
     no_snapshot: () => text('ui.plans.no_snapshot'),
+    not_in_place: () => text('common.run.not_in_place', { path: failure.path }),
     unknown_snapshot: () => text('ui.snapshots.unknown'),
     other_computer: () => text('ui.plans.run_other_computer', { host: failure.host }),
     repository_missing: () => text('ui.plans.run_repository_missing', { repository }),
