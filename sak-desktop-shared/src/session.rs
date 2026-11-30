@@ -411,9 +411,7 @@ impl SessionManager {
             return Err(LoginError::Cancelled);
         }
         if let Some(secrets) = &self.secrets {
-            // a new entry is `SAK <address>`, the address as the glossary has it, without the last /
-            let name = format!("SAK {}", address.as_str().trim_end_matches('/'));
-            secrets.name(address.as_str(), &name);
+            secrets.name(address.as_str(), &format!("SAK {}", address.shown()));
             // never the token of the sign-in before: the next start would sign in its user
             let stored = secrets
                 .store(address.as_str(), session_token.clone(), OnFailure::Remove)

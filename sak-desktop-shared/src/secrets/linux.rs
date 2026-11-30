@@ -152,14 +152,14 @@ mod tests {
             let (secrets, secret) = (secrets.clone(), Zeroizing::new(secret.to_string()));
             async move { secrets.store(account, secret, OnFailure::Restore).await }
         };
-        secrets.name(ADDRESS, "SAK sak.example.org restic backup photos");
+        secrets.name(ADDRESS, "SAK https://sak.example.org Restic backup photos");
         for secret in ["first", "second"] {
             assert_eq!(store(ADDRESS, secret).await, Ok(()));
             let read = secrets.read(ADDRESS).await.unwrap().unwrap();
             assert_eq!(read.as_str(), secret);
             let all = entries(&service_name);
             assert_eq!(all.len(), 1, "{all:?}");
-            assert_eq!(all[0].0, "SAK sak.example.org restic backup photos");
+            assert_eq!(all[0].0, "SAK https://sak.example.org Restic backup photos");
             assert_eq!(all[0].1["address"], ADDRESS);
             assert!(!all[0].1.contains_key("username"), "{all:?}");
             // another name is for a new entry only

@@ -60,11 +60,9 @@ impl Address {
     }
 
     /// `https://sak.example.org/`
-    /// its host, with the port when it has one of its own: `sak.example.org`, `localhost:4200`
-    pub fn host(&self) -> &str {
-        let text = self.0.as_str();
-        let host = text.split_once("://").map_or(text, |(_, host)| host);
-        host.trim_end_matches('/')
+    /// as the glossary has a SAK address, without the last /: `https://sak.example.org`
+    pub fn shown(&self) -> &str {
+        self.0.as_str().trim_end_matches('/')
     }
 
     pub fn as_str(&self) -> &str {
@@ -86,13 +84,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_host_has_a_port_of_its_own_and_nothing_else() {
-        for (address, host) in [
-            ("https://sak.example.org/notes", "sak.example.org"),
-            ("sak.example.org:8443", "sak.example.org:8443"),
-            ("http://localhost:8080/", "localhost:8080"),
+    fn an_address_is_shown_without_its_last_slash() {
+        for (address, shown) in [
+            ("https://sak.example.org/notes", "https://sak.example.org"),
+            ("sak.example.org:8443", "https://sak.example.org:8443"),
+            ("http://localhost:8080/", "http://localhost:8080"),
         ] {
-            assert_eq!(Address::parse_with(address, true).unwrap().host(), host);
+            assert_eq!(Address::parse_with(address, true).unwrap().shown(), shown);
         }
     }
 

@@ -178,7 +178,7 @@ impl PasswordStore {
 }
 
 /// what the keychain shows the password of the repository as, before one is kept in a new entry
-/// (`remember`): `SAK <instance> restic backup <repository>`. Only linux has such a name. It is only
+/// (`remember`): `SAK <address> Restic backup <repository>`. Only linux has such a name. It is only
 /// to look at: without an answer of the instance the password is kept all the same
 pub(crate) async fn name_entry(
     sessions: &SessionManager,
@@ -200,7 +200,7 @@ pub(crate) async fn name_entry(
         .iter()
         .find(|repository| repository["id"] == repository_id);
     if let Some(name) = repository.and_then(|repository| repository["name"].as_str()) {
-        let name = format!("SAK {} restic backup {name}", address.host());
+        let name = format!("SAK {} Restic backup {name}", address.shown());
         passwords.secrets.name(account, &name);
         // left of a creation that stopped, both can be there
         let new = format!("{name} (new)");
@@ -991,8 +991,7 @@ mod tests {
 
             name_entry(&sessions, &passwords, id, ACCOUNT, remember).await;
 
-            let host = server.uri().replace("http://", "");
-            let name = format!("SAK {host} restic backup photos");
+            let name = format!("SAK {} Restic backup photos", server.uri());
             let expected = match named {
                 true => vec![
                     (ACCOUNT.to_string(), name.clone()),
