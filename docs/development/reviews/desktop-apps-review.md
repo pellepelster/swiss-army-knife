@@ -179,8 +179,6 @@ Fix: a feature `sign-in` that sakbackup enables, with the packages of the keycha
 
 #### `DA-96` Modules of sakadmin that know too much (read)
 
-- `core/provision.rs` has the registry of all runs, the signals and the cleanup (about 350 lines). The ssh sessions,
-  the maintenance and the window use them as `provision::…`.
 - `core/deployments` and `core/ansible_roles`, `core/provision` use each other. Each file of `deployments` has
   `use super::*`, so its nine files are one namespace.
 - `core/deployments/window_fixtures.rs` (521 lines) makes the answers of the window, in core. `left_out` of
@@ -190,7 +188,7 @@ Fix: a feature `sign-in` that sakbackup enables, with the packages of the keycha
 - The lists of the window have no row menu, and a token cannot be removed (`UX-12`); a cancel of the config form
   goes to the list and forgets the password.
 
-Fix: `core/runs.rs`; the events and `Smtp` in a module both sides import; the fixtures next to the gui.
+Fix: the events and `Smtp` in a module both sides import; the fixtures next to the gui.
 
 ### Duplication and simplification
 
@@ -202,10 +200,9 @@ Fix: `core/runs.rs`; the events and `Smtp` in a module both sides import; the fi
 - `discover` has the same loop for the server, the key and the firewall, and takes the first one with the label,
   not the one named `sak-<name>` as for the volume and the addresses.
 - "The runtime or `no_runtime`" five times; a new private file three times and a private directory three times
-  (`provision.rs`, `local.rs`, `ssh_config.rs`); the key into an agent twice.
+  (`runs.rs`, `local.rs`, `ssh_config.rs`); the key into an agent twice.
 - The command line and the window each complete, prepare, plan and apply a deploy in their own way.
-- `row()` (`ui/run.js`) and `resource()` (`ui/deployments.js`) build the same element; the object of the mail
-  server twice in `ui/create.js`.
+- `row()` (`ui/run.js`) and `resource()` (`ui/deployments.js`) build the same element.
 - The password and the token of the command line and the text of `backend.env` are a `String` that is not wiped;
   the window wipes them.
 - Two imports that are not used: `core::backup` in `cli/mod.rs`, `CheckItem` in `core/checks/mod.rs`.
@@ -229,30 +226,6 @@ Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
   `sigstore-verify`. A comment of `mise.toml` and the name of a test of `update.rs` say that the apps embed the file.
 - `admin-cli:release`, `admin-cli:test:unit`, `admin-cli:test:integration` and `admin-cli:install` are for both
   apps.
-
-### Size
-
-#### `DA-101` Modules and functions that are too large (read)
-
-Lines without the tests of the file:
-
-| Where | Lines | Cut |
-|---|---|---|
-| `sak-backup` `cli/mod.rs::instance` | 281 | one function for each command |
-| `sak-admin-cli` `cli/deploy.rs::plan_and_apply` | 118 | the plan, a line for each event, the end |
-| `sak-cloud` `server/provisioner.rs::diff`, `apply` | 102, 96 | one function for each block; `create` |
-| `sak-backup` `core/run.rs::run_restic_now`, `back_up` | 97, 93 | the start, the reader, the verdict; the create |
-| `sak-desktop-shared` `session.rs::login_with` | 94 | listen, wait, exchange, keep |
-| `sak-admin-cli` `model/discover.rs::discover`, `prepare.rs::prepare` | 94, 91 | `DA-97`; read, resolve, derive |
-| `sak-backup` `ui/run.js::run` | 83 | with `restore`; the run of another user as a module |
-| `sak-admin-cli` `core/provision.rs` | 1257 | `DA-96` |
-| `sak-admin-cli` `core/deployments/tests.rs` | 1622 | one file for each module |
-| `sak-backup` `tests/cli.rs` | 1353 | by command |
-| `sak-cloud` `api/registry.rs`, `hetzner/api/tests.rs` | 1278, 957 | the tests in files of their own, by subject |
-| `sak-desktop-shared` `session.rs`, `update.rs` | 1337, 1126 | half of each is tests: `session/tests.rs` |
-| `sak-admin-cli` `ui/create.js` | 538 | the mail server, the root domain, the prefill |
-
-`maintenance::perform` (67) repeats `limited` in four arms, and `reboot_and_wait` has nine arguments.
 
 ### Tests and release
 
