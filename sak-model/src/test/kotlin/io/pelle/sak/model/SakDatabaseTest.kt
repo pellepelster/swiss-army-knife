@@ -23,19 +23,6 @@ class SakDatabaseTest {
             url = "jdbc:sqlite:$file"
         }
 
-    // a database as liquibase left it after the change sets 0001 to the given one: the schema of the
-    // migrations until then, and the changelog of liquibase in place of the history of flyway
-    private fun liquibaseDatabase(changeSets: List<String>) {
-        migrateSchema(dataSource(), target = changeSets.size.toString())
-        java.sql.DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
-            connection.createStatement().use { statement ->
-                statement.executeUpdate("DROP TABLE flyway_schema_history")
-                statement.executeUpdate("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255) NOT NULL, AUTHOR VARCHAR(255) NOT NULL, FILENAME VARCHAR(255) NOT NULL)")
-                changeSets.forEach { statement.executeUpdate("INSERT INTO DATABASECHANGELOG VALUES ('$it', 'sak', 'db/changelog/$it.yaml')") }
-            }
-        }
-    }
-
     private fun versions() =
         java.sql.DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
             connection.createStatement().use { statement ->
@@ -450,40 +437,25 @@ class SakDatabaseTest {
     }
 
     @Test
-    fun `a database liquibase migrated to the last change set is taken as it is, no migration runs again`() {
-        liquibaseDatabase(LIQUIBASE_CHANGE_SETS)
+    fun `a database without the history of flyway is refused and stays as it is`() {
+        migrateSchema(dataSource(), target = "10")
         java.sql.DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
-            connection.createStatement().use {
-                it.executeUpdate(
-                    "INSERT INTO s3_buckets (name, resource_id, access_key_id, secret_access_key, owner, created_at) " +
-                        "VALUES ('site', 'site00000000', 'AKsite', 'secret', 'admin@example.org', '2026-11-01 00:00:00.000')",
-                )
+            connection.createStatement().use { it.executeUpdate("DROP TABLE flyway_schema_history") }
+        }
+
+        fun schema() =
+            java.sql.DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("SELECT name, sql FROM sqlite_master ORDER BY name").use { rows ->
+                        buildList { while (rows.next()) add(rows.getString(1) to rows.getString(2)) }
+                    }
+                }
             }
-        }
+        val before = schema()
 
-        val database = SakDatabase.open(file)
+        shouldThrow<org.flywaydb.core.api.FlywayException> { SakDatabase.open(file) }
 
-        versions() shouldBe listOf("10" to "BASELINE", "11" to "SQL", "12" to "SQL", "13" to "SQL", "14" to "SQL", "15" to "SQL", "16" to "SQL")
-        io.pelle.sak.model.hosting.S3BucketRepository(database).byName("site")!!.resourceId shouldBe ResourceId("site00000000")
-    }
-
-    @Test
-    fun `a database liquibase migrated to an older change set gets the migrations after it`() {
-        liquibaseDatabase(LIQUIBASE_CHANGE_SETS.take(7))
-
-        SakDatabase.open(file)
-
-        versions() shouldBe listOf("7" to "BASELINE", "8" to "SQL", "9" to "SQL", "10" to "SQL", "11" to "SQL", "12" to "SQL", "13" to "SQL", "14" to "SQL", "15" to "SQL", "16" to "SQL")
-    }
-
-    @Test
-    fun `a changelog of liquibase with a gap is refused, no migration runs`() {
-        liquibaseDatabase(LIQUIBASE_CHANGE_SETS.take(3))
-        java.sql.DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
-            connection.createStatement().use { it.executeUpdate("DELETE FROM DATABASECHANGELOG WHERE ID = '0002-todo'") }
-        }
-
-        shouldThrow<IllegalStateException> { SakDatabase.open(file) }
+        schema() shouldBe before
     }
 
     @Test
@@ -491,22 +463,5 @@ class SakDatabaseTest {
         SakDatabase.open(file)
 
         versions() shouldBe (1..16).map { it.toString() to "SQL" }
-    }
-
-    private companion object {
-        // the ids of the change sets of liquibase, in their order (db/changelog until V10)
-        val LIQUIBASE_CHANGE_SETS =
-            listOf(
-                "0001-initial",
-                "0002-todo",
-                "0003-restic",
-                "0004-files-resource-id",
-                "0005-s3-buckets-resource-id",
-                "0006-drop-layout-migration-columns",
-                "0007-s3-buckets-access-key-live",
-                "0008-note-lists-icon",
-                "0009-restic-plan-excludes",
-                "0010-unique-positions",
-            )
     }
 }
