@@ -79,7 +79,7 @@ fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
         std::fs::create_dir_all(root.join("Users")).unwrap();
         std::fs::write(root.join("Users/letter.txt"), "changed").unwrap();
         assert_eq!(
-            restic.restore(&snapshot.id, Some(drive), &root, &uncancelled),
+            restic.restore(&snapshot.id, Some(drive), &[], &root, &uncancelled),
             Ok(vec![])
         );
         let restored = std::fs::read_to_string(root.join("Users/letter.txt"));
@@ -88,12 +88,12 @@ fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
     }
     let root = work.join("all");
     assert_eq!(
-        restic.restore(&snapshot.id, None, &root, &uncancelled),
+        restic.restore(&snapshot.id, None, &[], &root, &uncancelled),
         Ok(vec![])
     );
     assert!(root.join("C/Users/letter.txt").exists());
     // a drive it does not have is no missing snapshot
-    let missing = restic.restore(&snapshot.id, Some("E"), &root, &uncancelled);
+    let missing = restic.restore(&snapshot.id, Some("E"), &[], &root, &uncancelled);
     assert!(
         matches!(missing, Err(RunError::Failed { .. })),
         "{missing:?}"
@@ -335,7 +335,7 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
     assert_eq!(chosen.id, newest);
     let target = work.join("restored");
     assert_eq!(
-        restic.restore(&chosen.id, None, &target, &uncancelled),
+        restic.restore(&chosen.id, None, &[], &target, &uncancelled),
         Ok(vec![])
     );
     let below = |folder: &PathBuf| target.join(folder.strip_prefix("/").unwrap());
@@ -703,10 +703,10 @@ fn a_stopped_restore_leaves_no_lock_and_starts_nothing_after_it() {
     });
     let (first, second) = (work.join("first"), work.join("second"));
     let stopped = run.stoppable(&restic, |output| {
-        let first = restic.restore(&snapshot, None, &first, output);
+        let first = restic.restore(&snapshot, None, &[], &first, output);
         assert_eq!(first, Err(RunError::Cancelled));
         // the next drive of windows
-        restic.restore(&snapshot, None, &second, output)
+        restic.restore(&snapshot, None, &[], &second, output)
     });
     canceller.join().unwrap();
     assert_eq!(stopped, Err(RunError::Cancelled));

@@ -4,7 +4,7 @@
 //! the content of the snapshot; a file added since stays
 
 use crate::core::passwords::{Given, PasswordStore, choose, run_with};
-use crate::core::restic::{Plan, Restic};
+use crate::core::restic::{Plan, Restic, only_name};
 use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::{Run, Runs};
 use crate::core::snapshots::{Snapshot, list};
@@ -74,55 +74,97 @@ pub(crate) fn restore_newest(
         let parts = match target {
             Some(target) => vec![Part {
                 folder: None,
+                names: Vec::new(),
                 target: target.to_path_buf(),
             }],
             None => in_place(&snapshot.paths, cfg!(windows))?,
         };
         let mut skipped = Vec::new();
         for part in parts {
+            let only: Vec<String> = part.names.iter().map(|name| only_name(name)).collect();
             let folder = part.folder.as_deref();
-            skipped.extend(restic.restore(&snapshot.id, folder, &part.target, output)?);
+            skipped.extend(restic.restore(&snapshot.id, folder, &only, &part.target, output)?);
+            // restic does not say that it found none of a name
+            for path in part.names.iter().map(|name| part.target.join(name)) {
+                let path = path.to_string_lossy();
+                if std::fs::symlink_metadata(&*path).is_err()
+                    && !skipped.iter().any(|said| said.contains(&*path))
+                {
+                    skipped.push(path.into_owned());
+                }
+            }
         }
         Ok(skipped)
     })
 }
 
-/// what one restic restores: what is below `folder` of the root of the snapshot, all without one
+/// what one restic restores at `target`: what is in `folder` of the snapshot, all without one, and
+/// only `names` of it when there are any
 #[derive(Debug, PartialEq)]
 struct Part {
     folder: Option<String>,
+    names: Vec<String>,
     target: PathBuf,
 }
 
-/// what puts the files of a snapshot with `paths` back where they were. Off windows it is one
-/// restore at `/`. restic has `C:\Users` of windows as `/C/Users`, so a restore at `C:\` would write
-/// `C:\C\Users`: there it is one for each drive, of its folder at its root. A path with another root
-/// is refused before anything is written, never guessed: a share of the network of windows
-/// (`\\server\share`), or one of another system, e.g. when the computer of the name has two
+/// what puts the files of a snapshot with `paths` back where they were: each path from the folder it
+/// is in, at this folder. Never the snapshot as a whole at the root: it has the folders above the
+/// paths too, and restic 0.17 and later replaces a link there (`/home` to another disk) by a folder,
+/// restores into that one and says nothing. These folders, also their permissions, are the ones of
+/// the computer, not of the backup. restic has `C:\Users` of windows as `/C/Users`. A path with
+/// another root is refused before anything is written, never guessed: a share of the network of
+/// windows (`\\server\share`), or one of another system, e.g. when the computer of the name has two
 fn in_place(paths: &[String], windows: bool) -> Result<Vec<Part>, RunError> {
     let mut parts: Vec<Part> = Vec::new();
     for path in paths {
-        let part = if windows {
-            drive(path).map(|drive| Part {
-                // restic keeps the case of the letter
-                folder: Some(drive.to_string()),
-                target: PathBuf::from(format!("{drive}:\\")),
-            })
-        } else {
-            path.starts_with('/').then(|| Part {
-                folder: None,
-                target: PathBuf::from("/"),
-            })
-        };
-        let part = part.ok_or_else(|| RunError::NotInPlace { path: path.clone() })?;
-        if !parts.contains(&part) {
-            parts.push(part);
+        let part =
+            part_of(path, windows).ok_or_else(|| RunError::NotInPlace { path: path.clone() })?;
+        let same = parts
+            .iter_mut()
+            .find(|other| other.target == part.target && other.folder == part.folder);
+        match same {
+            // a root is restored as a whole, whatever else is named of it
+            Some(other) if other.names.is_empty() || part.names.is_empty() => other.names.clear(),
+            Some(other) => {
+                for name in part.names {
+                    if !other.names.contains(&name) {
+                        other.names.push(name);
+                    }
+                }
+            }
+            None => parts.push(part),
         }
     }
     if parts.is_empty() {
         return Err(failed("the snapshot has no paths"));
     }
     Ok(parts)
+}
+
+/// the part of an absolute path; none of another one, also not of one with `.` or `..`
+fn part_of(path: &str, windows: bool) -> Option<Part> {
+    let (drive, root, below) = if windows {
+        // restic keeps the case of the letter
+        let drive = drive(path)?.to_string();
+        (Some(drive.clone()), format!("{drive}:\\"), &path[3..])
+    } else {
+        (None, "/".to_string(), path.strip_prefix('/')?)
+    };
+    let is_separator = |c: char| c == '/' || (windows && c == '\\');
+    let mut names: Vec<&str> = below
+        .split(is_separator)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.iter().any(|name| [".", ".."].contains(name)) {
+        return None;
+    }
+    let name = names.pop().map(String::from);
+    let folder: Vec<&str> = drive.as_deref().into_iter().chain(names.clone()).collect();
+    Some(Part {
+        folder: (!folder.is_empty()).then(|| folder.join("/")),
+        names: name.into_iter().collect(),
+        target: PathBuf::from(root + &names.join(if windows { "\\" } else { "/" })),
+    })
 }
 
 /// the letter of the drive of an absolute path of windows, `C` of `C:\Users`
@@ -198,26 +240,57 @@ mod tests {
     }
 
     #[test]
-    fn files_are_put_back_at_the_root_of_the_system_or_of_each_drive_of_windows() {
+    fn each_path_is_put_back_from_the_folder_it_is_in_never_from_the_root() {
         let paths = |paths: &[&str]| {
             paths
                 .iter()
                 .map(|path| path.to_string())
                 .collect::<Vec<_>>()
         };
-        let part = |folder: Option<&str>, target: &str| Part {
-            folder: folder.map(String::from),
+        let part = |folder: &str, names: &[&str], target: &str| Part {
+            folder: Some(folder.to_string()).filter(|folder| !folder.is_empty()),
+            names: paths(names),
             target: PathBuf::from(target),
         };
+        // the ones of a folder together, each once
         assert_eq!(
-            in_place(&paths(&["/home/anna", "/etc"]), false),
-            Ok(vec![part(None, "/")])
+            in_place(
+                &paths(&[
+                    "/home/anna/docs",
+                    "/etc",
+                    "/home/anna/a:b",
+                    "/home//anna/docs/"
+                ]),
+                false
+            ),
+            Ok(vec![
+                part("home/anna", &["docs", "a:b"], "/home/anna"),
+                part("", &["etc"], "/"),
+            ])
         );
-        // each drive once, in the case restic has it
-        let drives = paths(&["C:\\Users\\anna", "d:/data", "C:\\"]);
+        // a name of unix can have a backslash
         assert_eq!(
-            in_place(&drives, true),
-            Ok(vec![part(Some("C"), "C:\\"), part(Some("d"), "d:\\")])
+            in_place(&paths(&["/home/a\\b"]), false),
+            Ok(vec![part("home", &["a\\b"], "/home")])
+        );
+        // a drive in the case restic has it
+        assert_eq!(
+            in_place(
+                &paths(&["C:\\Users\\anna\\docs", "d:/data", "C:\\Users/anna\\x"]),
+                true
+            ),
+            Ok(vec![
+                part("C/Users/anna", &["docs", "x"], "C:\\Users\\anna"),
+                part("d", &["data"], "d:\\"),
+            ])
+        );
+        // all of it, whatever else is named, in both orders
+        for whole in [&["/", "/etc"], &["/etc", "/"]] {
+            assert_eq!(in_place(&paths(whole), false), Ok(vec![part("", &[], "/")]));
+        }
+        assert_eq!(
+            in_place(&paths(&["C:\\data", "C:\\"]), true),
+            Ok(vec![part("C", &[], "C:\\")])
         );
         // nothing is restored when one of them has no known place: it is the last one here
         for (path, windows) in [
@@ -229,10 +302,14 @@ mod tests {
             ("C:", true),
             ("\\data", true),
             ("", true),
+            ("C:\\Users\\..\\data", true),
             // of another system
             ("/home/anna", true),
             ("C:\\Users", false),
             ("data", false),
+            ("", false),
+            ("/home/../etc", false),
+            ("/home/./anna", false),
         ] {
             let good = if windows { "C:\\Users" } else { "/home" };
             assert_eq!(
@@ -243,5 +320,17 @@ mod tests {
             );
         }
         assert!(in_place(&[], true).is_err() && in_place(&[], false).is_err());
+    }
+
+    #[test]
+    fn a_name_is_no_pattern() {
+        for (name, pattern) in [
+            ("docs", "/docs"),
+            ("[a]*b?", "/[[]a][*]b[?]"),
+            ("a\\b", "/a\\\\b"),
+            ("!$HOME {x} ä-^]", "/!$HOME {x} ä-^]"),
+        ] {
+            assert_eq!(only_name(name), pattern);
+        }
     }
 }

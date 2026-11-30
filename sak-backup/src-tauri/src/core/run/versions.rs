@@ -41,6 +41,8 @@ macro_rules! versions {
                     lists_and_deletes_snapshots,
                     restores_below_a_folder,
                     restores_where_the_files_were,
+                    keeps_a_link_above_the_files,
+                    restores_only_what_the_plan_has,
                     says_what_it_could_not_write,
                     restores_a_folder_of_a_snapshot,
                     keeps_the_snapshots_of_each_rule,
@@ -270,8 +272,11 @@ fn below(target: &Path, path: &Path) -> PathBuf {
         .fold(target.to_path_buf(), |below, part| below.join(part))
 }
 
-/// each of `paths` is said once, and nothing else is
+/// each of `paths` is said once, and nothing else is, but for what restic 0.17.1 says on macOS of the
+/// attributes of a folder that it can not read either
 fn assert_said(said: &[String], paths: &[&Path]) {
+    let of_attributes = |said: &&String| said.starts_with("incomplete metadata for ");
+    let said: Vec<&String> = said.iter().filter(|said| !of_attributes(said)).collect();
     assert_eq!(said.len(), paths.len(), "{said:?}");
     for path in paths {
         let path = text(path);
@@ -348,7 +353,28 @@ fn says_what_it_could_not_read(local: &Local) {
         use std::os::windows::fs::OpenOptionsExt;
         let mut options = std::fs::OpenOptions::new();
         let open = options.read(true).share_mode(0).open(&secret).unwrap();
+        assert!(
+            std::fs::read(&secret).is_err(),
+            "it can be read all the same"
+        );
         let (summary, skipped) = local.try_to_back_up(&local.restic(), &plan);
+        if skipped.len() != 2 {
+            // what restic itself says, and what it has of the file
+            let mut again = local.restic().command();
+            again
+                .args(["backup", "--json", "--force"])
+                .arg(&local.source);
+            let again = uncancelled(&mut again).unwrap();
+            let mut listed = local.restic().command();
+            let listed = uncancelled(listed.args(["ls", "--long", "latest"])).unwrap();
+            panic!(
+                "{summary:?}\n{skipped:?}\n{}\n{}\n{}\n{}",
+                again.status,
+                String::from_utf8_lossy(&again.stdout),
+                String::from_utf8_lossy(&again.stderr),
+                String::from_utf8_lossy(&listed.stdout),
+            );
+        }
         drop(open);
         assert_said(&skipped, &[&gone, &secret]);
         (summary, skipped)
@@ -412,7 +438,7 @@ fn refuses_a_wrong_password(local: &Local) {
     assert_eq!(snapshots::forget(&wrong, &id, &uncancelled), refused);
     let expired = wrong.expire(&plan, &keep, &uncancelled);
     assert_eq!(expired.map(|_| ()), refused);
-    let restored = wrong.restore(&id, None, &target, &uncancelled);
+    let restored = wrong.restore(&id, None, &[], &target, &uncancelled);
     assert_eq!(restored.map(|_| ()), refused);
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &wrong, &plan, Some(&target));
@@ -443,7 +469,7 @@ fn lists_and_deletes_snapshots(local: &Local) {
     let forgotten = snapshots::forget(&restic, unknown, &uncancelled);
     assert_eq!(forgotten, Err(RunError::UnknownSnapshot));
     let target = local.work.join("target");
-    let restored = restic.restore(unknown, None, &target, &uncancelled);
+    let restored = restic.restore(unknown, None, &[], &target, &uncancelled);
     assert_eq!(restored, Err(RunError::NoSnapshot));
     assert_eq!(snapshots::forget(&restic, &first, &uncancelled), Ok(()));
     assert_eq!(local.ids(), [second]);
@@ -520,6 +546,112 @@ fn restores_where_the_files_were(local: &Local) {
     assert!(!cfg!(windows) || !Path::new(&format!("{drive}:\\{drive}")).exists());
 }
 
+/// a link to another folder, on windows a junction, which needs no rights
+fn link(to: &Path, at: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+    #[cfg(windows)]
+    {
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([at, to])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
+/// restic 0.17 and later replaces it by a folder when the snapshot is restored as a whole, and
+/// restores into that one: the files stay as they are, and nothing says so
+fn keeps_a_link_above_the_files(local: &Local) {
+    let (real, linked) = (local.work.join("real"), local.work.join("linked"));
+    std::fs::create_dir_all(real.join("anna/docs")).unwrap();
+    link(&real, &linked);
+    let is_link = || std::fs::read_link(&linked).is_ok();
+    assert!(is_link());
+    let file = linked.join("anna/docs/a.txt");
+    std::fs::write(&file, "original").unwrap();
+    // as `/etc` next to `/home/anna`: the folder of the first one has the link too
+    let next_to_it = local.work.join("next-to-it.txt");
+    std::fs::write(&next_to_it, "original").unwrap();
+    let paths = [&linked.join("anna").join("docs"), &next_to_it].map(|path| text(path));
+    let plan = Plan {
+        paths: &paths,
+        ..local.plan(7)
+    };
+    local.back_up(&plan);
+    let run = Runs::default().begin().unwrap();
+    let restore = || restore_newest(&run, &local.restic(), &plan, None);
+
+    std::fs::write(&file, "changed since").unwrap();
+    std::fs::write(&next_to_it, "changed since").unwrap();
+    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(read(&next_to_it), "original");
+    assert!(is_link());
+    assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
+    // also when only the link is left of it
+    std::fs::remove_dir_all(real.join("anna")).unwrap();
+    assert_eq!(restore(), Ok(vec![]));
+    assert!(is_link());
+    assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
+}
+
+/// a file, a folder, and names that would be patterns; what is next to them and the folder they are
+/// in stay as they are
+fn restores_only_what_the_plan_has(local: &Local) {
+    // windows has no names with these
+    let (name, like_it) = if cfg!(windows) {
+        ("[a]b {c} !$HOME ä", "ab {c} !$HOME ä")
+    } else {
+        ("[a]*b?c\\d {e} !$HOME ä", "aXbYc\\d {e} !$HOME ä")
+    };
+    let single = local.write("single.txt", "single");
+    let nested = local.write("docs/sub/nested.txt", "nested");
+    let special = local.write(&format!("{name}/inner.txt"), "special");
+    let others = [
+        local.write("neighbour.txt", "before"),
+        local.write("docs-too/other.txt", "before"),
+        local.write(&format!("{like_it}/inner.txt"), "before"),
+    ];
+    let (docs, named) = (local.source.join("docs"), local.source.join(name));
+    #[cfg(unix)]
+    {
+        allow(&docs, 0o751);
+        allow(&local.source, 0o755);
+    }
+    let paths = [&single, &docs, &named].map(|path| text(path));
+    let plan = Plan {
+        paths: &paths,
+        ..local.plan(7)
+    };
+    local.back_up(&plan);
+    for other in &others {
+        std::fs::write(other, "since").unwrap();
+    }
+    std::fs::write(&single, "changed").unwrap();
+    std::fs::remove_dir_all(&docs).unwrap();
+    std::fs::remove_dir_all(&named).unwrap();
+    #[cfg(unix)]
+    allow(&local.source, 0o700);
+
+    let run = Runs::default().begin().unwrap();
+    let restored = restore_newest(&run, &local.restic(), &plan, None);
+    assert_eq!(restored, Ok(vec![]));
+    assert_eq!(read(&single), "single");
+    assert_eq!(read(&nested), "nested");
+    assert_eq!(read(&special), "special");
+    for other in &others {
+        assert_eq!(read(other), "since");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        // of what was deleted as it was, of the folder it is in as it is
+        assert_eq!((mode(&docs), mode(&local.source)), (0o751, 0o700));
+    }
+}
+
 fn says_what_it_could_not_write(local: &Local) {
     let letter = local.write("letter.txt", "letter");
     let other = local.write("other.txt", "other");
@@ -538,6 +670,12 @@ fn says_what_it_could_not_write(local: &Local) {
     // restic gives the folder the permissions of the file, with which it can not be opened
     #[cfg(unix)]
     allow(&letter, 0o700);
+    #[cfg(windows)]
+    {
+        let mut reset = Command::new("icacls");
+        let reset = reset.arg(&letter).args(["/reset", "/T"]).output().unwrap();
+        assert!(reset.status.success(), "{reset:?}");
+    }
     assert_eq!(read(&mine), "mine");
 }
 
@@ -552,7 +690,7 @@ fn restores_a_folder_of_a_snapshot(local: &Local) {
         let folder = format!("{source}/{drive}");
         let restored = local
             .restic()
-            .restore(&id, Some(&folder), &target, &uncancelled);
+            .restore(&id, Some(&folder), &[], &target, &uncancelled);
         assert_eq!(restored, Ok(vec![]));
         assert_eq!(read(&target.join(path)), content);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 1);
@@ -734,6 +872,8 @@ fn says_who_has_the_lock_and_removes_only_one_that_was_left(local: &Local) {
     );
     working.kill().unwrap();
     working.wait().unwrap();
+    // windows has a process until nobody has a handle of it any more, also one that ended
+    drop(working);
     assert_eq!(
         integration::count(&local.locks()),
         1,

@@ -77,6 +77,21 @@ pub fn in_own_group() {
     OWN_GROUP.store(true, Ordering::SeqCst);
 }
 
+/// the pattern of `--include` for exactly `name` in the folder that is restored, and what is in it.
+/// A character that is a pattern is a class of its own, which works on windows too: there a
+/// backslash escapes nothing, and is in no name
+pub(crate) fn only_name(name: &str) -> String {
+    let mut pattern = String::from("/");
+    for c in name.chars() {
+        match c {
+            '*' | '?' | '[' => pattern.extend(['[', c, ']']),
+            '\\' => pattern.push_str("\\\\"),
+            c => pattern.push(c),
+        }
+    }
+    pattern
+}
+
 /// runs a command of restic that no cancel stops
 pub(crate) fn uncancelled(command: &mut Command) -> Result<Output, RunError> {
     command.output().map_err(failed)
@@ -184,11 +199,13 @@ impl Restic<'_> {
     /// it, so `/` puts them back where they were. The files it could not write, each with why, e.g.
     /// a read-only one it would overwrite; it restored the others
     /// With `folder` only what is below this folder of the root of the snapshot, without the folder
-    /// itself. `run` runs the command, so that a cancel stops it
+    /// itself, and with `only` (`only_name`) only these of it. restic says nothing when `only` names
+    /// nothing that is there. `run` runs the command, so that a cancel stops it
     pub fn restore(
         &self,
         snapshot: &str,
         folder: Option<&str>,
+        only: &[String],
         target: &Path,
         run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
     ) -> Result<Vec<String>, RunError> {
@@ -196,10 +213,12 @@ impl Restic<'_> {
             Some(folder) => format!("{snapshot}:/{folder}"),
             None => snapshot.to_string(),
         };
-        let output = run(self
-            .command()
-            .args(["restore", &from, "--target"])
-            .arg(target))?;
+        let mut command = self.command();
+        command.args(["restore", &from, "--target"]).arg(target);
+        for only in only {
+            command.args(["--include", only]);
+        }
+        let output = run(&mut command)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let skipped = skipped(&stderr);
         // restic ends with "There were <n> errors" when it skipped files
