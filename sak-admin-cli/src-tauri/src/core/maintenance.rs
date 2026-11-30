@@ -7,7 +7,7 @@ use crate::core::error::SakadminError;
 use crate::core::i18n::Hint;
 use crate::core::providers::ProviderType;
 use crate::core::sak_backend;
-use crate::core::ssh::{Sessions, SshTarget};
+use crate::core::ssh::{SshTarget, limited};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -147,25 +147,6 @@ fn reboot(
         sak_backend::Command::Reboot { if_pending },
         on_line,
     )
-}
-
-/// `command` until it ends or `limit` passes: then only its own ssh session is stopped (a
-/// provisioning at the same time goes on); what the server started may still finish there
-async fn limited<T: Send + 'static>(
-    limit: Duration,
-    command: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    let sessions = Sessions::default();
-    let running = sessions.clone();
-    let command = tokio::task::spawn_blocking(move || running.run(command));
-    match tokio::time::timeout(limit, command).await {
-        Ok(done) => done.map_err(|error| error.to_string())?,
-        Err(_) => {
-            // the container goes with a process of the runtime, not on a worker of tokio
-            let _ = tokio::task::spawn_blocking(move || sessions.stop()).await;
-            Err(t!("common.maintenance.timeout", minutes = limit.as_secs() / 60).to_string())
-        }
-    }
 }
 
 /// what a maintenance does on the server of a deployment

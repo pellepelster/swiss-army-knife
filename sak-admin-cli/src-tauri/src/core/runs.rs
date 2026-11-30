@@ -1,6 +1,7 @@
 //! the runs of sakadmin that have a container, a provisioning or a session: a signal, a cancel and the
-//! end of the window stop them, remove their containers and, of a provisioning, its directory, which has
-//! secrets. The next run removes a directory that a killed sakadmin left
+//! end of the window stop them, remove their containers, the directory of a provisioning, which has
+//! secrets, and the partial file of a backup. What a killed sakadmin left goes at the next start
+//! (`cleanup`)
 
 use crate::core::container;
 use std::io::Write;
@@ -51,16 +52,12 @@ pub(crate) struct RunDir {
 
 impl RunDir {
     pub fn create(runtime: &str) -> Result<Self, String> {
-        let base = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_dir())
-            .unwrap_or_else(std::env::temp_dir);
-        remove_left_behind(&base);
         let name = format!(
             "{RUN_PREFIX}{}-{}",
-            std::process::id(),
+            crate::core::instances::id()?,
             crate::core::encoding::random_hex::<16>()?
         );
+        let base = bases().swap_remove(0);
         Self::create_at(base.join(&name), runtime, name)
     }
 
@@ -107,7 +104,17 @@ impl Drop for RunDir {
     }
 }
 
-/// the start of the name of a run directory; the process id of its sakadmin follows
+/// where run directories can be, the one for a new one first
+pub(crate) fn bases() -> Vec<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .into_iter()
+        .chain([std::env::temp_dir()])
+        .collect()
+}
+
+/// the start of the name of a run directory; the id of its sakadmin follows (`instances`)
 const RUN_PREFIX: &str = "sakadmin-run-";
 
 /// how often `stop_runs` ran: a provisioning compares it with the count from before it started,
@@ -162,7 +169,29 @@ pub fn stop_runs() {
     wait_for_removals();
 }
 
-/// stops the runs: each is marked and its directory, which has secrets, is gone when this returns.
+/// the files that a stop deletes: they are of no use when what writes them ends
+static FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// a file that `begin_stop` deletes until this goes
+pub(crate) struct TrackedFile(PathBuf);
+
+pub(crate) fn track_file(path: &Path) -> TrackedFile {
+    if let Ok(mut files) = FILES.lock() {
+        files.push(path.to_path_buf());
+    }
+    TrackedFile(path.to_path_buf())
+}
+
+impl Drop for TrackedFile {
+    fn drop(&mut self) {
+        if let Ok(mut files) = FILES.lock() {
+            files.retain(|file| *file != self.0);
+        }
+    }
+}
+
+/// stops the runs: each is marked, and its directory, which has secrets, and the tracked files are
+/// gone when this returns.
 /// It does not wait for the runtime, so a run that starts afterwards is never stopped by it; all
 /// the containers are removed at the same time meanwhile (`wait_for_removals`). A container not
 /// there yet is removed once it starts, a run not tracked yet starts none (`stops`)
@@ -182,6 +211,11 @@ pub fn begin_stop() {
     for (path, ..) in &runs {
         if !path.as_os_str().is_empty() {
             let _ = std::fs::remove_dir_all(path);
+        }
+    }
+    if let Ok(files) = FILES.lock() {
+        for file in files.iter() {
+            let _ = std::fs::remove_file(file);
         }
     }
     for (_, runtime, container) in runs {
@@ -314,41 +348,16 @@ pub fn stop_runs_on_signal() {
     });
 }
 
-/// removes the run directories that a killed sakadmin left: the process id in their name names no
-/// live process. Only on unix; elsewhere every process counts as alive
-fn remove_left_behind(base: &Path) {
-    let Ok(entries) = std::fs::read_dir(base) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Some(pid) = name
-            .strip_prefix(RUN_PREFIX)
-            .and_then(|rest| rest.split_once('-'))
-            .and_then(|(pid, _)| pid.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        if pid != std::process::id() && !alive(pid) {
-            let _ = std::fs::remove_dir_all(entry.path());
+/// removes the run directories of the sakadmin `instance`, which ended
+pub(crate) fn remove_run_dirs(base: &Path, instance: &str) -> Result<(), String> {
+    let prefix = format!("{RUN_PREFIX}{instance}-");
+    for entry in std::fs::read_dir(base).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            std::fs::remove_dir_all(entry.path())
+                .map_err(|error| format!("{}: {error}", entry.path().display()))?;
         }
     }
-}
-
-/// signal 0 checks without sending anything; a process of another user answers EPERM, and lives
-#[cfg(unix)]
-fn alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: kill with signal 0 sends no signal and touches no memory of this process
-    let answer = unsafe { libc::kill(pid, 0) };
-    answer == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(not(unix))]
-fn alive(_pid: u32) -> bool {
-    true
+    Ok(())
 }
 
 #[cfg(test)]

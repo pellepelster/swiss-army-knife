@@ -4,6 +4,7 @@ Description=sak-ingress
 
 [Container]
 ContainerName=sak-ingress
+Label=sak.pelle.io/component=sak-ingress
 Image={{ backend_ingress_image }}
 Pull=never
 # serves 80 and 443 and the admin api on localhost, where sak-backend reaches it

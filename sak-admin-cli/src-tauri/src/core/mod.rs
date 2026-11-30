@@ -3,6 +3,7 @@
 pub mod ansible_roles;
 pub mod backup;
 pub mod checks;
+pub mod cleanup;
 pub mod config;
 pub mod container;
 pub mod deployments;
@@ -11,6 +12,7 @@ pub mod error;
 pub mod events;
 pub mod i18n;
 pub mod images;
+pub mod instances;
 pub mod keys;
 pub mod local;
 pub mod maintenance;
@@ -27,6 +29,9 @@ pub mod ssh_config;
 /// the version of SAK this sakadmin is (`VERSION` of the build, `build.rs`), the tag of the images
 /// it pulls and deploys; `latest` for a build that is no release
 pub const VERSION: &str = sak_desktop_shared::VERSION;
+
+/// the identifier of sakadmin: the config directory of the window and of the command line
+pub const IDENTIFIER: &str = "io.pelle.sak.cli";
 
 /// sakadmin as its release has it, what its update looks for (sak_desktop_shared::update)
 pub const APP: sak_desktop_shared::update::App =

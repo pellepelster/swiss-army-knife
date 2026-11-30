@@ -689,3 +689,10 @@ fn a_line_of_the_log_keeps_the_colour_of_its_level_but_no_escape_sequence_of_its
         )
     );
 }
+
+#[test]
+fn the_identifier_is_the_one_of_the_window() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    assert_eq!(config["identifier"], crate::core::IDENTIFIER);
+}

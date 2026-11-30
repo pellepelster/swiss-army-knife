@@ -82,3 +82,8 @@ unless you ask to delete it too. Without the data volume, all data is gone: make
 
 `sakadmin ssh <name>` opens a session as root on the server, and `sakadmin ssh <name> -- <command>` runs one command.
 You need this only when something is wrong.
+
+All containers of SAK have the label `sak.pelle.io/component`. To list them, run
+`docker ps --all --filter label=sak.pelle.io/component` on your computer (or `podman` instead of `docker`), and
+`podman ps --all --filter label=sak.pelle.io/component` on the server. If sakadmin was killed, the next start of
+sakadmin removes the containers and the unfinished backup files it left on your computer.

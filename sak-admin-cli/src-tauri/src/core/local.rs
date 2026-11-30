@@ -13,10 +13,15 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+/// `~/.sak`, with a directory for each deployment
+pub(crate) fn root() -> Result<PathBuf, String> {
+    let home = std::env::home_dir().ok_or_else(|| t!("common.backup.no_home").to_string())?;
+    Ok(home.join(".sak"))
+}
+
 /// `~/.sak/<name>`, where sakadmin keeps what it knows of the deployment
 pub fn directory(name: &str) -> Result<PathBuf, String> {
-    let home = std::env::home_dir().ok_or_else(|| t!("common.backup.no_home").to_string())?;
-    Ok(home.join(".sak").join(name))
+    Ok(root()?.join(name))
 }
 
 /// `~/.sak/<name>/config.json`, the settings of the last create or deploy

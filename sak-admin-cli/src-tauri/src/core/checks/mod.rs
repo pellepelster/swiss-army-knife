@@ -24,6 +24,8 @@ pub type CheckEvent = sak_desktop_shared::checks::CheckEvent<Next>;
 pub struct Found {
     /// docker or podman, the one proven working
     pub runtime: Option<&'static str>,
+    /// why something a killed sakadmin left could not be removed (`cleanup`)
+    pub not_cleaned: Vec<String>,
     /// the tokens validated with their provider
     pub tokens: Vec<(ProviderType, String)>,
 }

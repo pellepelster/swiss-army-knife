@@ -127,6 +127,12 @@ async fn check(provider: &HetznerToken, quiet: bool) -> Result<ContainerRuntime,
         Ok(())
     })
     .await?;
+    for error in found.not_cleaned.iter().filter(|_| !quiet) {
+        log(
+            Level::Warn,
+            t!("common.checks.container_runtime.not_cleaned", error = error),
+        );
+    }
     let runtime = ContainerRuntime::default();
     if let Some(found) = found.runtime {
         runtime.set(found);

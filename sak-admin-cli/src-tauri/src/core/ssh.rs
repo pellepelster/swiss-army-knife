@@ -7,7 +7,7 @@
 //! termination (`runs::stop_runs`) and when its `Sessions` are stopped. `run_streaming` runs
 //! a command with a stream instead of the terminal (backup, restore)
 
-use crate::core::container;
+use crate::core::container::{self, Purpose, run_arguments};
 use crate::core::encoding::random_hex;
 use crate::core::keys::DerivedKey;
 use crate::core::runs::{
@@ -16,8 +16,9 @@ use crate::core::runs::{
 use rust_i18n::t;
 use std::cell::RefCell;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 /// where the agent listens and the known hosts are, inside the container
 const AGENT_SOCKET: &str = "/tmp/sak-agent.sock";
@@ -207,6 +208,110 @@ impl Sessions {
     }
 }
 
+/// `command` until it ends or `limit` passes: then only its own ssh session is stopped (a
+/// provisioning at the same time goes on); what the server started may still finish there
+pub(crate) async fn limited<T: Send + 'static>(
+    limit: Duration,
+    command: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let sessions = Sessions::default();
+    let running = sessions.clone();
+    let command = tokio::task::spawn_blocking(move || running.run(command));
+    match tokio::time::timeout(limit, command).await {
+        Ok(done) => done.map_err(|error| error.to_string())?,
+        Err(_) => {
+            // the container goes with a process of the runtime, not on a worker of tokio
+            let _ = tokio::task::spawn_blocking(move || sessions.stop()).await;
+            Err(t!("common.maintenance.timeout", minutes = limit.as_secs() / 60).to_string())
+        }
+    }
+}
+
+/// when a command last did something, for `while_active`
+pub(crate) struct Activity(Mutex<Instant>);
+
+impl Activity {
+    /// the command did something now
+    pub(crate) fn seen(&self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
+    }
+
+    fn idle(&self) -> Duration {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .elapsed()
+    }
+
+    /// `writer`, each write to it is seen
+    pub(crate) fn watch<'a, W: Write + Send>(&'a self, writer: &'a mut W) -> Watched<'a, W> {
+        Watched {
+            activity: self,
+            writer,
+        }
+    }
+}
+
+pub(crate) struct Watched<'a, W> {
+    activity: &'a Activity,
+    writer: &'a mut W,
+}
+
+impl<W: Write> Write for Watched<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let written = self.writer.write(bytes)?;
+        self.activity.seen();
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.writer.flush()
+    }
+}
+
+/// `command` on this thread for as long as it does something: when it does nothing for `limit`, only
+/// its own ssh session is stopped. For a command whose time depends on its data
+pub(crate) fn while_active<T>(
+    limit: Duration,
+    command: impl FnOnce(&Activity) -> Result<T, String>,
+) -> Result<T, String> {
+    let activity = Activity(Mutex::new(Instant::now()));
+    let sessions = Sessions::default();
+    let (running, ended) = mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let watch = scope.spawn({
+            let (activity, sessions) = (&activity, &sessions);
+            move || {
+                loop {
+                    let left = limit.saturating_sub(activity.idle());
+                    if left.is_zero() {
+                        sessions.stop();
+                        return true;
+                    }
+                    // the end of the command, also by a panic, drops `running`
+                    if ended.recv_timeout(left) != Err(mpsc::RecvTimeoutError::Timeout) {
+                        return false;
+                    }
+                }
+            }
+        });
+        let result = {
+            let _running = running;
+            sessions.run(|| command(&activity))
+        };
+        let stopped = watch.join().unwrap_or(false);
+        match result {
+            Err(_) if stopped => {
+                Err(t!("common.backup.stalled", minutes = limit.as_secs() / 60).to_string())
+            }
+            result => result,
+        }
+    })
+}
+
 /// registers the container of a session that starts on this thread: with the runs, and with the
 /// sessions of the thread when there are any
 fn track_session(runtime: &str, name: &str) -> Option<Sessions> {
@@ -218,10 +323,21 @@ fn track_session(runtime: &str, name: &str) -> Option<Sessions> {
     sessions
 }
 
+/// how long a container gets to start, with its agent
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+/// how long the process of the runtime gets to end after its container
+const END_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// what the container of a session runs: the agent, for as long as its standard input is open.
+/// sakadmin holds it open, so the container ends with sakadmin, however sakadmin ends
+const AGENT: &str = "ssh-agent -D -a \"$0\" >/dev/null & exec cat >/dev/null";
+
 /// the container of a session: started with an agent, removed when it is dropped
 struct SessionContainer {
     runtime: String,
     name: String,
+    /// the process of the runtime that holds the standard input of the container
+    process: Option<Child>,
     /// the sessions it belongs to, which can stop it
     sessions: Option<Sessions>,
 }
@@ -234,42 +350,37 @@ impl SessionContainer {
             random_hex::<16>()?
         );
         let sessions = track_session(runtime, &name);
-        let container = SessionContainer {
+        let mut container = SessionContainer {
             runtime: runtime.to_string(),
             name,
+            process: None,
             sessions,
         };
         // a session stopped before its container is there starts none
         if stopped(&container.name) {
             return Err(t!("common.provision.stopped").to_string());
         }
-        let status = container::command(runtime)
-            .args([
-                "run",
-                "-d",
-                "--rm",
-                "--name",
-                &container.name,
-                container::image(),
-            ])
-            .args(["ssh-agent", "-D", "-a", AGENT_SOCKET])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .status()
-            .map_err(|error| {
-                t!("common.ssh.not_started", runtime = runtime, error = error).to_string()
-            })?;
-        if !status.success() {
-            return Err(
-                t!("common.ssh.not_started", runtime = runtime, error = status).to_string(),
-            );
-        }
-        // a stop while the container started removed nothing: the drop removes it
-        if stopped(&container.name) {
-            return Err(t!("common.provision.stopped").to_string());
-        }
+        let failed = |error: &dyn std::fmt::Display| {
+            t!("common.ssh.not_started", runtime = runtime, error = error).to_string()
+        };
+        let mut command = container::command(runtime);
+        command
+            .args(run_arguments(runtime, Purpose::Ssh)?)
+            .args(["-i", "--name", &container.name, container::image()])
+            .args(["sh", "-c", AGENT, AGENT_SOCKET])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null());
+        // ctrl+c is for the session in the terminal, not for its container
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        container.process = Some(command.spawn().map_err(|error| failed(&error))?);
         // the agent listens a moment after the container started
-        for _ in 0..50 {
+        let deadline = Instant::now() + START_TIMEOUT;
+        while Instant::now() < deadline {
+            // a stop while the container started removed nothing: the drop removes it
+            if stopped(&container.name) {
+                return Err(t!("common.provision.stopped").to_string());
+            }
             let ready = container::command(runtime)
                 .args(["exec", &container.name, "test", "-S", AGENT_SOCKET])
                 .stdin(Stdio::null())
@@ -280,25 +391,47 @@ impl SessionContainer {
             if ready {
                 return Ok(container);
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            let process = container.process.as_mut();
+            if let Some(Ok(Some(status))) = process.map(|process| process.try_wait()) {
+                return Err(failed(&status));
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        Err(t!(
-            "common.ssh.not_started",
-            runtime = runtime,
-            error = "ssh-agent"
-        )
-        .to_string())
+        Err(failed(&"ssh-agent"))
     }
 }
 
 impl Drop for SessionContainer {
     fn drop(&mut self) {
+        // without its input the container ends, also one the runtime creates only now
+        if let Some(process) = &mut self.process {
+            drop(process.stdin.take());
+        }
         remove_container(&self.runtime, &self.name);
+        if let Some(process) = &mut self.process
+            && !ends(process)
+        {
+            let _ = process.kill();
+            let _ = process.wait();
+            remove_container(&self.runtime, &self.name);
+        }
         untrack_container(&self.name);
         if let Some(sessions) = &self.sessions {
             sessions.remove(&self.name);
         }
     }
+}
+
+/// whether the process ends within `END_TIMEOUT`
+fn ends(process: &mut Child) -> bool {
+    let deadline = Instant::now() + END_TIMEOUT;
+    while let Ok(None) = process.try_wait() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// the terminal sakadmin runs in, also when its own input and output are pipes (a mise task, the dev
@@ -422,6 +555,63 @@ pub fn run_streaming(
 pub(crate) mod tests {
     use super::*;
     use crate::core::keys::{derive_host_key, derive_key};
+
+    /// the container of a session, which goes when the answer does
+    pub(crate) fn start_agent(runtime: &str) -> impl Sized + use<> {
+        SessionContainer::start(runtime).unwrap()
+    }
+
+    /// 7, or an error when the sessions of this thread were stopped
+    fn stop_seen() -> Result<i32, String> {
+        match stopped(&start_session("true")) {
+            true => Err("stopped".to_string()),
+            false => Ok(7),
+        }
+    }
+
+    #[test]
+    fn a_command_goes_on_while_it_does_something_and_is_stopped_when_it_does_not() {
+        let limit = Duration::from_millis(400);
+        // longer than the limit in all, with data only, then with messages only
+        let mut data = Vec::new();
+        let done = while_active(limit, |activity| {
+            let mut watched = activity.watch(&mut data);
+            for _ in 0..4 {
+                std::thread::sleep(limit / 2);
+                watched.write_all(b"data").unwrap();
+            }
+            stop_seen()
+        });
+        assert_eq!(done, Ok(7));
+        assert_eq!(data.len(), 16);
+        let done = while_active(limit, |activity| {
+            for _ in 0..4 {
+                std::thread::sleep(limit / 2);
+                activity.seen();
+            }
+            stop_seen()
+        });
+        assert_eq!(done, Ok(7));
+
+        let failed = while_active(limit, |_| Err::<(), _>("failed".to_string()));
+        assert_eq!(failed, Err("failed".to_string()));
+
+        // only its own session
+        track_container("true", "sakadmin-ssh-busy");
+        let mut session = String::new();
+        let stalled = while_active(limit, |_| {
+            session = start_session("true");
+            while !stopped(&session) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err::<(), _>("255".to_string())
+        });
+        assert_eq!(
+            stalled,
+            Err(t!("common.backup.stalled", minutes = 0).to_string())
+        );
+        assert!(!stopped("sakadmin-ssh-busy"));
+    }
 
     /// registers a session on this thread as `SessionContainer::start` does, without its
     /// container; its name

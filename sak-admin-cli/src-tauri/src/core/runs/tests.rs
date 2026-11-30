@@ -1,15 +1,5 @@
 use super::*;
 
-#[cfg(unix)]
-#[test]
-fn a_process_lives_also_when_it_belongs_to_another_user() {
-    assert!(alive(std::process::id()));
-    // the first process belongs to root: signal 0 is refused with EPERM, it lives
-    assert!(alive(1));
-    // no process has the largest id a pid_t can hold
-    assert!(!alive(libc::pid_t::MAX as u32));
-}
-
 #[test]
 fn the_run_dir_is_private_has_a_random_name_and_is_gone_afterwards() {
     let (path, other) = {
@@ -182,24 +172,43 @@ fn a_run_dir_is_never_created_where_something_is() {
 }
 
 #[test]
-fn a_run_dir_a_killed_sakadmin_left_behind_goes_with_the_next_run() {
+fn only_the_run_dirs_of_the_given_sakadmin_go() {
     let base = std::env::temp_dir().join(format!(
         "sakadmin-test-{}",
         crate::core::encoding::random_hex::<16>().unwrap()
     ));
     std::fs::create_dir(&base).unwrap();
-    // no process has this id, pid_max is much lower
-    let gone = base.join(format!("{RUN_PREFIX}4294967294-ab"));
-    let running = base.join(format!("{RUN_PREFIX}{}-ab", std::process::id()));
-    let foreign = base.join("other-1-ab");
+    let (ended, other) = ("a".repeat(32), "b".repeat(32));
+    let gone = base.join(format!("{RUN_PREFIX}{ended}-ab"));
+    let running = base.join(format!("{RUN_PREFIX}{other}-ab"));
+    let foreign = base.join(format!("other-{ended}-ab"));
     for dir in [&gone, &running, &foreign] {
         std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join("backend.env"), "secret").unwrap();
     }
-    remove_left_behind(&base);
-    if cfg!(unix) {
-        assert!(!gone.exists());
-    }
+    remove_run_dirs(&base, &ended).unwrap();
+    assert!(!gone.exists());
     assert!(running.exists());
     assert!(foreign.exists());
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn a_stop_deletes_the_tracked_files_and_no_other() {
+    let base = std::env::temp_dir().join(format!(
+        "sakadmin-test-{}",
+        crate::core::encoding::random_hex::<16>().unwrap()
+    ));
+    std::fs::create_dir(&base).unwrap();
+    let (partial, finished) = (base.join("partial"), base.join("finished"));
+    for file in [&partial, &finished] {
+        std::fs::write(file, "data").unwrap();
+    }
+    let tracked = track_file(&partial);
+    drop(track_file(&finished));
+    begin_stop();
+    assert!(!partial.exists());
+    assert!(finished.exists());
+    drop(tracked);
     std::fs::remove_dir_all(&base).unwrap();
 }

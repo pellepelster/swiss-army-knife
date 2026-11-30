@@ -4,6 +4,7 @@ Description=sak-backend
 
 [Container]
 ContainerName=sak-backend
+Label=sak.pelle.io/component=sak-backend
 Image={{ backend_image }}
 Pull=never
 # the backend configures caddy via its admin api on localhost, caddy proxies to the

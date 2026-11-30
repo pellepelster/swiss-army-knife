@@ -34,6 +34,74 @@ const IMAGE_USER: &str = "sak";
 // line run of the checks
 const API_TIMEOUT_SECONDS: u64 = 3600;
 
+/// the component a container of SAK belongs to; `--filter label=sak.pelle.io/component` lists them
+/// all. The containers of the server have it too (the role `backend`). No image has these labels:
+/// each container of an image has those of the image
+const COMPONENT_LABEL: &str = "sak.pelle.io/component=sakadmin";
+/// what a container of sakadmin is for (`Purpose`)
+const PURPOSE_LABEL: &str = "sak.pelle.io/purpose";
+/// the sakadmin that started it (`core::instances`)
+const INSTANCE_LABEL: &str = "sak.pelle.io/instance";
+
+/// what a container of sakadmin is for
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Purpose {
+    Canary,
+    ImageCheck,
+    Provisioning,
+    Ssh,
+}
+
+impl Purpose {
+    fn label(self) -> &'static str {
+        match self {
+            Purpose::Canary => "canary",
+            Purpose::ImageCheck => "image-check",
+            Purpose::Provisioning => "provisioning",
+            Purpose::Ssh => "ssh",
+        }
+    }
+}
+
+/// `run` of a container that goes when it ends, with its labels: the one way sakadmin starts one
+pub(crate) fn run_arguments(runtime: &str, purpose: Purpose) -> Result<Vec<String>, String> {
+    let instance = crate::core::instances::id_for(runtime)?;
+    Ok([
+        "run",
+        "--rm",
+        "--label",
+        COMPONENT_LABEL,
+        "--label",
+        &format!("{PURPOSE_LABEL}={}", purpose.label()),
+        "--label",
+        &format!("{INSTANCE_LABEL}={instance}"),
+    ]
+    .map(str::to_string)
+    .to_vec())
+}
+
+/// how long the runtime gets to list containers
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// the ids of the containers that the sakadmin `instance` started, also those that do not run
+pub(crate) fn of_instance(runtime: &str, instance: &str) -> Result<Vec<String>, String> {
+    let listed = output_within(
+        runtime,
+        &[
+            "ps",
+            "--all",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            &format!("label={COMPONENT_LABEL}"),
+            "--filter",
+            &format!("label={INSTANCE_LABEL}={instance}"),
+        ],
+        LIST_TIMEOUT,
+    )?;
+    Ok(listed.lines().map(str::to_string).collect())
+}
+
 /// the runtime found working on startup
 #[derive(Debug, Default)]
 pub struct ContainerRuntime(Mutex<Option<&'static str>>);
@@ -92,7 +160,7 @@ fn canary(runtime: &str) -> Result<String, String> {
         output(runtime, &["version", "--format", "{{.Client.Version}}"]).map_err(not_working)?;
     let canary = canary_image().map_err(not_working)?;
     let answer =
-        output(runtime, &["run", "--rm", "--pull=always", &canary]).map_err(not_working)?;
+        run_output(runtime, Purpose::Canary, &["--pull=always", &canary]).map_err(not_working)?;
     if answer != CANARY_ANSWER {
         return Err(not_working(
             t!(
@@ -110,6 +178,17 @@ fn canary(runtime: &str) -> Result<String, String> {
 // the trimmed stdout of a run that succeeded, why it did not otherwise
 fn output(runtime: &str, args: &[&str]) -> Result<String, String> {
     output_within(runtime, args, Duration::from_secs(API_TIMEOUT_SECONDS))
+}
+
+// `output` of a container for `purpose`
+fn run_output(runtime: &str, purpose: Purpose, args: &[&str]) -> Result<String, String> {
+    let run = run_arguments(runtime, purpose)?;
+    let args: Vec<&str> = run
+        .iter()
+        .map(String::as_str)
+        .chain(args.iter().copied())
+        .collect();
+    output(runtime, &args)
 }
 
 // as the api, the command line gets `limit` to answer; a runtime that accepts and never answers
@@ -196,6 +275,31 @@ mod tests {
             ),
             Err("why".into())
         );
+    }
+
+    #[test]
+    fn each_container_has_its_labels_and_no_image_does() {
+        let instance = crate::core::instances::id().unwrap();
+        for (purpose, name) in [
+            (Purpose::Canary, "canary"),
+            (Purpose::ImageCheck, "image-check"),
+            (Purpose::Provisioning, "provisioning"),
+            (Purpose::Ssh, "ssh"),
+        ] {
+            assert_eq!(
+                run_arguments("docker", purpose).unwrap().join(" "),
+                format!(
+                    "run --rm --label sak.pelle.io/component=sakadmin \
+                     --label sak.pelle.io/purpose={name} --label sak.pelle.io/instance={instance}"
+                )
+            );
+        }
+        for dockerfile in [
+            include_str!("../../../../Dockerfile"),
+            include_str!("../../../../canary/Dockerfile"),
+        ] {
+            assert!(!dockerfile.contains("sak.pelle.io/"));
+        }
     }
 
     #[test]

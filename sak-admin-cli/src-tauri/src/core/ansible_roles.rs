@@ -9,7 +9,7 @@ use crate::core::container::ContainerRuntime;
 use crate::core::deployments::DeploymentEvent;
 use crate::core::provision::{ProvisionFailure, ProvisionManager, ProvisionOutput, ProvisionRun};
 use crate::core::roles;
-use crate::core::ssh::{SSH_FAILED, SshTarget, Stream, run_streaming};
+use crate::core::ssh::{SSH_FAILED, SshTarget, Stream, limited, run_streaming};
 use async_trait::async_trait;
 use rust_i18n::t;
 use sak_cloud::api::context::LookupContextExt;
@@ -21,7 +21,11 @@ use sak_cloud::api::{
 use sak_cloud::hetzner::dns_record::first_address;
 use sak_cloud::hetzner::server::{HetznerServerLookup, HetznerServerRuntime};
 use sak_cloud::hetzner::volume::{HetznerVolumeLookup, HetznerVolumeRuntime};
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
+
+/// the markers are a few lines: a server that does not give them in this time does not answer
+const MARKERS_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
 /// the roles of the playbook on the server of a deployment, named like the server
 #[derive(Clone)]
@@ -136,7 +140,7 @@ impl AnsibleRolesProvisioner {
             .get()
             .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
         let target = run.target.clone();
-        tokio::task::spawn_blocking(move || {
+        limited(MARKERS_TIMEOUT, move || {
             let mut out = Vec::new();
             // what ssh says when it fails, e.g. "Host key verification failed."
             let mut last_line = None;
@@ -154,7 +158,6 @@ impl AnsibleRolesProvisioner {
             }
         })
         .await
-        .map_err(|error| error.to_string())?
     }
 }
 

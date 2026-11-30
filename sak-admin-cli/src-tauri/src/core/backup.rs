@@ -8,11 +8,15 @@
 use crate::core::keys::BackupKey;
 use crate::core::local::{create_private_dir, create_private_file};
 use crate::core::sak_backend::{self, Command};
-use crate::core::ssh::{SshTarget, Stream};
+use crate::core::ssh::{SshTarget, Stream, while_active};
 use rust_i18n::t;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// a backup whose server sends neither data nor a message for this long is stopped
+const STALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// what a backup ends with: its file and its size in bytes
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,11 +80,26 @@ pub fn check(path: &Path, key: &BackupKey) -> Result<u64, String> {
     })
 }
 
-/// `<file>.partial`, the file while it is written
-fn partial(path: &Path) -> PathBuf {
+/// `<file>.<instance>.partial`, the file while the sakadmin `instance` writes it (`instances`)
+fn partial(path: &Path, instance: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
-    name.push(".partial");
+    name.push(format!(".{instance}.partial"));
     PathBuf::from(name)
+}
+
+/// removes the partial backups of the sakadmin `instance`, which ended; `deployments` is `~/.sak`
+pub(crate) fn remove_partial_files(deployments: &Path, instance: &str) -> Result<(), String> {
+    let suffix = format!(".age.sak.{instance}.partial");
+    let entries = |directory: &Path| std::fs::read_dir(directory).into_iter().flatten().flatten();
+    for deployment in entries(deployments) {
+        for file in entries(&deployment.path().join("backups")) {
+            if file.file_name().to_string_lossy().ends_with(&suffix) {
+                std::fs::remove_file(file.path())
+                    .map_err(|error| format!("{}: {error}", file.path().display()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// a backup of the deployment of `target` to `path` (`directory` and `file_name`), its
@@ -97,19 +116,27 @@ pub fn backup(
         create_private_dir(directory)?;
     }
     let path = path.to_path_buf();
-    let partial = partial(&path);
+    let partial = partial(&path, crate::core::instances::id()?);
+    // a signal ends the process before anything below can delete it
+    let _tracked = crate::core::runs::track_file(&partial);
     let result = (|| {
         let mut file = std::io::BufWriter::new(create_private_file(&partial)?);
         let recipient = key.recipient();
-        sak_backend::run(
-            runtime,
-            target,
-            Command::Backup {
-                recipient: &recipient,
-            },
-            Stream::Out(&mut file),
-            on_line,
-        )?;
+        // no limit in all, a backup can be large; the check below is not part of it
+        while_active(STALL_TIMEOUT, |activity| {
+            sak_backend::run(
+                runtime,
+                target,
+                Command::Backup {
+                    recipient: &recipient,
+                },
+                Stream::Out(&mut activity.watch(&mut file)),
+                &mut |line| {
+                    activity.seen();
+                    on_line(line);
+                },
+            )
+        })?;
         file.into_inner()
             .map_err(|error| error.to_string())?
             .sync_all()
@@ -315,8 +342,8 @@ mod tests {
         let dir = temp_dir("partial");
         let nested = dir.join("backups").join("alpha");
         create_private_dir(&nested).unwrap();
-        let path = partial(&nested.join("alpha-20261029T080000Z.age.sak"));
-        assert!(path.ends_with("alpha-20261029T080000Z.age.sak.partial"));
+        let path = partial(&nested.join("alpha-20261029T080000Z.age.sak"), "1a2b");
+        assert!(path.ends_with("alpha-20261029T080000Z.age.sak.1a2b.partial"));
         create_private_file(&path).unwrap();
         assert!(create_private_file(&path).is_err());
         #[cfg(unix)]

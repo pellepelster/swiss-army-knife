@@ -5,6 +5,7 @@ After=sak-victorialogs.service
 
 [Container]
 ContainerName=sak-vector
+Label=sak.pelle.io/component=sak-vector
 Image={{ backend_vector_image }}
 Pull=missing
 # the network of victorialogs, not the one of the host

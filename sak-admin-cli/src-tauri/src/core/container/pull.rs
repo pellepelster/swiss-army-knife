@@ -1,7 +1,7 @@
 //! the pull of the image of the tools: through the api of docker with the bytes pulled, else
 //! through the command line of docker or podman, which reports nothing
 
-use super::{API_TIMEOUT_SECONDS, IMAGE_USER, PINNED, image, output};
+use super::{API_TIMEOUT_SECONDS, IMAGE_USER, PINNED, Purpose, image, output, run_output};
 use crate::core::runtime::block_on;
 use bollard::models::CreateImageInfo;
 use bollard::query_parameters::CreateImageOptionsBuilder;
@@ -42,15 +42,16 @@ pub fn pull(runtime: &str, on_progress: &dyn Fn(f64, &str)) -> Result<(), String
             .to_string()
         })?;
     }
-    let answer = output(runtime, &["run", "--rm", image(), "id", "-un"]).map_err(|error| {
-        t!(
-            "common.checks.image.not_run",
-            image = image(),
-            runtime = runtime,
-            error = error
-        )
-        .to_string()
-    })?;
+    let answer =
+        run_output(runtime, Purpose::ImageCheck, &[image(), "id", "-un"]).map_err(|error| {
+            t!(
+                "common.checks.image.not_run",
+                image = image(),
+                runtime = runtime,
+                error = error
+            )
+            .to_string()
+        })?;
     if answer != IMAGE_USER {
         return Err(t!(
             "common.checks.image.wrong_answer",

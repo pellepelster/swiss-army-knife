@@ -24,15 +24,13 @@ time, the others were read once: check a finding against the code before its fix
 
 ### sakadmin
 
-#### `DA-74` What a killed sakadmin leaves (read)
+#### `DA-74` A restore has no time limit (read)
 
-- A backup that Ctrl-C or a signal stops leaves `<name>-<time>.age.sak.partial` (`core/backup.rs`): the process ends
-  in the signal handler, the cleanup does not run, and no later backup has this name. It can be gigabytes.
-- The container of an ssh session, `sakadmin-ssh-<pid>-…`, runs `ssh-agent -D` with the private client key
-  (`core/ssh.rs`). After a kill or a crash it runs for ever: `remove_left_behind` removes only directories.
-- A backup, a restore and the read of the role markers have no time limit, the maintenance has one (`limited`).
+The read of the role markers ends after 2 minutes, a backup after 15 minutes without data or a message. A restore has
+no limit: the server may say nothing while it loads the data, and what a restore that is stopped there leaves was not
+checked.
 
-Fix: remove old partial files and the containers of dead processes at the start; the limit for all.
+Fix: find out what a stopped restore leaves, then a limit that can not stop one that works.
 
 #### `DA-76` An update whose reboot fails loses what the update did (read)
 

@@ -1,6 +1,7 @@
 # the texts of sakadmin in en, generated from i18n/texts.yml by sak-i18n (mise run i18n:generate), do not edit
 common:
   backup:
+    stalled: "The server sent nothing for %{minutes} minutes, sakadmin stopped the backup."
     no_home: "The home directory of the user is not known."
     not_written: "%{path} could not be written: %{error}"
     not_read: "%{path} could not be read: %{error}"
@@ -13,6 +14,7 @@ common:
       running: "Verifying container runtime…"
       done: "Found %{text}"
       passed: "%{runtime} %{version}"
+      not_cleaned: "What an earlier sakadmin left could not be removed, the next start tries again: %{error}"
       needed: "Swiss Army Knife needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start Swiss Army Knife again."
       not_working: "%{runtime} does not work: %{error}"
       wrong_answer: "The image %{image} answered '%{answer}' instead of '%{expected}'."

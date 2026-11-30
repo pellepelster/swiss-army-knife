@@ -5204,7 +5204,6 @@ dependencies = [
  "futures-util",
  "hkdf 0.13.0",
  "lettre",
- "libc",
  "reqwest",
  "rpassword",
  "rust-i18n",

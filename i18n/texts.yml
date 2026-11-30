@@ -761,6 +761,9 @@ android:
 admin_cli:
   common:
     backup:
+      stalled:
+        en: "The server sent nothing for %{minutes} minutes, sakadmin stopped the backup."
+        de: "Der Server hat %{minutes} Minuten lang nichts gesendet, sakadmin hat das Backup abgebrochen."
       no_home:
         en: "The home directory of the user is not known."
         de: "Das Home-Verzeichnis des Benutzers ist nicht bekannt."
@@ -781,6 +784,9 @@ admin_cli:
         running: { en: "Verifying container runtime…", de: "Prüfe die Container-Laufzeit…" }
         done: { en: "Found %{text}", de: "%{text} gefunden" }
         passed: { en: "%{runtime} %{version}", de: "%{runtime} %{version}" }
+        not_cleaned:
+          en: "What an earlier sakadmin left could not be removed, the next start tries again: %{error}"
+          de: "Reste eines früheren sakadmin konnten nicht entfernt werden, der nächste Start versucht es erneut: %{error}"
         needed:
           en: "Swiss Army Knife needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start Swiss Army Knife again."
           de: "Swiss Army Knife braucht docker oder podman, um Container auszuführen. Installiere eines von beiden, stelle sicher, dass es Container ohne sudo ausführen kann, und starte Swiss Army Knife erneut."

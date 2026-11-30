@@ -6,7 +6,7 @@
 //! user can read, mounted read-only. It goes when the run ends, is interrupted or the window
 //! closes; the next run removes one that a killed sakadmin left
 
-use crate::core::container::{self, ContainerRuntime};
+use crate::core::container::{self, ContainerRuntime, Purpose, run_arguments};
 use crate::core::events::{AnsibleEvent, EVENTS_PATH, EventServer, task_name};
 use crate::core::runs::{RunDir, may_start, remove_container, stopped};
 use crate::core::ssh::{CONNECTION, SshTarget};
@@ -270,7 +270,9 @@ fn container_command(
     let (network, host) = events_host(runtime);
     let mut command = container::command(runtime);
     // a name of its own for `stop_runs`
-    command.args(["run", "--rm", "-i", "--name", &dir.container]);
+    command
+        .args(run_arguments(runtime, Purpose::Provisioning)?)
+        .args(["-i", "--name", &dir.container]);
     // the files belong to the user, the container reads them as that user
     #[cfg(unix)]
     {

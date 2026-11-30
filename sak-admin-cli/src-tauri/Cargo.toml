@@ -56,10 +56,6 @@ zeroize = { version = "1.8", features = ["serde"] }
 # the test e-mail of `mail test` and of the window (core/smtp.rs)
 lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "rustls-platform-verifier", "aws-lc-rs"] }
 
-[target.'cfg(unix)'.dependencies]
-# whether a process lives, without a process of its own (`provision::alive`)
-libc = "0.2"
-
 [dev-dependencies]
 # the mocks of the hetzner api
 sak-cloud = { path = "../cloud", features = ["test-support"] }

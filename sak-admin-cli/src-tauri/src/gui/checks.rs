@@ -6,6 +6,7 @@
 use crate::core::checks::{self, CheckEvent, Next, ProviderTokensCheck};
 use crate::core::container::ContainerRuntime;
 use crate::core::providers::ProviderTokens;
+use rust_i18n::t;
 use sak_desktop_shared::commands::send;
 use sak_desktop_shared::response::ErrorResponse;
 use tauri::ipc::Channel;
@@ -23,6 +24,12 @@ pub async fn run_checks(
     .await
     .inspect_err(|text| eprintln!("{text}"))
     .map_err(ErrorResponse::failed)?;
+    for error in &found.not_cleaned {
+        eprintln!(
+            "{}",
+            t!("common.checks.container_runtime.not_cleaned", error = error)
+        );
+    }
     if let Some(runtime) = found.runtime {
         app.state::<ContainerRuntime>().set(runtime);
     }

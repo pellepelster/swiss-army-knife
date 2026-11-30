@@ -1,5 +1,5 @@
 use super::{CheckResult, Found, Progress};
-use crate::core::container;
+use crate::core::{cleanup, container};
 use rust_i18n::t;
 use sak_desktop_shared::checks::Check;
 
@@ -18,6 +18,7 @@ impl Check<Found> for ContainerRuntimeCheck {
     fn run(&self, found: &mut Found, _: &Progress) -> CheckResult {
         let (runtime, version) = container::find(container::RUNTIMES)?;
         found.runtime = Some(runtime);
+        found.not_cleaned = cleanup::clean_up();
         Ok(t!(
             "common.checks.container_runtime.passed",
             runtime = runtime,
