@@ -347,36 +347,41 @@ fn says_what_it_could_not_read(local: &Local) {
         assert_said(&skipped, &[&gone, &secret, &locked]);
         (summary, skipped)
     };
-    // open in a program that lets no other one read it
+    // a file a program has a lock on, e.g. a database, and one it opened for itself only. restic
+    // reads the second one all the same: it is said or it is in the snapshot, never neither
     #[cfg(windows)]
     let (summary, skipped) = {
         use std::os::windows::fs::OpenOptionsExt;
+        let exclusive = local.write("exclusive.txt", "exclusive");
         let mut options = std::fs::OpenOptions::new();
-        let open = options.read(true).share_mode(0).open(&secret).unwrap();
-        assert!(
-            std::fs::read(&secret).is_err(),
-            "it can be read all the same"
-        );
-        let (summary, skipped) = local.try_to_back_up(&local.restic(), &plan);
-        if skipped.len() != 2 {
-            // what restic itself says, and what it has of the file
-            let mut again = local.restic().command();
-            again
-                .args(["backup", "--json", "--force"])
-                .arg(&local.source);
-            let again = uncancelled(&mut again).unwrap();
-            let mut listed = local.restic().command();
-            let listed = uncancelled(listed.args(["ls", "--long", "latest"])).unwrap();
-            panic!(
-                "{summary:?}\n{skipped:?}\n{}\n{}\n{}\n{}",
-                again.status,
-                String::from_utf8_lossy(&again.stdout),
-                String::from_utf8_lossy(&again.stderr),
-                String::from_utf8_lossy(&listed.stdout),
-            );
+        let locked = options.read(true).write(true).open(&secret).unwrap();
+        locked.lock().unwrap();
+        let mut options = std::fs::OpenOptions::new();
+        let open = options.read(true).share_mode(0).open(&exclusive).unwrap();
+        for path in [&secret, &exclusive] {
+            assert!(std::fs::read(path).is_err(), "{path:?} can be read");
         }
-        drop(open);
+        let (summary, mut skipped) = local.try_to_back_up(&local.restic(), &plan);
+        drop((locked, open));
+        let before = skipped.len();
+        skipped.retain(|said| !said.contains("exclusive.txt"));
+        let target = local.work.join("read");
+        let run = Runs::default().begin().unwrap();
+        let restored = restore_newest(&run, &local.restic(), &plan, Some(&target));
+        assert_eq!(restored, Ok(vec![]));
+        let in_snapshot = below(&target, &exclusive);
+        if skipped.len() == before {
+            assert_eq!(read(&in_snapshot), "exclusive");
+        } else {
+            assert!(!in_snapshot.exists());
+        }
+        assert!(!below(&target, &secret).exists(), "{summary:?} {skipped:?}");
         assert_said(&skipped, &[&gone, &secret]);
+        let others = u64::from(in_snapshot.exists());
+        let summary = summary.map(|summary| RunSummary {
+            files_new: summary.files_new - others,
+            ..summary
+        });
         (summary, skipped)
     };
     assert_eq!(summary.unwrap().files_new, 1, "{skipped:?}");
