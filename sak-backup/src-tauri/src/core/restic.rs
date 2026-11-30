@@ -267,13 +267,30 @@ pub(crate) fn error_of(stderr: &str) -> RunError {
     {
         return RunError::WrongPassword;
     }
-    let last = stderr
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("restic failed")
-        .trim_start_matches("Fatal: ");
-    failed(last)
+    if let Some(by) = stderr.lines().find_map(locked_by) {
+        return RunError::Locked { by };
+    }
+    // a hint may follow the reason
+    let lines = || stderr.lines().rev().map(str::trim);
+    let reason = lines()
+        .find(|line| line.starts_with("Fatal: ") || line.starts_with("unable to "))
+        .or_else(|| lines().find(|line| !line.is_empty()))
+        .unwrap_or("restic failed");
+    failed(reason.trim_start_matches("Fatal: "))
+}
+
+/// the process that has the lock restic could not get, `PID 7 on laptop`, from the line that says
+/// so; none of another line, e.g. one with a path that holds the words
+fn locked_by(line: &str) -> Option<String> {
+    let line = line.trim_start_matches("Fatal: ");
+    let (lock, by) = line.split_once("repository is already locked")?;
+    if !lock.starts_with("unable to create lock") {
+        return None;
+    }
+    let by = by.trim_start().trim_start_matches("exclusively ");
+    let by = by.strip_prefix("by ").unwrap_or("restic");
+    // without the user, `by anna (UID 1000, GID 1000)`
+    Some(by.split(" by ").next().unwrap_or(by).trim().to_string())
 }
 
 /// a repository of the user as restic reaches it
@@ -507,6 +524,63 @@ mod tests {
                 message: "unable to save snapshot: disk full".to_string()
             }
         );
+    }
+
+    #[test]
+    fn a_locked_repository_says_who_has_it_not_the_hint_to_unlock_it() {
+        // as restic 0.16.4 says it
+        let locked = |how: &str| {
+            format!(
+                "unable to create lock in backend: repository is already locked {how}by PID 201080 on fry by anna (UID 1000, GID 1000)\n\
+                 lock was created at 2026-11-30 13:01:00 (3.048590414s ago)\n\
+                 storage ID c00e5e35\n\
+                 the `unlock` command can be used to remove stale locks\n"
+            )
+        };
+        let expected = RunError::Locked {
+            by: "PID 201080 on fry".to_string(),
+        };
+        for stderr in [
+            locked(""),
+            locked("exclusively "),
+            format!("Fatal: {}", locked("")),
+        ] {
+            assert_eq!(error_of(&stderr), expected, "{stderr}");
+        }
+        // the words in the name of a file are no lock
+        let file = "ignoring error for /a/repository is already locked by PID 1: denied\nFatal: There were 1 errors\n";
+        assert_eq!(
+            error_of(file),
+            RunError::Failed {
+                message: "There were 1 errors".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn the_reason_is_said_not_the_hint_after_it() {
+        for (stderr, reason) in [
+            (
+                "Fatal: unable to open config file: not found\nIs there a repository at the following location?\n/backups\n",
+                "unable to open config file: not found",
+            ),
+            (
+                "unable to load index: timeout\nsome hint\n\n",
+                "unable to load index: timeout",
+            ),
+            // the last of them
+            ("Fatal: first\nFatal: second\n", "second"),
+            // none of them: the last line
+            ("one\n  two  \n\n", "two"),
+            ("\n", "restic failed"),
+        ] {
+            assert_eq!(
+                error_of(stderr),
+                RunError::Failed {
+                    message: reason.to_string()
+                }
+            );
+        }
     }
 
     #[test]

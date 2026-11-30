@@ -499,10 +499,7 @@ mod integration {
         assert!(!instance.run(&["plan", "list"]).contains("documents"));
         // once only
         let failed = instance.fail(&["plan", "delete", "documents"]);
-        assert!(
-            failed.contains("You have no plan documents"),
-            "{failed}"
-        );
+        assert!(failed.contains("You have no plan documents"), "{failed}");
         // the snapshot of its run is still in the repository
         let snapshots = instance.run(&["snapshot", "list", "--repo", "my-backups"]);
         assert!(

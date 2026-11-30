@@ -27,6 +27,7 @@ pub(super) fn message(error: &RunError) -> String {
         | RunError::WrongKeptPassword => t!("common.password.wrong").to_string(),
         RunError::NoPassword => t!("cli.no_password").to_string(),
         RunError::OtherComputer { host } => t!("cli.other_computer", host = host).to_string(),
+        RunError::Locked { by } => t!("common.run.locked", by = by).to_string(),
         RunError::NoSnapshot => t!("cli.no_snapshot").to_string(),
         RunError::NeedsInitUnreadable => t!("cli.needs_init_unreadable").to_string(),
         RunError::OtherNewPassword => t!("common.password.other_new").to_string(),

@@ -257,6 +257,57 @@ fn a_run_expires_the_snapshots_from_before_the_tag_of_sakbackup_with_the_others(
 }
 
 #[test]
+fn a_repository_another_restic_works_on_is_said_to_be_locked_by_it() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("locked");
+    let repository = work.join("repository");
+    let restic = Restic {
+        program: &program,
+        repository: &repository.to_string_lossy(),
+        password: "a password",
+    };
+    restic.init().unwrap();
+    // another restic, which has its lock until its input ends
+    let mut other = restic
+        .command()
+        .args(["backup", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let locks = || std::fs::read_dir(repository.join("locks")).unwrap().count();
+    let started = Instant::now();
+    while locks() == 0 && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let paths = Vec::new();
+    let plan = Plan {
+        id: 7,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let expired = restic.expire(&plan, &keep, &|command| command.output().map_err(failed));
+    let pid = other.id();
+    // ended before anything is checked: its input ends, so it removes its lock
+    drop(other.stdin.take());
+    other.wait().unwrap();
+
+    let Err(RunError::Locked { by }) = expired else {
+        panic!("{expired:?}");
+    };
+    assert!(by.starts_with(&format!("PID {pid} on ")), "{by}");
+    assert!(!by.contains("UID"), "{by}");
+    assert_eq!(locks(), 0);
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[test]
 fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
     let program = crate::core::restic::program().expect("restic on the path");
     let work = dir("cancel");

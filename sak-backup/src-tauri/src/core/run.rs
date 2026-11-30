@@ -108,6 +108,11 @@ pub enum RunError {
     Running,
     /// another sakbackup runs restic on the repository, e.g. the command line next to the window
     RunningElsewhere,
+    /// restic could not lock the repository: the process `by` has it, another restic than the one
+    /// of a sakbackup (`RunningElsewhere`), or one that ended without removing its lock
+    Locked {
+        by: String,
+    },
     /// the repository has no snapshot of the backup plan to restore, or none at all
     NoSnapshot,
     /// the repository has no snapshot of the id

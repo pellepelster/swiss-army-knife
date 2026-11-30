@@ -2336,6 +2336,10 @@ sak_backup:
       hours: { en: "%{hours} h %{minutes} min", de: "%{hours} h %{minutes} min" }
     run:
       skipped: { en: "Skipped: %{message}", de: "Übersprungen: %{message}" }
+      # `restic unlock` without --remove-all leaves a lock that is in use
+      locked:
+        en: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
+        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
       expire_failed:
         en: "The backup is done, but the older snapshots could not be deleted: %{error}"
         de: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
