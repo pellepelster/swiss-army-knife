@@ -9,7 +9,8 @@ use std::path::PathBuf;
 pub(super) const EXIT_CODES: &str = "Exit codes:
   0  The command did what it should.
   1  The command failed.
-  2  The arguments are wrong.
+  2  The arguments or SAK_BACKUP_ADDRESS are wrong, or a password is needed and there is no
+     terminal to type it.
   7  update --check: a newer release of sakbackup exists.
   130  Ctrl-C or a signal stopped the command.";
 
@@ -23,6 +24,22 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    #[command(flatten)]
+    Instance(InstanceCommand),
+    /// Update sakbackup to the newest release from github.com
+    ///
+    /// Replaces sakbackup only when the release is newer, after checking its sha-256 and its signature.
+    #[command(after_help = EXIT_CODES)]
+    Update {
+        /// Only check for a newer release, exit code 7 when there is one
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+/// the commands that need a session of the SAK instance; the update needs none, it asks github
+#[derive(Subcommand)]
+pub enum InstanceCommand {
     /// The repositories of restic the SAK instance keeps
     #[command(subcommand, after_help = EXIT_CODES)]
     Repo(RepoCommand),
@@ -49,15 +66,6 @@ pub enum Command {
         /// The directory the paths are restored below; without it or with / they are put back where they were
         #[arg(long)]
         target: Option<PathBuf>,
-    },
-    /// Update sakbackup to the newest release from github.com
-    ///
-    /// Replaces sakbackup only when the release is newer, after checking its sha-256 and its signature.
-    #[command(after_help = EXIT_CODES)]
-    Update {
-        /// Only check for a newer release, exit code 7 when there is one
-        #[arg(long)]
-        check: bool,
     },
 }
 
@@ -285,8 +293,8 @@ mod tests {
     fn the_help_of_every_command_lists_the_exit_codes() {
         let codes: Vec<i32> = EXIT_CODES
             .lines()
-            .skip(1)
-            .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
+            // the other lines are the title and what goes on from the line before
+            .filter_map(|line| line.strip_prefix("  ")?.split(' ').next()?.parse().ok())
             .collect();
         assert_eq!(
             codes,
@@ -321,7 +329,7 @@ mod tests {
 
     #[test]
     fn the_excludes_of_the_arguments_are_presets_a_file_and_patterns() {
-        let Command::Plan(PlanCommand::Set { excludes, .. }) =
+        let Command::Instance(InstanceCommand::Plan(PlanCommand::Set { excludes, .. })) =
             Cli::try_parse_from(["sakbackup", "plan", "set", "home"])
                 .unwrap()
                 .command
@@ -334,23 +342,24 @@ mod tests {
 
         let file = std::env::temp_dir().join(format!("sak-excludes-args-{}", std::process::id()));
         std::fs::write(&file, "# mine\n$HOME/git/**/build\n\n").unwrap();
-        let Command::Plan(PlanCommand::Set { excludes, .. }) = Cli::try_parse_from([
-            "sakbackup",
-            "plan",
-            "set",
-            "home",
-            "--preset",
-            "downloads",
-            "--exclude-file",
-            file.to_str().unwrap(),
-            "--exclude",
-            "node_modules",
-            "--exclude",
-            "*.log",
-            "--exclude-caches",
-        ])
-        .unwrap()
-        .command
+        let Command::Instance(InstanceCommand::Plan(PlanCommand::Set { excludes, .. })) =
+            Cli::try_parse_from([
+                "sakbackup",
+                "plan",
+                "set",
+                "home",
+                "--preset",
+                "downloads",
+                "--exclude-file",
+                file.to_str().unwrap(),
+                "--exclude",
+                "node_modules",
+                "--exclude",
+                "*.log",
+                "--exclude-caches",
+            ])
+            .unwrap()
+            .command
         else {
             panic!("no set");
         };
@@ -387,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_backup_plan_is_deleted_by_its_name() {
-        let Command::Plan(PlanCommand::Delete { name }) =
+        let Command::Instance(InstanceCommand::Plan(PlanCommand::Delete { name })) =
             Cli::try_parse_from(["sakbackup", "plan", "delete", "documents"])
                 .unwrap()
                 .command

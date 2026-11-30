@@ -17,13 +17,13 @@ use crate::core::plans::{Keeps, PlanValues};
 use crate::core::run::{RunError, RunEvent};
 use crate::core::{passwords, plans, restore, run, snapshots};
 pub use args::{Cli, Command};
-use args::{PlanCommand, RepoCommand, SnapshotCommand};
+use args::{InstanceCommand, PlanCommand, RepoCommand, SnapshotCommand};
 use messages::{api_message, message, plan_message};
 use progress::ProgressLine;
 use rust_i18n::t;
 use sak_desktop_shared::cli::SessionError;
 use sak_desktop_shared::encoding::printable_lines;
-use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED};
+use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
 use sak_desktop_shared::session::SessionManager;
 use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 use serde_json::Value;
@@ -61,38 +61,64 @@ pub fn run(cli: Cli) -> i32 {
             return EXIT_FAILED;
         }
     };
-    // the update asks github, not the SAK instance: it needs no sign-in
-    if let Command::Update { check } = cli.command {
-        let update =
-            sak_desktop_shared::update::run(&crate::core::APP, check, &|line| say!("{line}"));
-        return match runtime.block_on(update) {
-            Ok(true) => EXIT_UPDATE_AVAILABLE,
-            Ok(false) => EXIT_OK,
-            Err(message) => {
-                tell!("{message}");
-                EXIT_FAILED
-            }
-        };
-    }
-    let code = match runtime.block_on(command(cli.command)) {
-        Ok(()) => EXIT_OK,
-        Err(message) => {
-            tell!("{message}");
-            EXIT_FAILED
+    let code = runtime.block_on(async {
+        match cli.command {
+            Command::Update { check } => update(check).await,
+            Command::Instance(command) => instance(command).await.map(|()| EXIT_OK),
         }
-    };
+    });
+    let code = code.unwrap_or_else(|failure| {
+        tell!("{}", failure.message);
+        failure.code
+    });
     match signals::stopped() {
         true => EXIT_STOPPED,
         false => code,
     }
 }
 
-async fn command(command: Command) -> Result<(), String> {
+/// why a command failed: what it says and the exit code it ends with
+#[derive(Debug)]
+struct Failure {
+    message: String,
+    code: i32,
+}
+
+impl Failure {
+    /// an input that is wrong or missing, as a wrong argument ends
+    fn usage(message: impl ToString) -> Failure {
+        Failure {
+            message: message.to_string(),
+            code: EXIT_USAGE,
+        }
+    }
+}
+
+/// a text alone is what failed
+impl From<String> for Failure {
+    fn from(message: String) -> Failure {
+        Failure {
+            message,
+            code: EXIT_FAILED,
+        }
+    }
+}
+
+/// asks github, not the SAK instance: it needs no sign-in
+async fn update(check: bool) -> Result<i32, Failure> {
+    let newer =
+        sak_desktop_shared::update::run(&crate::core::APP, check, &|line| say!("{line}")).await?;
+    Ok(match newer {
+        true => EXIT_UPDATE_AVAILABLE,
+        false => EXIT_OK,
+    })
+}
+
+async fn instance(command: InstanceCommand) -> Result<(), Failure> {
     let sessions = session().await?;
     let passwords = PasswordStore::keychain(|error| tell!("the keychain failed: {error}"));
     match command {
-        Command::Update { .. } => unreachable!("run answers the update, it needs no session"),
-        Command::Repo(RepoCommand::Create { description }) => {
+        InstanceCommand::Repo(RepoCommand::Create { description }) => {
             let created = api::create_repository(&sessions, &description)
                 .await
                 .map_err(|error| api_message(&error))?;
@@ -106,7 +132,7 @@ async fn command(command: Command) -> Result<(), String> {
                 )
             );
         }
-        Command::Repo(RepoCommand::List) => {
+        InstanceCommand::Repo(RepoCommand::List) => {
             let repositories = api::repositories(&sessions)
                 .await
                 .map_err(|error| api_message(&error))?;
@@ -120,10 +146,10 @@ async fn command(command: Command) -> Result<(), String> {
                 );
             }
         }
-        Command::Repo(RepoCommand::ForgetPassword { name }) => {
+        InstanceCommand::Repo(RepoCommand::ForgetPassword { name }) => {
             say!("{}", forget_password(&sessions, &passwords, &name).await?);
         }
-        Command::Plan(PlanCommand::Create {
+        InstanceCommand::Plan(PlanCommand::Create {
             name,
             repo,
             paths,
@@ -163,14 +189,14 @@ async fn command(command: Command) -> Result<(), String> {
                 )
             );
         }
-        Command::Plan(PlanCommand::Set {
+        InstanceCommand::Plan(PlanCommand::Set {
             name,
             keep,
             excludes,
         }) => {
             let keeps = keep.keeps();
             if keeps.is_none() && excludes.is_empty() {
-                return Err(t!("cli.no_change").to_string());
+                return Err(Failure::usage(t!("cli.no_change")));
             }
             let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
             // what is not given stays as it is
@@ -189,7 +215,7 @@ async fn command(command: Command) -> Result<(), String> {
                 .map_err(|error| plan_message(&error))?;
             say!("{}", t!("cli.plan_changed", name = name));
         }
-        Command::Plan(PlanCommand::Excludes { name }) => {
+        InstanceCommand::Plan(PlanCommand::Excludes { name }) => {
             let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
             let excludes = crate::core::excludes::Excludes::of(&plan);
             if !excludes.patterns.is_empty() {
@@ -199,7 +225,7 @@ async fn command(command: Command) -> Result<(), String> {
                 say!("# {}", t!("cli.excludes_caches_on"));
             }
         }
-        Command::Plan(PlanCommand::Presets) => {
+        InstanceCommand::Plan(PlanCommand::Presets) => {
             for preset in crate::core::presets::presets(crate::core::presets::System::this()) {
                 say!("{}\t{}", preset.id, preset.name);
                 for pattern in preset.patterns {
@@ -207,14 +233,14 @@ async fn command(command: Command) -> Result<(), String> {
                 }
             }
         }
-        Command::Plan(PlanCommand::Delete { name }) => {
+        InstanceCommand::Plan(PlanCommand::Delete { name }) => {
             let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
             plans::delete(&sessions, id(&plan)?)
                 .await
                 .map_err(|error| plan_message(&error))?;
             say!("{}", t!("cli.plan_deleted", name = name));
         }
-        Command::Plan(PlanCommand::List) => {
+        InstanceCommand::Plan(PlanCommand::List) => {
             let plans = api::plans(&sessions)
                 .await
                 .map_err(|error| api_message(&error))?;
@@ -233,7 +259,7 @@ async fn command(command: Command) -> Result<(), String> {
                 );
             }
         }
-        Command::Run { plan, init } => {
+        InstanceCommand::Run { plan, init } => {
             let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
             let runs = signals::stoppable_run();
             let line = ProgressLine::new();
@@ -284,17 +310,20 @@ async fn command(command: Command) -> Result<(), String> {
                     "cli.empty",
                     snapshot = summary.snapshot_id.chars().take(8).collect::<String>()
                 )
-                .to_string());
+                .to_string()
+                .into());
             }
             if summary.removed > 0 {
                 say!("{}", t!("cli.removed", count = summary.removed));
             }
             // the backup is done, the command still fails
             if let Some(error) = summary.expire_failed {
-                return Err(t!("common.run.expire_failed", error = message(&error)).to_string());
+                return Err(t!("common.run.expire_failed", error = message(&error))
+                    .to_string()
+                    .into());
             }
         }
-        Command::Snapshot(SnapshotCommand::List { repo }) => {
+        InstanceCommand::Snapshot(SnapshotCommand::List { repo }) => {
             let id = id_of(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
             let listed =
                 with_password(|given, _| snapshots::snapshots(&sessions, &passwords, id, given))
@@ -309,7 +338,7 @@ async fn command(command: Command) -> Result<(), String> {
                 );
             }
         }
-        Command::Snapshot(SnapshotCommand::Delete { id, repo }) => {
+        InstanceCommand::Snapshot(SnapshotCommand::Delete { id, repo }) => {
             let repository =
                 id_of(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
             let runs = signals::stoppable_run();
@@ -319,7 +348,7 @@ async fn command(command: Command) -> Result<(), String> {
             .await?;
             say!("{}", t!("cli.snapshot_deleted", id = id, repository = repo));
         }
-        Command::Restore { plan, target } => {
+        InstanceCommand::Restore { plan, target } => {
             let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
             let shown = match &target {
                 Some(target) => target.display().to_string(),
@@ -346,7 +375,7 @@ async fn command(command: Command) -> Result<(), String> {
                         count = count
                     ),
                 };
-                return Err(said.to_string());
+                return Err(said.to_string().into());
             }
             let said = match in_place {
                 true => t!("cli.restored_in_place", plan = plan),
@@ -361,7 +390,7 @@ async fn command(command: Command) -> Result<(), String> {
 /// calls `call` first with the password of SAK_BACKUP_REPO_PASSWORD or the kept one, then, when it
 /// needs one, with one typed on the terminal: twice for a new repository, which `call` initializes
 /// with it then
-async fn with_password<T, Call>(call: impl Fn(Given, bool) -> Call) -> Result<T, String>
+async fn with_password<T, Call>(call: impl Fn(Given, bool) -> Call) -> Result<T, Failure>
 where
     Call: Future<Output = Result<T, RunError>>,
 {
@@ -374,7 +403,7 @@ where
         Err(RunError::NeedsInit) => call(typed(password(true)?), true).await,
         result => result,
     }
-    .map_err(|error| message(&error))
+    .map_err(|error| message(&error).into())
 }
 
 /// an absolute path as restic keeps it in a snapshot: no separator at its end, no `.` or `..` part
@@ -397,22 +426,25 @@ fn normalized(path: &std::path::Path) -> PathBuf {
 }
 
 /// the session of the variables, else the one the window kept (sak-desktop-shared)
-async fn session() -> Result<SessionManager, String> {
+async fn session() -> Result<SessionManager, Failure> {
     sak_desktop_shared::cli::session(IDENTIFIER, ADDRESS_VARIABLE, SESSION_VARIABLE)
         .await
         .map_err(|error| match error {
             SessionError::InvalidAddress(address) => {
-                t!("cli.invalid_address", address = address).to_string()
+                Failure::usage(t!("cli.invalid_address", address = address))
             }
-            SessionError::NotSignedIn => t!("cli.not_signed_in").to_string(),
-            SessionError::Restore(error) => sak_desktop_shared::session::restore_message(&error),
+            SessionError::NotSignedIn => t!("cli.not_signed_in").to_string().into(),
+            SessionError::Restore(error) => {
+                sak_desktop_shared::session::restore_message(&error).into()
+            }
         })
 }
 
-/// a password of a repository typed on the terminal, twice for a new repository
-fn password(new: bool) -> Result<String, String> {
+/// a password of a repository typed on the terminal, twice for a new repository. Without a terminal
+/// an input is missing, a typed one that is empty or differs failed
+fn password(new: bool) -> Result<String, Failure> {
     if !std::io::stdin().is_terminal() {
-        return Err(t!("cli.no_password").to_string());
+        return Err(Failure::usage(t!("cli.no_password")));
     }
     let typed = rpassword::prompt_password(t!("cli.password_prompt").as_ref())
         .map_err(|error| error.to_string())?;
@@ -420,11 +452,11 @@ fn password(new: bool) -> Result<String, String> {
         let repeated = rpassword::prompt_password(t!("cli.password_repeat").as_ref())
             .map_err(|error| error.to_string())?;
         if repeated != typed {
-            return Err(t!("common.password.differ").to_string());
+            return Err(t!("common.password.differ").to_string().into());
         }
     }
     if typed.is_empty() {
-        Err(t!("cli.no_password").to_string())
+        Err(t!("cli.no_password").to_string().into())
     } else {
         Ok(typed)
     }

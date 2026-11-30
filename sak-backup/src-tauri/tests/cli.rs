@@ -207,19 +207,24 @@ mod integration {
                 .into_owned()
         }
 
-        /// sakbackup with this instance and `password` that must fail: its standard error; it ends
-        /// with 1
-        fn fail_with(&self, password: &str, args: &[&str]) -> String {
+        /// sakbackup with this instance and `password` that must end with `code`: its standard error
+        fn end_with(&self, code: i32, password: &str, args: &[&str]) -> String {
             let port = self.backend.as_ref().unwrap().port;
             let output = sakbackup_output(&self.work, port, &self.token, password, args);
+            let said = String::from_utf8_lossy(&output.stderr).into_owned();
             assert_eq!(
                 output.status.code(),
-                Some(1),
-                "sakbackup {} did not fail: {}",
+                Some(code),
+                "sakbackup {}: {}{said}",
                 args.join(" "),
                 String::from_utf8_lossy(&output.stdout)
             );
-            String::from_utf8_lossy(&output.stderr).into_owned()
+            said
+        }
+
+        /// the same with a command that failed: it ends with 1
+        fn fail_with(&self, password: &str, args: &[&str]) -> String {
+            self.end_with(1, password, args)
         }
 
         /// sakbackup with this instance that must fail: its standard error
@@ -418,7 +423,7 @@ mod integration {
             instance.run(&["plan", "excludes", "documents"]).trim(),
             "nested"
         );
-        let failed = instance.fail(&["plan", "set", "documents"]);
+        let failed = instance.end_with(2, REPO_PASSWORD, &["plan", "set", "documents"]);
         assert!(failed.contains("to change the plan"), "{failed}");
     }
 
@@ -719,7 +724,8 @@ mod integration {
         assert!(documents.join("letter.txt").is_file());
     }
 
-    // the messages of the command line when it fails: each ends it with 1
+    // the messages of the command line when it fails: each ends it with 1, an input that is missing
+    // or wrong with 2
     #[test]
     fn the_command_line_says_why_it_failed() {
         let instance = Instance::start("failures");
@@ -733,11 +739,20 @@ mod integration {
             "{said}"
         );
         // no password and no terminal to type it
-        let said = instance.fail_with("", &["run", "documents"]);
-        assert!(
-            said.contains("password of the repository is needed"),
-            "{said}"
-        );
+        for args in [
+            &["run", "documents"][..],
+            &["restore", "documents"],
+            &["snapshot", "list", "--repo", "my-backups"],
+        ] {
+            let said = instance.end_with(2, "", args);
+            assert!(
+                said.contains("password of the repository is needed"),
+                "{said}"
+            );
+        }
+        let said = instance.end_with(2, REPO_PASSWORD, &["plan", "set", "documents"]);
+        assert!(said.contains("--keep-*"), "{said}");
+        instance.end_with(2, REPO_PASSWORD, &["run"]);
         let said = instance.fail(&["run", "nothing"]);
         assert!(said.contains("no plan nothing"), "{said}");
         let said = instance.fail(&["snapshot", "list", "--repo", "nothing"]);
@@ -778,6 +793,36 @@ mod integration {
         assert_eq!(output.status.code(), Some(1));
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(said.contains("The session expired"), "{said}");
+    }
+
+    // no instance is asked: the address is none, nobody is signed in, the help needs neither
+    #[test]
+    fn a_wrong_address_is_a_wrong_input_and_the_update_needs_no_sign_in() {
+        let work = std::env::temp_dir().join(format!("sakbackup-cli-input-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).unwrap();
+        let repositories = &["repo", "list"];
+
+        let output = sakbackup_command(&work, 1, "token", REPO_PASSWORD, repositories)
+            .env("SAK_BACKUP_ADDRESS", "not an address")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("not an address"), "{said}");
+
+        let signed_out = |args: &[&str]| {
+            sakbackup_command(&work, 1, "", REPO_PASSWORD, args)
+                .env_remove("SAK_BACKUP_ADDRESS")
+                .env_remove("SAK_BACKUP_SESSION_TOKEN")
+                .output()
+                .unwrap()
+        };
+        assert_eq!(signed_out(repositories).status.code(), Some(1));
+        let help = signed_out(&["update", "--help"]);
+        assert_eq!(help.status.code(), Some(0));
+        assert!(String::from_utf8_lossy(&help.stdout).contains("--check"));
+        std::fs::remove_dir_all(&work).unwrap();
     }
 
     // a path of the plan that is gone: the run backs up the others, the expiry and a restore go on
