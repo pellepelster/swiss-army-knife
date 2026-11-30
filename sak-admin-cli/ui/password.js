@@ -26,8 +26,10 @@ const CHECK_AFTER_MS = 500;
 
 let deployment = null;
 let timer = null;
-// an answer to an older password counts no more
-let asked = '';
+// the deployment and the password to check, or whose check runs; null when there is none or it
+// counts no more
+let wanted = null;
+let checking = false;
 let opened = null;
 
 export function openedDeployment() {
@@ -44,6 +46,7 @@ export function closeDeployment() {
 }
 
 export async function showPassword(data) {
+  forgetCheck();
   deployment = data;
   input.value = '';
   showTyped(false);
@@ -59,32 +62,41 @@ export async function showPassword(data) {
   }
 }
 
+// one check at a time: what is typed meanwhile waits, and only the newest of it is checked after
 async function check() {
   const password = input.value;
-  asked = password;
-  if (!password) {
-    setStatus(status, '');
-    return;
-  }
-  setStatus(status, text('ui.password.checking'));
-  try {
-    await invoke('check_deployment_password', { name: deployment.name, password });
-    if (asked === password) {
-      next.disabled = false;
-      setStatus(status, text('ui.password.right'));
+  wanted = password ? { deployment, password } : null;
+  setStatus(status, password ? text('ui.password.checking') : '');
+  if (checking) return;
+  checking = true;
+  while (wanted) {
+    const asked = wanted;
+    let failure = null;
+    try {
+      await invoke('check_deployment_password', { name: asked.deployment.name, password: asked.password });
+    } catch (error) {
+      failure = errorText(error);
     }
-  } catch (error) {
-    if (asked === password) {
-      setFailure(status, errorText(error));
+    // else the answer is for another password or another deployment
+    if (wanted === asked) {
+      wanted = null;
+      next.disabled = failure !== null;
+      if (failure === null) setStatus(status, text('ui.password.right'));
+      else setFailure(status, failure);
     }
   }
+  checking = false;
+}
+
+// no check starts any more, and the answer of one that runs counts no more
+function forgetCheck() {
+  clearTimeout(timer);
+  wanted = null;
 }
 
 input.addEventListener('input', () => {
   next.disabled = true;
-  // the answer of a check that still runs is for another password
-  asked = null;
-  clearTimeout(timer);
+  forgetCheck();
   timer = setTimeout(check, CHECK_AFTER_MS);
 });
 
@@ -99,7 +111,7 @@ form.addEventListener('submit', async (event) => {
 });
 
 document.getElementById('password-cancel').addEventListener('click', async () => {
-  clearTimeout(timer);
+  forgetCheck();
   input.value = '';
   await navigate('deployments');
 });

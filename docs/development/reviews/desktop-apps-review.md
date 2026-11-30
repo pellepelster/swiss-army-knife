@@ -120,7 +120,13 @@ types, `gui/errors.rs` of each app gives each a code without a catch-all, and `e
 must act on that no script names, and one a script names that is none. It can not tell whether the page does the right
 thing, the tests of the window do. A backup that ends with the session says it is done after the sign-in of the same
 user of the same instance. sakadmin offers "Check again" when the plan changed since its check, it never applies by
-itself. Every new snapshot has the
+itself. `DA-53`: a stop marks the runs and removes their directories in order with the
+other commands; async commands would have let a late cancel stop what starts after it. The containers are removed at
+the same time meanwhile, each with at most 10 s, so one may stay when the runtime does not answer. One argon2id runs at
+a time (of the same key only would not do: each typed password is another key), off the workers of the async tasks
+(`keys::derive_alone`). The password view checks one password at a time, then the newest; a late answer for another
+deployment enabled "Next" before, it does not any more. Not tried with a real window or a daemon that hangs, nor on
+macOS and windows. Every new snapshot has the
 tag `sak` too, so the expiry no longer groups by tags.
 
 ## What is good
@@ -185,14 +191,6 @@ Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5`/the README sayi
   in `RunEvent::Progress`.
 
 ### Smaller defects
-
-#### `DA-53` sakadmin: blocking work where it holds others up (suspected)
-
-`cancel_apply`, `quit_working` and `restart` are synchronous commands and run `docker rm --force` on the main thread
-(`stop_runs` in `provision.rs`, `gui/deployments.rs`, `gui/update.rs`); argon2 with 256 MiB runs in async commands, and the password view
-starts a new check after each pause of typing, so checks can overlap with 256 MiB each.
-
-Fix: async commands or `spawn_blocking`; one derivation of the same key at a time.
 
 #### `DA-54` sakadmin: running the checks again fails on a known token (suspected)
 

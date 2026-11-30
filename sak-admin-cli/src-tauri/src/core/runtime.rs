@@ -20,6 +20,17 @@ pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
+/// runs `work`, which holds up its thread (e.g. an argon2id). In an async task of a multi-thread
+/// runtime the other tasks of its worker go on meanwhile
+pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,6 +43,22 @@ mod tests {
     #[test]
     fn without_a_runtime_the_future_runs_on_one_of_its_own() {
         assert_eq!(block_on(answer()), 42);
+    }
+
+    #[test]
+    fn blocking_work_runs_without_a_runtime_and_on_one_with_a_single_thread() {
+        assert_eq!(blocking(|| 42), 42);
+        let single = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        assert_eq!(single.block_on(async { blocking(|| 42) }), 42);
+    }
+
+    #[test]
+    fn blocking_work_runs_in_a_blocking_task_too() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+        let blocked = runtime.block_on(runtime.spawn_blocking(|| blocking(|| 42)));
+        assert_eq!(blocked.unwrap(), 42);
     }
 
     #[test]

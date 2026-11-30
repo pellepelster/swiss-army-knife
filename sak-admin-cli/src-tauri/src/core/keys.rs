@@ -59,32 +59,70 @@ fn master_key(name: &str, password: &str) -> Result<Zeroizing<[u8; 32]>, String>
         password.as_str()
     )))
     .into();
-    if let Some((.., key)) = MASTER_KEYS
-        .lock()
-        .ok()
-        .and_then(|keys| keys.iter().find(|(n, i, _)| n == name && *i == id).cloned())
-    {
-        return Ok(Zeroizing::new(key));
+    if let Some(key) = kept_master_key(name, &id) {
+        return Ok(key);
     }
-    #[cfg(test)]
-    if let Ok(mut derived) = DERIVED.lock() {
-        derived.push(name.to_string());
-    }
-    let mut key = Zeroizing::new([0u8; 32]);
-    argon2(MASTER_PARAMS)?
-        .hash_password_into(
-            password.as_bytes(),
-            format!("{VERSION}/master-key/{name}").as_bytes(),
-            key.as_mut(),
-        )
-        .map_err(|e| e.to_string())?;
-    if let Ok(mut keys) = MASTER_KEYS.lock() {
-        if keys.len() >= MASTER_KEYS_KEPT {
-            keys.remove(0).2.zeroize();
+    derive_alone(|| {
+        // the one before may have derived it
+        if let Some(key) = kept_master_key(name, &id) {
+            return Ok(key);
         }
-        keys.push((name.to_string(), id, *key));
-    }
-    Ok(key)
+        #[cfg(test)]
+        if let Ok(mut derived) = DERIVED.lock() {
+            derived.push(name.to_string());
+        }
+        let mut key = Zeroizing::new([0u8; 32]);
+        argon2(MASTER_PARAMS)?
+            .hash_password_into(
+                password.as_bytes(),
+                format!("{VERSION}/master-key/{name}").as_bytes(),
+                key.as_mut(),
+            )
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut keys) = MASTER_KEYS.lock() {
+            if keys.len() >= MASTER_KEYS_KEPT {
+                keys.remove(0).2.zeroize();
+            }
+            keys.push((name.to_string(), id, *key));
+        }
+        Ok(key)
+    })
+}
+
+fn kept_master_key(name: &str, id: &[u8; 32]) -> Option<Zeroizing<[u8; 32]>> {
+    let keys = MASTER_KEYS.lock().ok()?;
+    keys.iter()
+        .find(|(n, i, _)| n == name && i == id)
+        .map(|(.., key)| Zeroizing::new(*key))
+}
+
+/// held while an argon2id runs. Not the lock of the kept keys, they are there meanwhile
+static DERIVING: Mutex<()> = Mutex::new(());
+
+/// how many argon2id run now, and the most that ran at the same time, for the tests
+#[cfg(test)]
+static AT_ONCE: Mutex<(usize, usize)> = Mutex::new((0, 0));
+
+/// one argon2id at a time in this process, so they take 256 MiB together however many passwords
+/// are checked; the async tasks beside it go on. One that panicked keeps none from running
+fn derive_alone<T>(derive: impl FnOnce() -> T) -> T {
+    crate::core::runtime::blocking(|| {
+        let _alone = DERIVING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        #[cfg(test)]
+        {
+            let mut at_once = AT_ONCE.lock().unwrap();
+            at_once.0 += 1;
+            at_once.1 = at_once.1.max(at_once.0);
+        }
+        let derived = derive();
+        #[cfg(test)]
+        {
+            AT_ONCE.lock().unwrap().0 -= 1;
+        }
+        derived
+    })
 }
 
 /// `N` bytes of the master key for `purpose`, wiped when they go (SEC-24)
@@ -226,10 +264,14 @@ pub fn admin_password_hash(name: &str, password: &str) -> Result<String, String>
     use argon2::PasswordHasher;
     // 16 bytes of salt, the recommended length
     let digest = Sha256::digest(format!("{VERSION}/admin-password/{name}"));
-    Ok(argon2(ADMIN_PASSWORD_PARAMS)?
-        .hash_password_with_salt(normalized(password).as_bytes(), &digest[..16])
-        .map_err(|e| e.to_string())?
-        .to_string())
+    let argon2 = argon2(ADMIN_PASSWORD_PARAMS)?;
+    let password = normalized(password);
+    derive_alone(|| {
+        argon2
+            .hash_password_with_salt(password.as_bytes(), &digest[..16])
+            .map(|hash| hash.to_string())
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// the lowest zxcvbn score (0 to 4) of a new password: 3 needs at least 10^8 guesses
@@ -562,6 +604,65 @@ mod tests {
         // another password is another master key
         derive_key(name, "another password only this test uses").unwrap();
         assert_eq!(runs(), 2);
+    }
+
+    #[test]
+    fn the_same_key_asked_for_at_once_is_derived_once_and_never_two_at_a_time() {
+        let name = "derived-at-once";
+        let start = std::sync::Barrier::new(6);
+        std::thread::scope(|scope| {
+            for password in ["the same", "the same", "the same", "another", "a third"] {
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    derive_key(name, password).unwrap();
+                });
+            }
+            // the hash of the admin password takes its turn too
+            let start = &start;
+            scope.spawn(move || {
+                start.wait();
+                admin_password_hash(name, "the same").unwrap();
+            });
+        });
+        let derived = DERIVED.lock().unwrap();
+        assert_eq!(derived.iter().filter(|n| *n == name).count(), 3);
+        assert_eq!(AT_ONCE.lock().unwrap().1, 1);
+    }
+
+    #[test]
+    fn a_derivation_that_panics_keeps_no_other_from_running() {
+        let panicked = std::thread::spawn(|| derive_alone(|| panic!("on purpose"))).join();
+        assert!(panicked.is_err());
+        assert_eq!(derive_alone(|| 42), 42);
+    }
+
+    /// a window has async commands beside the one that derives, on the same worker
+    #[test]
+    fn the_tasks_beside_a_derivation_go_on() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static TICKS: AtomicUsize = AtomicUsize::new(0);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.spawn(async {
+            loop {
+                TICKS.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        });
+        let derived = runtime.spawn(async {
+            while TICKS.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+            let before = TICKS.load(Ordering::SeqCst);
+            derive_key("derived-beside", "a password of sixteen").unwrap();
+            TICKS.load(Ordering::SeqCst) - before
+        });
+        let ticks = runtime.block_on(derived).unwrap();
+        assert!(ticks > 1, "{ticks}");
     }
 
     #[test]

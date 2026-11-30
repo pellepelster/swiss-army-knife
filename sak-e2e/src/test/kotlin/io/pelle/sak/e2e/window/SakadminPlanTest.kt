@@ -249,6 +249,111 @@ class SakadminPlanTest {
         Files.deleteIfExists(file)
     }
 
+    // the list with the deployments alpha and beta; each check of a password waits in __sakChecks
+    // until the test answers it, `password` is the one of SAK_PASSWORD
+    private fun passwords(
+        password: String = "",
+        test: (Page) -> Unit,
+    ) {
+        val all = Json.parseToJsonElement(Files.readString(WINDOW_FIXTURES)).jsonObject.getValue("answers").jsonObject
+        val deployment = all.getValue("list_deployments").jsonArray.last().jsonArray.first()
+        browser.window().use { context ->
+            context.addInitScript(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  const deployment = $deployment;
+                  window.__sakChecks = [];
+                  const answers = {
+                    list_deployments: async () => ['alpha', 'beta'].map((name) => ({ ...deployment, name })),
+                    deployment_defaults: async () => ({ ...(await invoke('deployment_defaults')), password: '$password' || null }),
+                    check_deployment_password: (args) =>
+                      new Promise((resolve, reject) => window.__sakChecks.push({ asked: args.name + ' ' + args.password, resolve, reject })),
+                  };
+                  window.__TAURI__.core.invoke = (command, args) => (answers[command] ?? (() => invoke(command, args)))(args);
+                })();
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.locator("#providers-add").click()
+            page.locator("#provider-types button").first().click()
+            page.locator("#token-input").fill("kGq7XnL2cVb9WmR4tYp8sZ1aD6fH3jK5eQ0uI2oP7lN9xC4vB8mT1rE6yU3wA5sD")
+            page.locator("#token-add").click()
+            page.locator("#providers-next").click()
+            assertThat(page.locator("#deployments .deployment-open")).hasCount(2)
+            page.locator("#deployments .deployment-open").first().click()
+            test(page)
+        }
+    }
+
+    private fun Page.checks() = evaluate("() => window.__sakChecks.map((check) => check.asked).join(', ')").toString()
+
+    // longer than the page waits for the last key
+    private fun Page.type(password: String) {
+        locator("#password-input").fill(password)
+        waitForTimeout(700.0)
+    }
+
+    @Test
+    fun `one password is checked at a time, then only the newest`() {
+        passwords { page ->
+            page.type("first")
+            page.type("second")
+            page.type("third")
+            check(page.checks() == "alpha first") { page.checks() }
+            page.evaluate("() => window.__sakChecks[0].resolve(null)")
+            page.waitForFunction("() => window.__sakChecks.length === 2")
+            check(page.checks() == "alpha first, alpha third") { page.checks() }
+            // the answer for the first one is none for the third
+            assertThat(page.locator("#password-next")).isDisabled()
+            page.evaluate("() => window.__sakChecks[1].resolve(null)")
+            assertThat(page.locator("#password-next")).isEnabled()
+            assertThat(page.locator("#password-status")).hasText("The password is valid.")
+        }
+    }
+
+    @Test
+    fun `a late answer for one deployment opens no other, also with the same password`() {
+        passwords { page ->
+            page.type("the same")
+            page.locator("#password-cancel").click()
+            page.locator("#deployments .deployment-open").nth(1).click()
+            assertThat(page.locator("#password-name")).hasText("beta")
+            page.type("the same")
+            page.evaluate("() => window.__sakChecks[0].resolve(null)")
+            page.waitForFunction("() => window.__sakChecks.length === 2")
+            check(page.checks() == "alpha the same, beta the same") { page.checks() }
+            assertThat(page.locator("#password-next")).isDisabled()
+            page.evaluate("() => window.__sakChecks[1].reject(window.__sakErrors.failed)")
+            assertThat(page.locator("#password-status")).hasText("the provider did not answer")
+            assertThat(page.locator("#password-next")).isDisabled()
+        }
+    }
+
+    @Test
+    fun `a late answer for a deployment that was left enables nothing on the empty field of another`() {
+        passwords { page ->
+            page.type("of alpha")
+            page.locator("#password-cancel").click()
+            page.locator("#deployments .deployment-open").nth(1).click()
+            assertThat(page.locator("#password-name")).hasText("beta")
+            page.evaluate("() => window.__sakChecks[0].resolve(null)")
+            page.waitForTimeout(300.0)
+            assertThat(page.locator("#password-next")).isDisabled()
+            assertThat(page.locator("#password-status")).hasText("")
+        }
+    }
+
+    @Test
+    fun `the password of the environment is checked at once`() {
+        passwords("of the environment") { page ->
+            page.waitForFunction("() => window.__sakChecks.length === 1", null, Page.WaitForFunctionOptions().setTimeout(400.0))
+            check(page.checks() == "alpha of the environment") { page.checks() }
+            page.evaluate("() => window.__sakChecks[0].resolve(null)")
+            assertThat(page.locator("#password-next")).isEnabled()
+        }
+    }
+
     @Test
     fun `closing the window while a SAK instance changes asks first, and only a yes quits`() {
         browser.window().use { context ->
