@@ -2,6 +2,7 @@ package io.pelle.sak.e2e.window
 
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.Playwright
+import com.microsoft.playwright.assertions.LocatorAssertions
 import com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat
 import io.pelle.sak.e2e.util.BACKUP_UI
 import io.pelle.sak.e2e.util.backupFixtures
@@ -88,6 +89,76 @@ class SakbackupWindowTest {
             check(page.evaluate("() => { const f = document.getElementById('run-file'); return f.scrollWidth > f.clientWidth; }") == true) { "the path is not cut" }
             assertThat(page.locator("#run-close")).isInViewport()
             page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("build/sakbackup-run-long-path.png")))
+        }
+    }
+
+    @Test
+    fun `what a run skipped and a long failure scroll on their own and the button stays in the window`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                ({
+                  run_backup: ({ onEvent }) => new Promise((resolve, reject) => {
+                    window.__sakRun = {
+                      skips: (message) => onEvent.onmessage({ kind: 'skipped', message }),
+                      fail: (message) => reject({ errors: [{ code: 'app.failed', message }] }),
+                    };
+                  }),
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.backUp()
+            page.waitForFunction("() => window.__sakRun")
+            val list = page.locator("#run-skipped")
+            assertThat(list).isHidden()
+            page.evaluate("() => { for (let i = 1; i <= 200; i++) window.__sakRun.skips('/home/anna/folder/' + i + '.key could not be read'); }")
+            assertThat(list.locator("li")).hasCount(200)
+            assertThat(list).hasAttribute("aria-label", "What was skipped")
+
+            fun fits(what: String) {
+                assertThat(page.locator("#run-close")).isInViewport(LocatorAssertions.IsInViewportOptions().setRatio(1.0))
+                val over = "() => { const m = document.querySelector('.shell-main'); return m.scrollHeight - m.clientHeight; }"
+                check(page.evaluate(over).toString().toInt() <= 1) { "$what: the page scrolls" }
+            }
+            fits("skipped")
+            check(list.evaluate("(l) => l.scrollHeight > l.clientHeight") == true) { "the list does not scroll" }
+            // it follows the newest one
+            assertThat(list.locator("li").last()).isInViewport()
+            page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("build/sakbackup-run-skipped.png")))
+
+            // with the keyboard to the first one, where another one does not move it
+            list.focus()
+            page.keyboard().press("Home")
+            page.waitForFunction("() => document.getElementById('run-skipped').scrollTop === 0")
+            page.evaluate("() => window.__sakRun.skips('/home/anna/one more.key')")
+            assertThat(list.locator("li")).hasCount(201)
+            check(list.evaluate("(l) => l.scrollTop") == 0) { "the list moved away from what is read" }
+
+            // a failure with many lines, above the list
+            page.evaluate("() => window.__sakRun.fail(Array.from({ length: 80 }, (_, i) => 'line ' + i).join('\\n'))")
+            val status = page.locator("#run-status")
+            assertThat(status).containsText("line 79")
+            check(status.evaluate("(s) => s.scrollHeight > s.clientHeight") == true) { "the failure does not scroll" }
+            // it looks like more than it shows, and scrolls with the keyboard
+            assertThat(status).hasAttribute("tabindex", "0")
+            assertThat(status).hasCSS("border-top-style", "solid")
+            status.focus()
+            page.keyboard().press("End")
+            page.waitForFunction("() => { const s = document.getElementById('run-status'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 1; }")
+            assertThat(list).isVisible()
+            fits("failed")
+            page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("build/sakbackup-run-failed.png")))
+
+            // a short one is a line, no box; nothing of the run before is left
+            page.locator("#run-close").click()
+            page.backUp()
+            assertThat(page.locator("#run-status")).hasText("Starting restic…")
+            page.evaluate("() => window.__sakRun.fail('no space left')")
+            assertThat(status).hasText("The backup failed: no space left")
+            assertThat(status).not().hasAttribute("tabindex", "0")
+            assertThat(status).hasCSS("border-top-style", "none")
+            assertThat(list).isHidden()
         }
     }
 

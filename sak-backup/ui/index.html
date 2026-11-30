@@ -106,7 +106,8 @@
             <!-- how far the run is, changed each second: not read out, the bar says it (run-status says the start and the end) -->
             <p class="hint" id="run-numbers" hidden></p>
             <p class="hint run-file" id="run-file" hidden></p>
-            <ul class="run-skipped" id="run-skipped"></ul>
+            <!-- it scrolls on its own, also with the keyboard: the button below stays in sight -->
+            <ul class="run-skipped" id="run-skipped" tabindex="0"></ul>
             <div class="form-buttons">
               <button type="button" class="btn btn-outline-secondary" id="run-close"></button>
             </div>

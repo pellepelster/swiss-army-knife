@@ -325,10 +325,41 @@
   background: var(--sak-accent);
 }
 
-/* the paths a run skipped, each with why: muted, the line above them says what went wrong */
+/* the run is as high as the window, not as what it says: only what can be long scrolls, so its
+   button stays in sight */
+#page-run,
+#page-run > .run-page {
+  min-height: 0;
+}
+
+/* the text of a failure, e.g. of restic, can have many lines */
+#run-status.status-failed {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  user-select: text;
+}
+
+/* what scrolls on the page of the run is a box, so it does not look like all there is */
+#run-status.run-long,
 .run-skipped {
+  padding: var(--sak-space-2) var(--sak-space-3);
+  border: 1px solid var(--sak-line);
+  border-radius: var(--sak-radius);
+  background: var(--sak-surface);
+}
+
+/* the paths a run skipped, each with why: muted, the line above them says what went wrong. It takes
+   the height that is left; in a low window a few lines, and the page scrolls */
+.run-skipped {
+  flex: 0 1 auto;
+  min-height: 6rem;
+  overflow-y: auto;
   margin: 0;
-  padding-left: var(--sak-space-4);
+  padding-left: var(--sak-space-5);
+  user-select: text;
   color: var(--sak-muted);
   font-family: var(--sak-font-mono);
   font-size: var(--sak-text-sm);

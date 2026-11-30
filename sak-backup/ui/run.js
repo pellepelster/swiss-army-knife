@@ -28,6 +28,24 @@ const file = $('run-file');
 const skipped = $('run-skipped');
 const close = $('run-close');
 
+// a failure that does not fit is a box that scrolls, also with the keyboard (style.css: .run-long);
+// its size changes with its text and when the page shows
+new ResizeObserver(() => {
+  const long = status.scrollHeight > status.clientHeight + 1;
+  status.classList.toggle('run-long', long);
+  if (long) status.tabIndex = 0;
+  else status.removeAttribute('tabindex');
+}).observe(status);
+
+// another path that was skipped; the list follows it unless the user scrolled up to read
+function addSkipped(message) {
+  const atEnd = skipped.scrollHeight - skipped.scrollTop - skipped.clientHeight < 4;
+  const line = document.createElement('li');
+  line.textContent = message;
+  skipped.append(line);
+  if (atEnd) skipped.scrollTop = skipped.scrollHeight;
+}
+
 let shell = null;
 // the backup plan whose run the page shows, the name of its repository and what the run does,
 // 'backup' or 'restore', and whose it is (shell.user); and whether restic runs for it. It goes on
@@ -142,6 +160,7 @@ export function showRun() {
   const title = shown.kind === 'restore' ? 'ui.plans.restore_title' : 'ui.plans.run_title';
   shell.title(text(title, { name: shown.plan.name, repository: shown.repository }));
   shell.toolbar();
+  skipped.setAttribute('aria-label', text('ui.plans.run_skipped_label'));
   shell.page('page-run');
 }
 
@@ -192,9 +211,7 @@ async function run(password, init, remember) {
       numbers.hidden = true;
       setStatus(status, text('ui.plans.run_expiring'));
     } else if (event.kind === 'skipped') {
-      const line = document.createElement('li');
-      line.textContent = text('common.run.skipped', { message: event.message });
-      skipped.append(line);
+      addSkipped(text('common.run.skipped', { message: event.message }));
     }
   };
   try {
