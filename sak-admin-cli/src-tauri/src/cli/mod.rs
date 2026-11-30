@@ -19,6 +19,7 @@ use crate::core::APP;
 use crate::core::backup;
 use crate::core::checks::{self, CheckEvent, ProviderTokensCheck};
 use crate::core::container::ContainerRuntime;
+use crate::core::deployments::model::DnsMode;
 use crate::core::deployments::{
     ADMIN_EMAIL_VARIABLE, AcmeCa, DEFAULT_SMTP_PORT, DEFAULT_SMTP_STARTTLS, DeploymentEvent,
     DeploymentManager, DeploymentRequest, Intent, LOCATION_VARIABLE, LOCATIONS, NAME_VARIABLE,
@@ -37,7 +38,6 @@ use log::*;
 use mail::*;
 use rust_i18n::t;
 use sak_cloud::hetzner::api::Location;
-use sak_cloud::hetzner::deployment::DnsMode;
 use sak_desktop_shared::update;
 use secrets::*;
 use server::*;

@@ -1,16 +1,17 @@
 //! the discovery of deployments against the real api: an ssh key and a firewall labeled
-//! with a name make a deployment whose volume, addresses and server are missing
+//! with a name make a deployment whose volume, addresses and server are missing. Only
+//! `admin-cli:test:e2e` runs it, without `HCLOUD_TOKEN` it skips itself
 
+// the resources of the tests and their cleanup, as the live tests of sak-cloud have them
+#[path = "../../../../../cloud/tests/support/mod.rs"]
 mod support;
 
-use sak_cloud::api::{DiffStatus, LookupProviders, Provisioner};
-use sak_cloud::hetzner::NAME_LABEL;
-use sak_cloud::hetzner::deployment::{
-    DeploymentStatus, RESOURCE_PREFIX, ResourceKind, discover, state,
+use crate::core::deployments::model::{
+    DeploymentStatus, NAME_LABEL, RESOURCE_PREFIX, ResourceKind, discover, provider, state,
 };
+use sak_cloud::api::{DiffStatus, LookupProviders, Provisioner};
 use sak_cloud::hetzner::firewall::{HetznerFirewall, inbound_icmp};
 use sak_cloud::hetzner::ssh_key::HetznerSshKey;
-use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 use support::HetznerTest;
 
 const PUBLIC_KEY: &str =
@@ -25,7 +26,7 @@ async fn discovers_a_deployment_by_its_name_label() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provider = HetznerProviderRuntime::from_api(hetzner.api.clone());
+            let provider = provider(hetzner.api.clone());
             let context = LookupProviders::new();
             let labels = hetzner.labels_with(&[(NAME_LABEL, &name)]);
             // the cloud names of a deployment, sak-<name>

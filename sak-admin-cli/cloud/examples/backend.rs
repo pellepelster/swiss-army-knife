@@ -5,6 +5,7 @@
 //!     HCLOUD_TOKEN=... cargo run --example backend -- --apply
 
 use sak_cloud::api::{Resource, diff};
+use sak_cloud::hetzner::ManagedLabels;
 use sak_cloud::hetzner::api::{HetznerApi, ListQuery, Location, ServerType};
 use sak_cloud::hetzner::firewall::{HetznerFirewall, inbound_icmp, inbound_tcp};
 use sak_cloud::hetzner::primary_ip::HetznerPrimaryIp;
@@ -38,7 +39,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .list(&ListQuery::new())
         .await
         .map_err(|error| format!("hetzner provider 'default': {error}"))?;
-    let hetzner = HetznerProviderRuntime::from_api(api);
+    let hetzner = HetznerProviderRuntime::from_api(
+        api,
+        ManagedLabels {
+            ssh_keys: "example.com/ssh-keys",
+            user_data: "example.com/user-data",
+        },
+    );
 
     let labels: BTreeMap<String, String> = [("app".to_string(), "sak".to_string())].into();
     let key = HetznerSshKey::new("sak-admin", &public_key).with_labels(labels.clone());

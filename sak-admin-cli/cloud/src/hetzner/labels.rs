@@ -323,7 +323,7 @@ mod tests {
         // a chunk sequence as add writes it is joined
         let long = "x".repeat(100);
         let mut written = HetznerLabels::new();
-        written.add("sak.pelle.io/long", &long).unwrap();
-        assert_eq!(written.labels()["sak.pelle.io/long"], long);
+        written.add("example.com/long", &long).unwrap();
+        assert_eq!(written.labels()["example.com/long"], long);
     }
 }

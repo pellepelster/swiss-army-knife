@@ -1,17 +1,19 @@
 //! the deployments of a project, found by the name label on their resources; their dns records
 //! tell the root domain and the dns mode
 
-use crate::api::{Labels, Result};
-use crate::hetzner::api::{HetznerApi, ListQuery, Location};
-use crate::hetzner::deployment::ResourceKind;
-use crate::hetzner::deployment::spec::{IPV4_SUFFIX, IPV6_SUFFIX};
-use crate::hetzner::deployment::{DATA_VOLUME_SUFFIX, DnsMode, RESOURCE_PREFIX, frontend_host};
-use crate::hetzner::firewall::HetznerFirewallRuntime;
-use crate::hetzner::primary_ip::HetznerPrimaryIpRuntime;
-use crate::hetzner::server::HetznerServerRuntime;
-use crate::hetzner::ssh_key::HetznerSshKeyRuntime;
-use crate::hetzner::volume::HetznerVolumeRuntime;
-use crate::hetzner::{NAME_LABEL, VERSION_LABEL};
+use crate::core::deployments::model::ResourceKind;
+use crate::core::deployments::model::spec::{IPV4_SUFFIX, IPV6_SUFFIX};
+use crate::core::deployments::model::{
+    DATA_VOLUME_SUFFIX, DnsMode, RESOURCE_PREFIX, frontend_host,
+};
+use crate::core::deployments::model::{NAME_LABEL, VERSION_LABEL};
+use sak_cloud::api::{Labels, Result};
+use sak_cloud::hetzner::api::{HetznerApi, ListQuery, Location};
+use sak_cloud::hetzner::firewall::HetznerFirewallRuntime;
+use sak_cloud::hetzner::primary_ip::HetznerPrimaryIpRuntime;
+use sak_cloud::hetzner::server::HetznerServerRuntime;
+use sak_cloud::hetzner::ssh_key::HetznerSshKeyRuntime;
+use sak_cloud::hetzner::volume::HetznerVolumeRuntime;
 use std::collections::BTreeMap;
 
 /// the resources of a deployment in the cloud: the resources with its name label
@@ -258,10 +260,10 @@ fn of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hetzner::api::{Location, ServerType};
-    use crate::hetzner::deployment::fixtures::*;
-    use crate::hetzner::deployment::*;
-    use crate::hetzner::test_support::mock_api_all;
+    use crate::core::deployments::model::fixtures::*;
+    use crate::core::deployments::model::*;
+    use sak_cloud::hetzner::api::{Location, ServerType};
+    use sak_cloud::hetzner::test_support::mock_api_all;
 
     #[tokio::test]
     async fn a_second_server_is_left_out_listed_and_its_labels_count() {
@@ -293,23 +295,22 @@ mod tests {
             labels.get("sak.pelle.io/password-hash") == Some(&"another".to_string())
         }));
 
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let listed = state(&provider, alpha).await;
         assert!(
             listed
                 .resources
                 .iter()
                 .any(|resource| resource.name == "sak-alpha-2"
-                    && resource.status == Some(crate::api::DiffStatus::Duplicate))
+                    && resource.status == Some(sak_cloud::api::DiffStatus::Duplicate))
         );
         assert_ne!(listed.status, DeploymentStatus::Ok);
     }
-    use crate::providers::hetzner::HetznerProviderRuntime;
     use serde_json::json;
 
     #[tokio::test]
     async fn the_records_of_a_deployment_tell_its_root_domain_and_dns_mode() {
-        use crate::hetzner::dns_zone::provisioner_tests::{rrset, zone};
+        use sak_cloud::hetzner::test_support::{rrset, zone};
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, ResponseTemplate};
         let alpha = json!({ NAME_LABEL: "alpha" });
@@ -332,7 +333,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/zones/pelle.io/rrsets"))
             .respond_with(ResponseTemplate::new(200).set_body_json(
-                crate::hetzner::test_support::page(
+                sak_cloud::hetzner::test_support::page(
                     "rrsets",
                     vec![
                         rrset(1, "@", alpha.clone()),
@@ -397,10 +398,10 @@ mod tests {
             ]
         );
 
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let listed = state(&provider, alpha).await;
         assert_eq!(listed.error, None);
-        let statuses: Vec<(ResourceKind, &str, Option<crate::api::DiffStatus>)> = listed
+        let statuses: Vec<(ResourceKind, &str, Option<sak_cloud::api::DiffStatus>)> = listed
             .resources
             .iter()
             .filter(|resource| {
@@ -411,7 +412,7 @@ mod tests {
             })
             .map(|resource| (resource.kind, resource.name.as_str(), resource.status))
             .collect();
-        use crate::api::DiffStatus::{Duplicate, Missing, UpToDate};
+        use sak_cloud::api::DiffStatus::{Duplicate, Missing, UpToDate};
         assert_eq!(
             statuses,
             vec![
@@ -467,7 +468,7 @@ mod tests {
         assert_eq!(server.server_type, ServerType::unknown);
         assert_eq!(server.location, Location::unknown);
 
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let alpha = state(&provider, &deployments[0]).await;
         assert_eq!(alpha.error, None);
         let changes: Vec<&String> = alpha
@@ -486,13 +487,13 @@ mod tests {
 
     #[test]
     fn the_location_of_a_deployment_is_its_servers_else_its_volumes_else_its_addresses() {
-        let volume: crate::hetzner::api::volumes::Volume = serde_json::from_value(json!({
+        let volume: sak_cloud::hetzner::api::volumes::Volume = serde_json::from_value(json!({
             "id": 3, "name": "sak-alpha-data", "format": "ext4", "linux_device": "/dev/x", "size": 16,
             "protection": { "delete": true }, "server": null, "status": "available",
             "location": { "id": 2, "name": "nbg1" }, "labels": {}
         }))
         .unwrap();
-        let ip = |location: &str| -> crate::hetzner::api::primary_ips::PrimaryIp {
+        let ip = |location: &str| -> sak_cloud::hetzner::api::primary_ips::PrimaryIp {
             serde_json::from_value(json!({
                 "id": 11, "name": "sak-alpha-ipv4", "ip": "1.2.3.4", "type": "ipv4", "assignee_id": null,
                 "assignee_type": "unassigned", "auto_delete": false, "protection": { "delete": true },

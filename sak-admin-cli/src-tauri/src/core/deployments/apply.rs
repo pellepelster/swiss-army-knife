@@ -271,7 +271,7 @@ impl DeploymentManager {
             .ipv4
             .as_ref()
             .and_then(|ip| ip.ip.parse::<std::net::IpAddr>().ok());
-        let api = crate::core::config::api_url(&sak_cloud::hetzner::deployment::base_domain(
+        let api = crate::core::config::api_url(&crate::core::deployments::model::base_domain(
             &prepared.spec.name,
             prepared.spec.dns_mode,
             &provisioning.root_domain,

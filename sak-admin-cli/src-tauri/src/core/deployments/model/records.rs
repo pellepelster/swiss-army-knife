@@ -1,13 +1,13 @@
 //! the dns records of a deployment in the zones of the project: its own, those in its way and
 //! those left over
 
-use crate::api::{Labels, Lookup, Resource, Result};
-use crate::hetzner::NAME_LABEL;
-use crate::hetzner::api::zones::RRType;
-use crate::hetzner::deployment::DeploymentSpec;
-use crate::hetzner::dns_record::{HetznerDnsRecord, HetznerDnsRecordLookup};
-use crate::hetzner::dns_zone::{HetznerDnsZoneListing, HetznerDnsZoneLookup};
-use crate::providers::hetzner::HetznerProviderRuntime;
+use crate::core::deployments::model::DeploymentSpec;
+use crate::core::deployments::model::NAME_LABEL;
+use sak_cloud::api::{Labels, Lookup, Resource, Result};
+use sak_cloud::hetzner::api::zones::RRType;
+use sak_cloud::hetzner::dns_record::{HetznerDnsRecord, HetznerDnsRecordLookup};
+use sak_cloud::hetzner::dns_zone::{HetznerDnsZoneListing, HetznerDnsZoneLookup};
+use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 
 /// a dns record of a deployment, found by its name label in a zone of the project
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,25 +114,24 @@ pub async fn remove_records(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{Labels, Lookup};
-    use crate::hetzner::api::zones::RRType;
-    use crate::hetzner::api::{Location, ServerType};
-    use crate::hetzner::deployment::fixtures::*;
-    use crate::hetzner::deployment::*;
-    use crate::hetzner::dns_record::HetznerDnsRecordLookup;
-    use crate::hetzner::dns_zone::{HetznerDnsZoneListing, HetznerDnsZoneLookup};
-    use crate::hetzner::{NAME_LABEL, PASSWORD_HASH_LABEL};
-    use crate::providers::hetzner::HetznerProviderRuntime;
+    use crate::core::deployments::model::fixtures::*;
+    use crate::core::deployments::model::*;
+    use crate::core::deployments::model::{NAME_LABEL, PASSWORD_HASH_LABEL};
+    use sak_cloud::api::{Labels, Lookup};
+    use sak_cloud::hetzner::api::zones::RRType;
+    use sak_cloud::hetzner::api::{Location, ServerType};
+    use sak_cloud::hetzner::dns_record::HetznerDnsRecordLookup;
+    use sak_cloud::hetzner::dns_zone::{HetznerDnsZoneListing, HetznerDnsZoneLookup};
     use serde_json::json;
 
     /// the zone pelle.io with rrsets of the given name, type and labels
     fn zone_with(rrsets: &[(&str, &str, Labels)]) -> Vec<HetznerDnsZoneListing> {
         vec![HetznerDnsZoneListing {
-            zone: crate::hetzner::dns_zone::HetznerDnsZoneRuntime {
+            zone: sak_cloud::hetzner::dns_zone::HetznerDnsZoneRuntime {
                 id: 1,
                 name: "pelle.io".to_string(),
                 ttl: 3600,
-                status: crate::hetzner::api::zones::ZoneStatus::Ok,
+                status: sak_cloud::hetzner::api::zones::ZoneStatus::Ok,
                 nameservers: vec![],
                 delete_protected: false,
                 labels: Labels::new(),
@@ -247,7 +246,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_records_of_a_deployment_are_those_with_its_name_label() {
-        use crate::hetzner::dns_zone::provisioner_tests::{mock_zones, rrset, zone};
+        use sak_cloud::hetzner::test_support::{mock_zones, rrset, zone};
         let (_server, api) = mock_zones(&[
             (
                 zone(1, "pelle.io", json!({})),
@@ -263,7 +262,7 @@ mod tests {
             ),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
         let listings = provider.dns_zones().list_all().await.unwrap();
 
         let records = deployment_records(&listings, "alpha");

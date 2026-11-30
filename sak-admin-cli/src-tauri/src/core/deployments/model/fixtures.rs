@@ -1,10 +1,10 @@
 //! the projects and resources of the tests of the deployments, as the mock api answers them
 
-use crate::hetzner::api::{HetznerApi, Location, ServerType};
-use crate::hetzner::deployment::{DeploymentSpec, DnsMode};
-use crate::hetzner::labels::HetznerLabels;
-use crate::hetzner::test_support::mock_api_all;
-use crate::hetzner::{NAME_LABEL, SSH_KEYS_LABEL, USER_DATA_LABEL};
+use crate::core::deployments::model::{DeploymentSpec, DnsMode};
+use crate::core::deployments::model::{NAME_LABEL, SSH_KEYS_LABEL, USER_DATA_LABEL};
+use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
+use sak_cloud::hetzner::labels::HetznerLabels;
+use sak_cloud::hetzner::test_support::mock_api_all;
 use serde_json::{Value, json};
 use std::sync::Arc;
 

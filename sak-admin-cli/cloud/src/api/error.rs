@@ -20,7 +20,7 @@ pub enum Error {
 
     /// a resource of the declared name exists, but its identity labels show that it belongs
     /// to someone else; it stays as it is
-    #[error("{resource} exists and does not belong to this deployment: {reason}")]
+    #[error("{resource} exists and does not belong to this owner: {reason}")]
     NotOwned { resource: String, reason: String },
 
     /// the `changes` need a destroy and a new create of the resource, but it is not

@@ -16,7 +16,7 @@ pub enum Location {
     ash,
     hil,
     sin,
-    /// one this sakadmin does not know yet: read, never compared and never asked for
+    /// one this crate does not know yet: read, never compared and never asked for
     #[serde(other)]
     unknown,
 }
@@ -57,7 +57,7 @@ pub enum ServerType {
     ccx43,
     ccx53,
     ccx63,
-    /// one this sakadmin does not know yet (a type Hetzner added or retired): read, never compared
+    /// one this crate does not know yet (a type Hetzner added or retired): read, never compared
     /// and never asked for
     #[serde(other)]
     unknown,
@@ -236,7 +236,7 @@ mod tests {
         let query = ListQuery::name("backend")
             .label("env", "prod")
             .label("app", "sak")
-            .label_exists("sak.pelle.io/name");
+            .label_exists("example.com/name");
 
         assert_eq!(
             query.params(2, 50),
@@ -246,7 +246,7 @@ mod tests {
                 ("name".to_string(), "backend".to_string()),
                 (
                     "label_selector".to_string(),
-                    "env==prod,app==sak,sak.pelle.io/name".to_string()
+                    "env==prod,app==sak,example.com/name".to_string()
                 ),
             ]
         );

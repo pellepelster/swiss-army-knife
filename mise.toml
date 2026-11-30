@@ -796,7 +796,7 @@ description = "Run the frontend unit tests"
 dir = "{{config_root}}"
 run = "./gradlew :sak-frontend:npmTest"
 
-# sakadmin and sak-cloud (sak-admin-cli/cloud/), without sakadmin's modules named integration, and the
+# sakadmin and sak-cloud (sak-admin-cli/cloud/), without sakadmin's modules named integration or e2e, and the
 # other desktop crates, sak-desktop-shared and sakbackup
 [tasks."admin-cli:test:unit"]
 description = "Run the cli unit tests"
@@ -804,7 +804,7 @@ depends = ["desktop:ui"]
 dir = "{{config_root}}/sak-admin-cli"
 run = """
 set -e
-(cd src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/::integration::/)')
+(cd src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/::(integration|e2e)::/)')
 (cd cloud && cargo nextest run --locked --no-fail-fast -E 'kind(lib)')
 (cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast)
 # all but the commands of the window builds without tauri (DESKTOP-6)
@@ -855,7 +855,7 @@ dir = "{{config_root}}"
 run = "./gradlew :sak-e2e:e2eLocal"
 
 # in the Hetzner Cloud project of HCLOUD_TOKEN, real servers (test-<id>), slow and not free: sak-cloud
-# against the api, then sak-e2e with two deployments of sakadmin (sak-e2e/README.md). HCLOUD_TOKEN from
+# and the modules of sakadmin named e2e against the api, then sak-e2e with two deployments of sakadmin (sak-e2e/README.md). HCLOUD_TOKEN from
 # pass unless set; gradle reads the secrets of sak-e2e itself. The deployments run SAK_DOCKER_IMAGE_TAG,
 # <VERSION>-rc unless set, which outside of CI the task builds and pushes first
 [tasks."admin-cli:test:e2e"]
@@ -880,6 +880,7 @@ fi
 export SAK_DOCKER_IMAGE_TAG="${SAK_DOCKER_IMAGE_TAG:-${VERSION}-rc}"
 # one at a time: the tests share their ssh key and names
 (cd sak-admin-cli/cloud && cargo nextest run --locked --no-fail-fast --test-threads 1 -E 'kind(test)')
+(cd sak-admin-cli/src-tauri && cargo nextest run --locked --no-fail-fast --test-threads 1 -E 'test(/::e2e::/)')
 ./gradlew :sak-e2e:e2eIntegration --console=plain
 """
 

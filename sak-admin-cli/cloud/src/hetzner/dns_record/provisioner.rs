@@ -9,7 +9,7 @@ use crate::hetzner::api::zones::{RRSetCreate, RRSetUpdate, Record};
 use crate::hetzner::dns_record::{
     HetznerDnsRecord, HetznerDnsRecordLookup, HetznerDnsRecordRuntime, RecordValue,
 };
-use crate::hetzner::hetzner_label_diff;
+use crate::hetzner::{ManagedLabels, hetzner_label_diff};
 use async_trait::async_trait;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,11 +17,12 @@ use tracing::info;
 
 pub struct HetznerDnsRecordProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerDnsRecordProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerDnsRecordProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerDnsRecordProvisioner { api, managed }
     }
 
     /// the record set of the lookup; `NotOwned` when it lacks an identity label of the lookup
@@ -145,7 +146,7 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
             }
         }
 
-        changes.extend(hetzner_label_diff(resource, &runtime));
+        changes.extend(hetzner_label_diff(resource, &runtime, &self.managed));
 
         Ok(ResourceDiff::from_changes(resource, changes))
     }
@@ -232,14 +233,16 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
 mod tests {
     use super::*;
     use crate::api::{DiffStatus, LookupProviders};
-    use crate::hetzner::NAME_LABEL;
     use crate::hetzner::api::Backoff;
     use crate::hetzner::dns_zone::{HetznerDnsZoneLookup, HetznerDnsZoneProvisioner};
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::labels;
     use serde_json::{Value, json};
     use std::time::Duration;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const NAME_LABEL: &str = "example.com/name";
 
     fn rrset(values: &[&str], ttl: Option<u64>) -> Value {
         let records: Vec<Value> = values
@@ -278,8 +281,9 @@ mod tests {
     }
 
     fn context(api: &Arc<HetznerApi>) -> LookupProviders {
-        LookupProviders::new()
-            .with::<HetznerDnsZoneLookup, _>(Arc::new(HetznerDnsZoneProvisioner::new(api.clone())))
+        LookupProviders::new().with::<HetznerDnsZoneLookup, _>(Arc::new(
+            HetznerDnsZoneProvisioner::new(api.clone(), MANAGED),
+        ))
     }
 
     fn resource(values: &[&str]) -> HetznerDnsRecord {
@@ -294,7 +298,7 @@ mod tests {
     #[tokio::test]
     async fn diff_of_a_missing_record_and_of_a_missing_zone() {
         let (_server, api) = mock(None).await;
-        let provisioner = HetznerDnsRecordProvisioner::new(api.clone());
+        let provisioner = HetznerDnsRecordProvisioner::new(api.clone(), MANAGED);
 
         let diff = provisioner
             .diff(&resource(&["203.0.113.1"]), &context(&api))
@@ -311,10 +315,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_record_of_the_user_or_another_deployment_is_never_taken_over() {
+    async fn a_record_of_the_user_or_another_owner_is_never_taken_over() {
         // the rrset of the mock has no name label: it belongs to the user
         let (_server, api) = mock(Some(rrset(&["203.0.113.1"], None))).await;
-        let provisioner = HetznerDnsRecordProvisioner::new(api.clone());
+        let provisioner = HetznerDnsRecordProvisioner::new(api.clone(), MANAGED);
         let ours = resource(&["203.0.113.9"]).with_identity(labels(&[(NAME_LABEL, "alpha")]));
 
         // the lookup, the diff and the apply all refuse it; the mock has no route for a
@@ -329,7 +333,7 @@ mod tests {
         ] {
             assert!(
                 matches!(&error, Some(Error::NotOwned { resource, reason })
-                    if resource == "dns record 'www.example.de/A'" && reason == "it has no label 'sak.pelle.io/name'"),
+                    if resource == "dns record 'www.example.de/A'" && reason == "it has no label 'example.com/name'"),
                 "{error:?}"
             );
         }
@@ -337,7 +341,7 @@ mod tests {
         let mut theirs = rrset(&["203.0.113.1"], None);
         theirs["labels"] = json!({ NAME_LABEL: "beta" });
         let (_server, api) = mock(Some(theirs)).await;
-        let provisioner = HetznerDnsRecordProvisioner::new(api.clone());
+        let provisioner = HetznerDnsRecordProvisioner::new(api.clone(), MANAGED);
         assert!(matches!(
             provisioner.apply(&ours, &context(&api)).await,
             Err(Error::NotOwned { .. })
@@ -355,7 +359,7 @@ mod tests {
     #[tokio::test]
     async fn values_compare_as_sets_and_the_ttl_only_when_declared() {
         let (_server, api) = mock(Some(rrset(&["203.0.113.1", "203.0.113.2"], Some(300)))).await;
-        let provisioner = HetznerDnsRecordProvisioner::new(api.clone());
+        let provisioner = HetznerDnsRecordProvisioner::new(api.clone(), MANAGED);
 
         let diff = provisioner
             .diff(&resource(&["203.0.113.2", "203.0.113.1"]), &context(&api))

@@ -6,9 +6,11 @@ use crate::core::encoding::{random, random_hex};
 use ed25519_dalek::SigningKey;
 use rust_i18n::t;
 use sak_cloud::api::Labels;
-use sak_cloud::hetzner::TOKEN_CHECK_LABEL;
 use sak_cloud::hetzner::api::ssh_keys::SshKeyCreate;
 use sak_cloud::hetzner::api::{ApiError, ErrorCode, HetznerApi, ListQuery};
+
+/// on the ssh key a check creates and deletes; the next check removes a key a check left
+const TOKEN_CHECK_LABEL: &str = "sak.pelle.io/token-check";
 
 /// a read only token can list but not create, so the check creates an ssh key (free) and deletes
 /// it at once. Its label `sak.pelle.io/token-check` lets the next check find and remove a key a

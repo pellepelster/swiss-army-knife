@@ -1,4 +1,5 @@
 use crate::api::{DiffItem, Labels, Resource, Result};
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::firewalls::{
     FirewallCreate, FirewallResource, FirewallRule, FirewallUpdate,
 };
@@ -13,11 +14,12 @@ use tracing::info;
 
 pub struct HetznerFirewallProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerFirewallProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerFirewallProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerFirewallProvisioner { api, managed }
     }
 }
 
@@ -51,6 +53,10 @@ fn selectors_text(selectors: &BTreeSet<String>) -> String {
 impl HetznerKind for HetznerFirewallProvisioner {
     type Resource = HetznerFirewall;
     type Runtime = HetznerFirewallRuntime;
+
+    fn managed_labels(&self) -> &ManagedLabels {
+        &self.managed
+    }
 
     async fn fetch(&self, name: &str) -> Result<Option<HetznerFirewallRuntime>> {
         match self.api.firewalls().get_by_name(name).await? {
@@ -170,6 +176,7 @@ mod tests {
     use super::*;
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::firewall::resource::{inbound_icmp, inbound_tcp};
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, mock_api};
     use serde_json::{Value, json};
 
@@ -192,7 +199,7 @@ mod tests {
         firewalls: Vec<Value>,
     ) -> (wiremock::MockServer, HetznerFirewallProvisioner) {
         let (server, api) = mock_api("firewalls", firewalls).await;
-        (server, HetznerFirewallProvisioner::new(api))
+        (server, HetznerFirewallProvisioner::new(api, MANAGED))
     }
 
     #[tokio::test]

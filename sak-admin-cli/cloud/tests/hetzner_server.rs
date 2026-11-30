@@ -13,7 +13,7 @@ use sak_cloud::hetzner::server::{HetznerServer, HetznerServerProvisioner, UserDa
 use sak_cloud::hetzner::ssh_key::{HetznerSshKey, HetznerSshKeyLookup, HetznerSshKeyProvisioner};
 use sak_cloud::hetzner::volume::{HetznerVolume, HetznerVolumeLookup, HetznerVolumeProvisioner};
 use std::sync::Arc;
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 const KEY_1: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE+u0dEVRZDzzp4E1teCqF49r8ig3YEk8eaPqNWfDcPb pelle@fry";
@@ -32,10 +32,10 @@ async fn server_flow() {
             let location = hetzner.location();
             let server_type = hetzner.server_type();
             let api = hetzner.api.clone();
-            let ssh_keys = Arc::new(HetznerSshKeyProvisioner::new(api.clone()));
-            let volumes = Arc::new(HetznerVolumeProvisioner::new(api.clone()));
-            let ips = Arc::new(HetznerPrimaryIpProvisioner::new(api.clone()));
-            let servers = HetznerServerProvisioner::new(api.clone());
+            let ssh_keys = Arc::new(HetznerSshKeyProvisioner::new(api.clone(), MANAGED));
+            let volumes = Arc::new(HetznerVolumeProvisioner::new(api.clone(), MANAGED));
+            let ips = Arc::new(HetznerPrimaryIpProvisioner::new(api.clone(), MANAGED));
+            let servers = HetznerServerProvisioner::new(api.clone(), MANAGED);
             let context = LookupProviders::new()
                 .with::<HetznerSshKeyLookup, _>(ssh_keys.clone())
                 .with::<HetznerVolumeLookup, _>(volumes.clone())

@@ -1,23 +1,25 @@
 //! the resources of a deployment as a deploy declares them, and the spec an existing deployment
 //! tells, to compare it
 
-use crate::api::{Error, Labels, Registry, Resource, ResourceDiff, Result};
-use crate::hetzner::api::zones::RRType;
-use crate::hetzner::api::{Location, ServerType};
-use crate::hetzner::deployment::{AcmeCa, DiscoveredDeployment, DnsMode, UserMode};
-use crate::hetzner::dns_record::{HetznerDnsRecord, RecordValue};
-use crate::hetzner::dns_zone::HetznerDnsZoneLookup;
-use crate::hetzner::firewall::{HetznerFirewall, inbound_icmp, inbound_tcp};
-use crate::hetzner::labels::HetznerLabels;
-use crate::hetzner::primary_ip::HetznerPrimaryIp;
-use crate::hetzner::server::{HetznerServer, UserData};
-use crate::hetzner::ssh_key::HetznerSshKey;
-use crate::hetzner::volume::HetznerVolume;
-use crate::hetzner::{NAME_LABEL, PASSWORD_HASH_LABEL, USER_DATA_LABEL, VERSION_LABEL};
-use crate::providers::hetzner::HetznerProviderRuntime;
+use crate::core::deployments::model::{AcmeCa, DiscoveredDeployment, DnsMode, UserMode};
+use crate::core::deployments::model::{
+    NAME_LABEL, PASSWORD_HASH_LABEL, USER_DATA_LABEL, VERSION_LABEL,
+};
+use sak_cloud::api::{Error, Labels, Registry, Resource, ResourceDiff, Result};
+use sak_cloud::hetzner::api::zones::RRType;
+use sak_cloud::hetzner::api::{Location, ServerType};
+use sak_cloud::hetzner::dns_record::{HetznerDnsRecord, RecordValue};
+use sak_cloud::hetzner::dns_zone::HetznerDnsZoneLookup;
+use sak_cloud::hetzner::firewall::{HetznerFirewall, inbound_icmp, inbound_tcp};
+use sak_cloud::hetzner::labels::HetznerLabels;
+use sak_cloud::hetzner::primary_ip::HetznerPrimaryIp;
+use sak_cloud::hetzner::server::{HetznerServer, UserData};
+use sak_cloud::hetzner::ssh_key::HetznerSshKey;
+use sak_cloud::hetzner::volume::HetznerVolume;
+use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 
 /// the cloud-init of a new spec; sakadmin replaces it with the cloud-init that installs the host key
-pub const USER_DATA: &str = "#cloud-config\npackage_update: true\n";
+const USER_DATA: &str = "#cloud-config\npackage_update: true\n";
 
 /// the prefix of the cloud name of every resource of a deployment, `sak-<name>`
 pub const RESOURCE_PREFIX: &str = "sak-";
@@ -30,7 +32,7 @@ pub(super) const IPV4_SUFFIX: &str = "-ipv4";
 pub(super) const IPV6_SUFFIX: &str = "-ipv6";
 
 /// the maximum length of a dns label, and so of a hostname label
-pub const DNS_LABEL_LEN: usize = 63;
+const DNS_LABEL_LEN: usize = 63;
 
 /// so that the longest cloud name, `sak-<name>-data`, is a dns label
 pub const MAX_NAME_LEN: usize = DNS_LABEL_LEN - RESOURCE_PREFIX.len() - DATA_VOLUME_SUFFIX.len();
@@ -146,6 +148,7 @@ impl DeploymentSpec {
         self
     }
 
+    #[cfg(test)]
     pub fn with_labels(mut self, labels: Labels) -> Self {
         self.labels = labels;
         self
@@ -427,15 +430,14 @@ impl ObservedSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{DiffStatus, Error, Labels, Lookup, Resource};
-    use crate::hetzner::api::{Location, ServerType};
-    use crate::hetzner::deployment::fixtures::*;
-    use crate::hetzner::deployment::*;
-    use crate::hetzner::dns_record::{HetznerDnsRecord, RecordValue};
-    use crate::hetzner::primary_ip::HetznerPrimaryIpLookup;
-    use crate::hetzner::test_support::mock_api_all;
-    use crate::hetzner::{NAME_LABEL, PASSWORD_HASH_LABEL, VERSION_LABEL};
-    use crate::providers::hetzner::HetznerProviderRuntime;
+    use crate::core::deployments::model::fixtures::*;
+    use crate::core::deployments::model::*;
+    use crate::core::deployments::model::{NAME_LABEL, PASSWORD_HASH_LABEL, VERSION_LABEL};
+    use sak_cloud::api::{DiffStatus, Error, Labels, Lookup, Resource};
+    use sak_cloud::hetzner::api::{Location, ServerType};
+    use sak_cloud::hetzner::dns_record::{HetznerDnsRecord, RecordValue};
+    use sak_cloud::hetzner::primary_ip::HetznerPrimaryIpLookup;
+    use sak_cloud::hetzner::test_support::mock_api_all;
     use serde_json::{Value, json};
 
     #[test]
@@ -466,7 +468,7 @@ mod tests {
 
     #[test]
     fn the_version_is_an_info_label_of_every_resource_and_read_back_from_them() {
-        use crate::api::Labeled;
+        use sak_cloud::api::Labeled;
         let spec = DeploymentSpec::new(
             "alpha",
             "ssh-ed25519 AAAA",
@@ -503,7 +505,7 @@ mod tests {
 
         let mut deployment = DiscoveredDeployment::new("alpha");
         assert_eq!(deployment.version(), None);
-        let key: crate::hetzner::api::ssh_keys::SshKey = serde_json::from_value(key(
+        let key: sak_cloud::hetzner::api::ssh_keys::SshKey = serde_json::from_value(key(
             7,
             "alpha",
             json!({ NAME_LABEL: "alpha", VERSION_LABEL: "0.1.1" }),
@@ -594,7 +596,7 @@ mod tests {
     #[tokio::test]
     async fn a_destroy_leaves_the_resources_of_someone_else_alone() {
         let (mock, api) = foreign_web().await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
 
         let error = web()
             .destroy_registry(&provider, DataVolume::Delete)
@@ -639,7 +641,7 @@ mod tests {
                 })
                 .collect();
             let (mock, api) = mock_api_all(&lists).await;
-            let provider = HetznerProviderRuntime::from_api(api);
+            let provider = crate::core::deployments::model::provider(api);
 
             let error = web()
                 .registry(&provider)
@@ -659,7 +661,7 @@ mod tests {
     #[tokio::test]
     async fn a_plan_stops_at_a_resource_of_someone_else_before_anything_is_created() {
         let (mock, api) = foreign_web().await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
 
         let error = web()
             .registry(&provider)
@@ -693,20 +695,20 @@ mod tests {
             )],
         )])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
         let spec = web();
 
-        let error = crate::api::LookupProvider::lookup(
+        let error = sak_cloud::api::LookupProvider::lookup(
             &*provider.ssh_keys(),
             &spec.ssh_key().as_lookup(),
-            &crate::api::LookupProviders::new(),
+            &sak_cloud::api::LookupProviders::new(),
         )
         .await
         .unwrap_err();
 
         assert_eq!(
             error.to_string(),
-            "ssh key 'sak-web' exists and does not belong to this deployment: its label 'sak.pelle.io/password-hash' has another value"
+            "ssh key 'sak-web' exists and does not belong to this owner: its label 'sak.pelle.io/password-hash' has another value"
         );
     }
 
@@ -728,7 +730,7 @@ mod tests {
             ("primary_ips", vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
 
         let error = web()
             .registry(&provider)
@@ -759,7 +761,7 @@ mod tests {
             ("primary_ips", vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
         let spec = spec(DnsMode::Domain);
         let mut planned = Vec::new();
         for data_volume in [DataVolume::Keep, DataVolume::Delete] {
@@ -818,7 +820,7 @@ mod tests {
             ("primary_ips", vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let spec = DeploymentSpec::new(
             "alpha",
             "ssh-ed25519 AAAA",

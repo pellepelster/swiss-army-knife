@@ -13,7 +13,7 @@ impl DeploymentManager {
             match provider {
                 ProviderType::Hetzner => {
                     let api = Arc::new(HetznerApi::new(&token));
-                    let runtime = HetznerProviderRuntime::from_api(api.clone());
+                    let runtime = crate::core::deployments::model::provider(api.clone());
                     let discovered = discover(&api)
                         .await
                         .map_err(|error| failed(provider, error))?;
@@ -176,7 +176,7 @@ impl DeploymentManager {
         else {
             return Err(t!("common.deployments.no_provider").to_string());
         };
-        let runtime = HetznerProviderRuntime::from_api(Arc::new(HetznerApi::new(&token)));
+        let runtime = crate::core::deployments::model::provider(Arc::new(HetznerApi::new(&token)));
         let domains = root_domains(&runtime)
             .await
             .map_err(|error| failed(provider, error))?;

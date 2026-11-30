@@ -64,8 +64,8 @@ the backup and the restore of sakadmin are `core::backup::perform_backup` and `p
 its lines and its confirmation (checked by the unit tests and the build; the run itself is in the e2e tests on
 Hetzner, which did not run). `DA-24`: all of it; `UX-13` points to the new `DESKTOP-4`, the footer is made by `update.js`,
 the icon of sakadmin's views by its `app.js`, and `$`, `invoke`, `Channel` and `element` come from `views.js`. `DA-31`: the messages of a
-failed call of the provider have the causes of the error (`with_causes`), also those of the check of a token. Left: the
-error of a deployment that can not be compared (`state` in `sak-admin-cli/cloud`) is still without them. `DA-51`: the
+failed call of the provider have the causes of the error (`with_causes`), also those of the check of a token and the
+error of a deployment that can not be compared. `DA-51`: the
 modules are split, the code only moved (compared line by line), but for the rows of a plan, which are built in
 `plan.rs` from one base row: `queries.rs`, `prepare.rs` and `apply.rs` of sakadmin's deployments; `args.rs`,
 `progress.rs` and `messages.rs` of sakbackup's command line, `runs.rs` and `progress.rs` of its core; `address.rs`,
@@ -82,7 +82,11 @@ shared crate builds without its default feature `tauri`, which `admin-cli:test:u
 along and `ExcludesUnsupported`; an update reads the plan first, so the excludes are sent to every SAK instance that
 answers them. A file of excludes is read in core with its limits (`excludes::read_file`), also for `--exclude-file`, and
 a preset is added in core (`presets::add`), only what is missing. Left: the window counts the patterns itself while
-the user types (`patternLines`).
+the user types (`patternLines`). `DA-49`: the deployments are in sakadmin (`core/deployments/model`), `sak-cloud`
+knows nothing of them. It gets the keys of the labels of a server that it keeps (`ManagedLabels`, no default); sakadmin
+gives them in one place (`model::provider`), and `model/pinned.rs` has them written out: an existing deployment has no
+changes, also with the full hashes of an older sakadmin. The tests against Hetzner did not run; the one of the
+discovery is now in `model/e2e.rs`.
 
 ## What is good
 
@@ -203,14 +207,6 @@ tell cancelled, changed since the check, `NotOwned` or `RecreateRefused` apart, 
 
 Fix: one error type per window with a code (`{message, code}` for sakadmin), and a test that lists the kinds against
 the JS that renders them, as `command_tests!` does for the invokes.
-
-#### `DA-49` The SAK deployment is modelled in the cloud library (read; whether on purpose not verified)
-
-`sak-admin-cli/cloud/src/hetzner/deployment/` (2914 lines) knows the user mode, the acme CA, the DNS mode, conflicts of
-the root domain, the label of the password hash, discovery and state; its README calls it a library that reconciles
-resources, so the domain is split between it and `core/deployments`.
-
-Fix: move it into sakadmin, or name it as a crate of its own.
 
 #### `DA-50` Half of the shared crate is sakbackup's only (read)
 
@@ -386,7 +382,7 @@ sakbackup too; the installers of linux that `tauri.conf.json` configures are bui
 
 ## Not reviewed
 
-`sak-admin-cli/cloud` beyond what the core of sakadmin uses (`DA-49`); the german texts; the windows in a running app
+`sak-admin-cli/cloud` beyond what the core of sakadmin uses; the german texts; the windows in a running app
 (only in chromium on fixtures); whether a ruleset of the repository names the jobs of `desktop-apps`; the size of the
 caches of the workflow; whether tauri's `restart()` starts an AppImage again through `$APPIMAGE`; whether the name of
 the deb's desktop file matters for the icon of the taskbar on wayland.

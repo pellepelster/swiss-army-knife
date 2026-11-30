@@ -7,8 +7,8 @@ use crate::api::{
     ApplyContext, DestroyContext, DiffContext, DiffItem, Error, Labeled, LookupContext,
     LookupProvider, Provisioner, Resource, ResourceDiff, Result,
 };
-use crate::hetzner::hetzner_label_diff;
 use crate::hetzner::lookup::{NamedLookup, NamedRuntime};
+use crate::hetzner::{ManagedLabels, hetzner_label_diff};
 use async_trait::async_trait;
 
 /// implemented by the provisioner of the kind; the blanket impl of `Provisioner` finds the resource
@@ -18,6 +18,9 @@ use async_trait::async_trait;
 pub trait HetznerKind: Send + Sync + 'static {
     type Resource: Resource<Runtime = Self::Runtime, Lookup = NamedLookup<Self::Runtime>> + Labeled;
     type Runtime: NamedRuntime;
+
+    /// the labels that are never compared (`hetzner_label_diff`)
+    fn managed_labels(&self) -> &ManagedLabels;
 
     /// the resource of the name as the api has it, before the identity check
     async fn fetch(&self, name: &str) -> Result<Option<Self::Runtime>>;
@@ -86,7 +89,11 @@ impl<K: HetznerKind> Provisioner<K::Resource> for K {
             });
         };
         let mut changes = self.compare(resource, &runtime)?;
-        changes.extend(hetzner_label_diff(resource, &runtime));
+        changes.extend(hetzner_label_diff(
+            resource,
+            &runtime,
+            self.managed_labels(),
+        ));
         Ok(ResourceDiff::from_changes(resource, changes))
     }
 

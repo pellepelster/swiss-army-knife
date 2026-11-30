@@ -12,7 +12,7 @@ use crate::hetzner::primary_ip::{HetznerPrimaryIpLookup, HetznerPrimaryIpRuntime
 use crate::hetzner::server::{HetznerServer, HetznerServerLookup, HetznerServerRuntime, UserData};
 use crate::hetzner::ssh_key::{HetznerSshKeyLookup, HetznerSshKeyRuntime};
 use crate::hetzner::volume::HetznerVolumeRuntime;
-use crate::hetzner::{SSH_KEYS_LABEL, USER_DATA_LABEL, hetzner_label_diff};
+use crate::hetzner::{ManagedLabels, hetzner_label_diff};
 use async_trait::async_trait;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ use tracing::{info, warn};
 
 pub struct HetznerServerProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 /// the resources a server is created with, resolved through the context
@@ -41,8 +42,8 @@ impl Dependencies {
 }
 
 impl HetznerServerProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerServerProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerServerProvisioner { api, managed }
     }
 
     /// the server of the name as the api has it, one it deletes included; `NotOwned` when it lacks
@@ -159,10 +160,10 @@ impl HetznerServerProvisioner {
     }
 
     /// the declared labels and the hashes of the ssh keys and the user data it is created with
-    fn labels(resource: &HetznerServer, dependencies: &Dependencies) -> Result<Labels> {
+    fn labels(&self, resource: &HetznerServer, dependencies: &Dependencies) -> Result<Labels> {
         let mut labels = HetznerLabels::new();
-        labels.add_hashed(SSH_KEYS_LABEL, &dependencies.fingerprints())?;
-        labels.add(USER_DATA_LABEL, &resource.user_data.hash())?;
+        labels.add_hashed(self.managed.ssh_keys, &dependencies.fingerprints())?;
+        labels.add(self.managed.user_data, &resource.user_data.hash())?;
         labels.add_all(&resource.labels)?;
         Ok(labels.into_raw())
     }
@@ -266,7 +267,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
 
         // an ssh key that is not up to date can get a new fingerprint on apply; the server
         // created with the old key must be recreated
-        let ssh_keys = labels.hash_matches(SSH_KEYS_LABEL, &dependencies.fingerprints());
+        let ssh_keys = labels.hash_matches(self.managed.ssh_keys, &dependencies.fingerprints());
         if resource
             .ssh_keys
             .iter()
@@ -283,7 +284,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             );
         }
 
-        let user_data = labels.matches_hash(USER_DATA_LABEL, &resource.user_data.hash());
+        let user_data = labels.matches_hash(self.managed.user_data, &resource.user_data.hash());
         if !user_data.matches {
             changes.push(
                 DiffItem::recreate("user data checksum", &user_data.expected, "")
@@ -291,7 +292,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             );
         }
 
-        // a location, type or image this sakadmin does not know is no reason to recreate the server;
+        // a location, type or image this crate does not know is no reason to recreate the server;
         // Hetzner forgets the image of a server once the image is deleted
         if resource.location != runtime.location && runtime.location != Location::unknown {
             changes.push(DiffItem::recreate(
@@ -349,7 +350,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             }
         }
 
-        changes.extend(hetzner_label_diff(resource, &runtime));
+        changes.extend(hetzner_label_diff(resource, &runtime, &self.managed));
 
         Ok(ResourceDiff::from_changes(resource, changes))
     }
@@ -360,7 +361,7 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
         context: &dyn ApplyContext,
     ) -> Result<HetznerServerRuntime> {
         let dependencies = self.dependencies(resource, context).await?;
-        let labels = Self::labels(resource, &dependencies)?;
+        let labels = self.labels(resource, &dependencies)?;
         let servers = self.api.servers();
 
         let runtime = match self.find(&resource.as_lookup()).await? {
@@ -537,6 +538,7 @@ mod tests {
     use crate::hetzner::labels::label_hash;
     use crate::hetzner::primary_ip::HetznerPrimaryIpProvisioner;
     use crate::hetzner::ssh_key::{HetznerSshKeyLookup, HetznerSshKeyProvisioner};
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, page};
     use crate::hetzner::volume::{HetznerVolumeLookup, HetznerVolumeProvisioner};
     use serde_json::{Value, json};
@@ -550,8 +552,8 @@ mod tests {
     /// the labels of a server created with the key and the user data of the tests
     fn created_labels(extra: &[(&str, &str)]) -> Value {
         let mut hetzner = HetznerLabels::new();
-        hetzner.add_hashed(SSH_KEYS_LABEL, FINGERPRINT).unwrap();
-        hetzner.add_hashed(USER_DATA_LABEL, USER_DATA).unwrap();
+        hetzner.add_hashed(MANAGED.ssh_keys, FINGERPRINT).unwrap();
+        hetzner.add_hashed(MANAGED.user_data, USER_DATA).unwrap();
         hetzner.add_all(&labels(extra)).unwrap();
         serde_json::to_value(hetzner.into_raw()).unwrap()
     }
@@ -629,10 +631,17 @@ mod tests {
 
     fn context(api: &Arc<HetznerApi>) -> LookupProviders {
         LookupProviders::new()
-            .with::<HetznerSshKeyLookup, _>(Arc::new(HetznerSshKeyProvisioner::new(api.clone())))
-            .with::<HetznerVolumeLookup, _>(Arc::new(HetznerVolumeProvisioner::new(api.clone())))
+            .with::<HetznerSshKeyLookup, _>(Arc::new(HetznerSshKeyProvisioner::new(
+                api.clone(),
+                MANAGED,
+            )))
+            .with::<HetznerVolumeLookup, _>(Arc::new(HetznerVolumeProvisioner::new(
+                api.clone(),
+                MANAGED,
+            )))
             .with::<HetznerPrimaryIpLookup, _>(Arc::new(HetznerPrimaryIpProvisioner::new(
                 api.clone(),
+                MANAGED,
             )))
     }
 
@@ -648,7 +657,7 @@ mod tests {
         let mut deleting = server("backend", "debian-13", vec![3], None, created_labels(&[]));
         deleting["status"] = json!("deleting");
         let (mock_server, api) = mock(vec![deleting]).await;
-        let provisioner = HetznerServerProvisioner::new(api.clone());
+        let provisioner = HetznerServerProvisioner::new(api.clone(), MANAGED);
 
         let diff = provisioner.diff(&resource(), &context(&api)).await.unwrap();
         assert_eq!(diff.status, DiffStatus::Missing);
@@ -695,7 +704,7 @@ mod tests {
             labels: Default::default(),
         };
 
-        HetznerServerProvisioner::new(api)
+        HetznerServerProvisioner::new(api, MANAGED)
             .wait_for_volumes(&[creating])
             .await
             .unwrap();
@@ -706,7 +715,7 @@ mod tests {
     async fn diff_of_a_missing_server() {
         let (_server, api) = mock(vec![]).await;
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource(), &context(&api))
             .await
             .unwrap();
@@ -725,7 +734,7 @@ mod tests {
         )])
         .await;
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource(), &context(&api))
             .await
             .unwrap();
@@ -748,7 +757,7 @@ mod tests {
             ..resource()
         };
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource, &context(&api))
             .await
             .unwrap();
@@ -780,7 +789,7 @@ mod tests {
         deleted["image"] = Value::Null;
         let (_server, api) = mock(vec![deleted]).await;
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource(), &context(&api))
             .await
             .unwrap();
@@ -802,7 +811,7 @@ mod tests {
         let mut context = DiffRun::new(&providers);
         context.mark_pending(HetznerSshKeyLookup::new("admin").resource_ref());
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource(), &context)
             .await
             .unwrap();
@@ -836,7 +845,7 @@ mod tests {
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE+u0dEVRZDzzp4E1teCqF49r8ig3YEk8eaPqNWfDcPb pelle@fry",
         )
         .with_labels(labels(&[("app", "sak")]));
-        let registry = crate::providers::hetzner::HetznerProviderRuntime::from_api(api)
+        let registry = crate::providers::hetzner::HetznerProviderRuntime::from_api(api, MANAGED)
             .registry()
             .with(key)
             .unwrap()
@@ -863,7 +872,7 @@ mod tests {
         let (_server, api) = mock(vec![]).await;
         let resource = resource().with_ssh_keys(vec![HetznerSshKeyLookup::new("nobody")]);
 
-        let error = HetznerServerProvisioner::new(api.clone())
+        let error = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .apply(&resource, &context(&api))
             .await
             .unwrap_err();
@@ -883,7 +892,7 @@ mod tests {
         .await;
         let resource = resource().with_ipv4(HetznerPrimaryIpLookup::new("ipv4"));
 
-        let diff = HetznerServerProvisioner::new(api.clone())
+        let diff = HetznerServerProvisioner::new(api.clone(), MANAGED)
             .diff(&resource, &context(&api))
             .await
             .unwrap();
@@ -931,7 +940,7 @@ mod tests {
 
     /// assigns the primary ips of the `names` to the server `backend` of the mock server
     async fn assign(api: &Arc<HetznerApi>, names: &[&str]) -> Result<()> {
-        let provisioner = HetznerServerProvisioner::new(api.clone());
+        let provisioner = HetznerServerProvisioner::new(api.clone(), MANAGED);
         let context = context(api);
         let mut runtimes = Vec::new();
         for name in names {

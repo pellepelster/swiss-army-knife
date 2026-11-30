@@ -7,7 +7,7 @@ use sak_cloud::api::destroy_resource;
 use sak_cloud::api::{DiffStatus, LookupProvider, LookupProviders, Provisioner, Resource};
 use sak_cloud::hetzner::api::Location;
 use sak_cloud::hetzner::volume::{HetznerVolume, HetznerVolumeProvisioner};
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 #[tokio::test]
 async fn volume_flow() {
@@ -18,7 +18,7 @@ async fn volume_flow() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerVolumeProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerVolumeProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
 
             let resource =
@@ -145,7 +145,7 @@ async fn destroys_a_protected_volume() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerVolumeProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerVolumeProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
             let resource =
                 HetznerVolume::new(&name, Location::nbg1, 16).with_labels(hetzner.labels.clone());

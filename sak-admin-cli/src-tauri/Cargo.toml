@@ -63,8 +63,12 @@ lettre = { version = "0.11.23", default-features = false, features = ["smtp-tran
 libc = "0.2"
 
 [dev-dependencies]
+# the mocks of the hetzner api
+sak-cloud = { path = "../cloud", features = ["test-support"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6.5"
+# the id of a live test (cloud/tests/support)
+uuid = { version = "1", features = ["v4"] }
 
 # the master key takes 256 MiB of argon2id, unoptimized the tests would wait minutes for it
 [profile.dev.package.argon2]

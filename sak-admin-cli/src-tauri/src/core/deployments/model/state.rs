@@ -1,16 +1,17 @@
 //! a deployment compared with what a deploy declares, for the list of deployments
 
-use crate::api::{DiffStatus, ResourceRef, Result};
-use crate::hetzner::api::Location;
-use crate::hetzner::deployment::spec::ObservedSpec;
-use crate::hetzner::deployment::{DiscoveredDeployment, DnsMode};
-use crate::hetzner::dns_record::HetznerDnsRecordLookup;
-use crate::hetzner::firewall::HetznerFirewallLookup;
-use crate::hetzner::primary_ip::HetznerPrimaryIpLookup;
-use crate::hetzner::server::HetznerServerLookup;
-use crate::hetzner::ssh_key::HetznerSshKeyLookup;
-use crate::hetzner::volume::HetznerVolumeLookup;
-use crate::providers::hetzner::HetznerProviderRuntime;
+use crate::core::config::with_causes;
+use crate::core::deployments::model::spec::ObservedSpec;
+use crate::core::deployments::model::{DiscoveredDeployment, DnsMode};
+use sak_cloud::api::{DiffStatus, ResourceRef, Result};
+use sak_cloud::hetzner::api::Location;
+use sak_cloud::hetzner::dns_record::HetznerDnsRecordLookup;
+use sak_cloud::hetzner::firewall::HetznerFirewallLookup;
+use sak_cloud::hetzner::primary_ip::HetznerPrimaryIpLookup;
+use sak_cloud::hetzner::server::HetznerServerLookup;
+use sak_cloud::hetzner::ssh_key::HetznerSshKeyLookup;
+use sak_cloud::hetzner::volume::HetznerVolumeLookup;
+use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -127,7 +128,7 @@ pub async fn state(
                 .into_iter()
                 .chain(left_out(deployment))
                 .collect(),
-            Some(error.to_string()),
+            Some(with_causes(&error)),
         ),
     }
 }
@@ -290,12 +291,11 @@ fn detail(deployment: &DiscoveredDeployment, kind: ResourceKind, name: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::DiffStatus;
-    use crate::hetzner::NAME_LABEL;
-    use crate::hetzner::deployment::fixtures::*;
-    use crate::hetzner::deployment::*;
-    use crate::hetzner::test_support::mock_api_all;
-    use crate::providers::hetzner::HetznerProviderRuntime;
+    use crate::core::deployments::model::NAME_LABEL;
+    use crate::core::deployments::model::fixtures::*;
+    use crate::core::deployments::model::*;
+    use sak_cloud::api::DiffStatus;
+    use sak_cloud::hetzner::test_support::mock_api_all;
     use serde_json::json;
 
     #[tokio::test]
@@ -312,7 +312,7 @@ mod tests {
             ("primary_ips", vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let deployments = discover(&api).await.unwrap();
 
         let gamma = state(&provider, &deployments[0]).await;
@@ -349,7 +349,7 @@ mod tests {
             ),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let deployments = discover(&api).await.unwrap();
 
         let delta = state(&provider, &deployments[0]).await;
@@ -376,7 +376,7 @@ mod tests {
     #[tokio::test]
     async fn the_state_shows_every_resource_a_deploy_declares() {
         let (_server, api) = project().await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let deployments = discover(&api).await.unwrap();
 
         // beta has only its ssh key: all other resources that a deploy declares are missing
@@ -425,7 +425,7 @@ mod tests {
             ("primary_ips", vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let mut deployments = discover(&api).await.unwrap();
         // as its records in the zone tell (discover)
         deployments[0].domain = Some(("pelle.io".to_string(), DnsMode::Domain));
@@ -475,7 +475,7 @@ mod tests {
             ),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let deployments = discover(&api).await.unwrap();
 
         let alpha = state(&provider, &deployments[0]).await;
@@ -523,7 +523,7 @@ mod tests {
             ),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api.clone());
+        let provider = crate::core::deployments::model::provider(api.clone());
         let deployments = discover(&api).await.unwrap();
 
         let alpha = state(&provider, &deployments[0]).await;
@@ -566,5 +566,32 @@ mod tests {
             serde_json::to_value(DeploymentStatus::Changed).unwrap(),
             json!("changed")
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_says_its_cause() {
+        // a port nothing listens on: the connection is refused
+        let address = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let zero = std::time::Duration::ZERO;
+        let api = sak_cloud::hetzner::api::HetznerApi::with_base_url(
+            "token",
+            &format!("http://{address}"),
+        )
+        .with_retry(sak_cloud::hetzner::api::Backoff::new(1, zero, zero));
+        let error = api.ssh_keys().get(7).await.unwrap_err();
+        let mut cause: &dyn std::error::Error = &error;
+        while let Some(source) = cause.source() {
+            cause = source;
+        }
+        let provider = crate::core::deployments::model::provider(std::sync::Arc::new(api));
+
+        let state = state(&provider, &DiscoveredDeployment::new("alpha")).await;
+
+        assert_eq!(state.status, DeploymentStatus::Unknown);
+        let said = state.error.unwrap();
+        assert!(said.contains(&cause.to_string()), "{said}");
     }
 }

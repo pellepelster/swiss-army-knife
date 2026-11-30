@@ -1,10 +1,10 @@
 //! the root domains of a project and the dns mode in which a deployment uses one; the names of
 //! a deployment below its root domain
 
-use crate::api::Result;
-use crate::hetzner::NAME_LABEL;
-use crate::hetzner::dns_zone::HetznerDnsZoneListing;
-use crate::providers::hetzner::HetznerProviderRuntime;
+use crate::core::deployments::model::NAME_LABEL;
+use sak_cloud::api::Result;
+use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
+use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -177,11 +177,10 @@ impl fmt::Display for DnsMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::Labels;
-    use crate::hetzner::NAME_LABEL;
-    use crate::hetzner::deployment::*;
-    use crate::hetzner::dns_zone::HetznerDnsZoneListing;
-    use crate::providers::hetzner::HetznerProviderRuntime;
+    use crate::core::deployments::model::NAME_LABEL;
+    use crate::core::deployments::model::*;
+    use sak_cloud::api::Labels;
+    use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
     use serde_json::json;
 
     /// a record of the deployment `name` in `mode`: `@` in domain mode, `<name>` in subdomain
@@ -201,11 +200,11 @@ mod tests {
     /// the root domain `pelle.io` with its records, each a name and its labels
     fn domain(records: Vec<(String, Labels)>) -> RootDomain {
         RootDomain::of(&HetznerDnsZoneListing {
-            zone: crate::hetzner::dns_zone::HetznerDnsZoneRuntime {
+            zone: sak_cloud::hetzner::dns_zone::HetznerDnsZoneRuntime {
                 id: 1,
                 name: "pelle.io".to_string(),
                 ttl: 3600,
-                status: crate::hetzner::api::zones::ZoneStatus::Ok,
+                status: sak_cloud::hetzner::api::zones::ZoneStatus::Ok,
                 nameservers: vec![],
                 delete_protected: false,
                 labels: Labels::new(),
@@ -213,7 +212,7 @@ mod tests {
             rrsets: records
                 .iter()
                 .map(|(record, labels)| {
-                    serde_json::from_value(crate::hetzner::dns_zone::provisioner_tests::rrset(
+                    serde_json::from_value(sak_cloud::hetzner::test_support::rrset(
                         1,
                         record,
                         serde_json::to_value(labels).unwrap(),
@@ -336,7 +335,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_root_domains_are_the_zones_of_the_project() {
-        use crate::hetzner::dns_zone::provisioner_tests::{mock_zones, rrset, zone};
+        use sak_cloud::hetzner::test_support::{mock_zones, rrset, zone};
         let (_server, api) = mock_zones(&[
             (
                 zone(1, "pelle.io", json!({})),
@@ -345,7 +344,7 @@ mod tests {
             (zone(2, "example.com", json!({})), vec![]),
         ])
         .await;
-        let provider = HetznerProviderRuntime::from_api(api);
+        let provider = crate::core::deployments::model::provider(api);
 
         let domains = root_domains(&provider).await.unwrap();
 

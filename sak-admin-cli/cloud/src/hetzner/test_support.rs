@@ -1,13 +1,21 @@
-//! a mock of the hetzner api for the unit tests of the provisioners. It lists the given
+//! a mock of the hetzner api for the unit tests of the provisioners, and with the feature
+//! `test-support` for those of a crate that declares resources. It lists the given
 //! resources and applies the name filter, so the diffs run without a cloud
 
 use crate::api::Labels;
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::{Backoff, HetznerApi};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+/// the managed labels of the tests of the provisioners
+pub const MANAGED: ManagedLabels = ManagedLabels {
+    ssh_keys: "example.com/ssh-keys",
+    user_data: "example.com/user-data",
+};
 
 /// one page with `items` under `key`, `{ "volumes": [...], "meta": {...} }`
 pub fn page(key: &str, items: Vec<Value>) -> Value {
@@ -70,4 +78,37 @@ pub fn labels(pairs: &[(&str, &str)]) -> Labels {
         .iter()
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect()
+}
+
+pub fn zone(id: u64, name: &str, labels: Value) -> Value {
+    json!({ "id": id, "name": name, "mode": "primary", "ttl": 3600, "protection": { "delete": false }, "status": "ok", "labels": labels })
+}
+
+pub fn rrset(zone: u64, name: &str, labels: Value) -> Value {
+    json!({ "id": format!("{name}/A"), "name": name, "type": "A", "ttl": null, "protection": { "change": false }, "records": [{ "value": "1.2.3.4" }], "zone": zone, "labels": labels })
+}
+
+/// a mock of the project: `zones`, each with its rrsets. Keep the server while the api is used
+pub async fn mock_zones(zones: &[(Value, Vec<Value>)]) -> (MockServer, Arc<HetznerApi>) {
+    let server = MockServer::start().await;
+    let all: Vec<Value> = zones.iter().map(|(zone, _)| zone.clone()).collect();
+    Mock::given(method("GET"))
+        .and(path("/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(page("zones", all)))
+        .mount(&server)
+        .await;
+    for (zone, rrsets) in zones {
+        let endpoint = format!("/zones/{}/rrsets", zone["name"].as_str().unwrap());
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_body_json(page("rrsets", rrsets.clone())))
+            .mount(&server)
+            .await;
+    }
+    let api = HetznerApi::with_base_url("token", &server.uri()).with_retry(Backoff::new(
+        1,
+        Duration::ZERO,
+        Duration::ZERO,
+    ));
+    (server, Arc::new(api))
 }

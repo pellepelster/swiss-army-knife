@@ -1,4 +1,5 @@
 use crate::api::Registry;
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::dns_record::{HetznerDnsRecord, HetznerDnsRecordProvisioner};
 use crate::hetzner::dns_zone::{HetznerDnsZone, HetznerDnsZoneProvisioner};
@@ -13,40 +14,63 @@ use std::sync::Arc;
 /// resource goes is part of the resource, so the runtime has no location
 pub struct HetznerProviderRuntime {
     pub api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerProviderRuntime {
-    /// a runtime of an existing api client; the token is not checked
-    pub fn from_api(api: Arc<HetznerApi>) -> Self {
-        HetznerProviderRuntime { api }
+    /// a runtime of an existing api client; the token is not checked. `managed` must stay the same
+    /// for the servers that exist: under other keys they are recreated
+    pub fn from_api(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerProviderRuntime { api, managed }
     }
 
     pub fn ssh_keys(&self) -> Arc<HetznerSshKeyProvisioner> {
-        Arc::new(HetznerSshKeyProvisioner::new(self.api.clone()))
+        Arc::new(HetznerSshKeyProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn volumes(&self) -> Arc<HetznerVolumeProvisioner> {
-        Arc::new(HetznerVolumeProvisioner::new(self.api.clone()))
+        Arc::new(HetznerVolumeProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn primary_ips(&self) -> Arc<HetznerPrimaryIpProvisioner> {
-        Arc::new(HetznerPrimaryIpProvisioner::new(self.api.clone()))
+        Arc::new(HetznerPrimaryIpProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn firewalls(&self) -> Arc<HetznerFirewallProvisioner> {
-        Arc::new(HetznerFirewallProvisioner::new(self.api.clone()))
+        Arc::new(HetznerFirewallProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn servers(&self) -> Arc<HetznerServerProvisioner> {
-        Arc::new(HetznerServerProvisioner::new(self.api.clone()))
+        Arc::new(HetznerServerProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn dns_zones(&self) -> Arc<HetznerDnsZoneProvisioner> {
-        Arc::new(HetznerDnsZoneProvisioner::new(self.api.clone()))
+        Arc::new(HetznerDnsZoneProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     pub fn dns_records(&self) -> Arc<HetznerDnsRecordProvisioner> {
-        Arc::new(HetznerDnsRecordProvisioner::new(self.api.clone()))
+        Arc::new(HetznerDnsRecordProvisioner::new(
+            self.api.clone(),
+            self.managed,
+        ))
     }
 
     /// a registry with every hetzner provisioner registered

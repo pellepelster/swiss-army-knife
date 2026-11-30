@@ -615,7 +615,7 @@ fn uses(name: &str, uses: &[(Option<&str>, DnsMode)]) -> RootDomain {
         uses: uses
             .iter()
             .map(
-                |(name, dns_mode)| sak_cloud::hetzner::deployment::DomainUse {
+                |(name, dns_mode)| crate::core::deployments::model::DomainUse {
                     name: name.map(str::to_string),
                     dns_mode: *dns_mode,
                 },
@@ -1018,7 +1018,7 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
     );
     assert_eq!(not_owned.exit_code, EXIT_NOT_OWNED);
     assert!(not_owned.message.starts_with(
-        "server 'web' exists and does not belong to this deployment: it has no label 'sak.pelle.io/name'"
+        "server 'web' exists and does not belong to this owner: it has no label 'sak.pelle.io/name'"
     ));
     let refused = cloud_failure(
         "common.deployments.create_failed",
@@ -1232,7 +1232,7 @@ async fn a_destroy_plans_without_refusing_a_volume_smaller_than_today() {
     let api = Arc::new(api);
     let prepared = |purpose| Prepared {
         provider: ProviderType::Hetzner,
-        runtime: HetznerProviderRuntime::from_api(api.clone()),
+        runtime: crate::core::deployments::model::provider(api.clone()),
         spec: spec.clone(),
         stale_records: Vec::new(),
         purpose,
@@ -1286,7 +1286,7 @@ async fn the_window_fixtures_apply_in_the_order_of_the_registry() {
             std::time::Duration::ZERO,
         ),
     );
-    let runtime = HetznerProviderRuntime::from_api(Arc::new(api));
+    let runtime = crate::core::deployments::model::provider(Arc::new(api));
     let diffs = spec.registry(&runtime).unwrap().diff_all().await.unwrap();
     let applied: Vec<String> = diffs
         .iter()
@@ -1312,11 +1312,11 @@ async fn the_plan_of_a_destroy_shows_a_second_server_it_leaves() {
     );
     let prepared = Prepared {
         provider: ProviderType::Hetzner,
-        runtime: HetznerProviderRuntime::from_api(Arc::new(api)),
+        runtime: crate::core::deployments::model::provider(Arc::new(api)),
         spec,
         stale_records: Vec::new(),
         purpose: Purpose::Destroy { delete_data: false },
-        left_out: vec![sak_cloud::hetzner::deployment::LeftOut {
+        left_out: vec![crate::core::deployments::model::LeftOut {
             kind: ResourceKind::Server,
             name: "sak-example1-2".to_string(),
             labels: Default::default(),

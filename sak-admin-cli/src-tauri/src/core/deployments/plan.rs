@@ -154,7 +154,7 @@ impl PlannedResource {
 
     /// the row of a duplicate the deployment does not use: a deploy and a destroy leave it
     pub(super) fn of_left_out(
-        left_out: &sak_cloud::hetzner::deployment::LeftOut,
+        left_out: &crate::core::deployments::model::LeftOut,
         intent: Intent,
     ) -> Self {
         PlannedResource {

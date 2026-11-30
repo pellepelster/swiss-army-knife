@@ -7,8 +7,6 @@ mod runtime;
 
 pub use provisioner::{HetznerDnsZoneListing, HetznerDnsZoneProvisioner};
 
-#[cfg(test)]
-pub(crate) use provisioner::tests as provisioner_tests;
 pub use resource::HetznerDnsZone;
 pub use runtime::HetznerDnsZoneRuntime;
 

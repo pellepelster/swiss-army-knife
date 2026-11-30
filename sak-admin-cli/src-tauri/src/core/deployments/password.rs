@@ -72,7 +72,7 @@ pub(super) fn config_endpoint(
         SakadminError::from(t!("common.config.no_root_domain", name = name).to_string())
             .with_hint(Hint::RootDomain)
     })?;
-    let base = sak_cloud::hetzner::deployment::base_domain(
+    let base = crate::core::deployments::model::base_domain(
         name,
         deployment.dns_mode().unwrap_or_default(),
         &root_domain,

@@ -28,7 +28,7 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45 * 60)
 pub struct ProvisionRun {
     /// the name of the deployment: the host in the inventory and `sak_name`
     pub name: String,
-    pub dns_mode: sak_cloud::hetzner::deployment::DnsMode,
+    pub dns_mode: crate::core::deployments::model::DnsMode,
     pub root_domain: String,
     /// `sak_api_public_key`: the public half of the api key sakadmin signs with, 32 bytes as base64
     pub api_public_key: String,
@@ -723,7 +723,7 @@ pub(crate) mod tests {
     pub(crate) fn run() -> ProvisionRun {
         ProvisionRun {
             name: "alpha".to_string(),
-            dns_mode: sak_cloud::hetzner::deployment::DnsMode::Domain,
+            dns_mode: crate::core::deployments::model::DnsMode::Domain,
             root_domain: "pelle.io".to_string(),
             api_public_key: "PUBLIC+KEY/=".to_string(),
             host: "203.0.113.1".to_string(),

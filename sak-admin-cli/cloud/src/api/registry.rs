@@ -173,8 +173,8 @@ pub struct Registry {
     context: LookupProviders,
     provisioners: HashMap<TypeId, Box<dyn ErasedProvisioner>>,
     resources: Vec<Box<dyn AnyResource>>,
-    /// the labels a resource must have before this registry destroys it, e.g. the name and the
-    /// password hash of a deployment; without them nothing is destroyed
+    /// the labels a resource must have before this registry destroys it; without them
+    /// nothing is destroyed
     owner: Option<Labels>,
     /// the resources that may be destroyed and created again when their changes need it. No
     /// other resource is recreated, e.g. a volume with data or a primary ip
@@ -289,8 +289,8 @@ impl Registry {
     }
 
     /// the diff of every resource as `diff_all` has it, without its gates: a duplicate and a
-    /// recreate show as their status and changes. For what applies nothing of it, the state of a
-    /// deployment in a list or the plan of a destroy; an apply plans with its gates again first
+    /// recreate show as their status and changes. For what applies nothing of it, a state that is
+    /// only shown or the plan of a destroy; an apply plans with its gates again first
     pub async fn compare_all(&self) -> Result<Vec<ResourceDiff>> {
         Ok(self
             .plan(Gate::None)

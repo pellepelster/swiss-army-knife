@@ -29,7 +29,7 @@ pub struct Prepared {
     /// a create or deploy with what it provisions the server with, or a destroy
     pub(super) purpose: Purpose<Provisioning>,
     /// a second server, ssh key or firewall: the plan shows it, nothing changes it
-    pub(super) left_out: Vec<sak_cloud::hetzner::deployment::LeftOut>,
+    pub(super) left_out: Vec<crate::core::deployments::model::LeftOut>,
 }
 
 /// what a plan or an apply is for: a create and a deploy with `P`, what they provision with; a
@@ -259,8 +259,10 @@ impl DeploymentManager {
                 .as_ref()
                 .and_then(DiscoveredDeployment::root_domain),
         )?;
+        let runtime = crate::core::deployments::model::provider(api);
         // one read of the zones: the root domains, the records of the deployment, those in the way
-        let listings = HetznerDnsZoneProvisioner::new(api.clone())
+        let listings = runtime
+            .dns_zones()
             .list_all()
             .await
             .map_err(|error| failed(provider, error))?;
@@ -281,7 +283,6 @@ impl DeploymentManager {
             deployment.location,
             &records,
         )?;
-        let runtime = HetznerProviderRuntime::from_api(api);
         let purpose = purpose.then(|users| {
             let domains: Vec<RootDomain> = listings.iter().map(RootDomain::of).collect();
             Ok::<_, SakadminError>(Settings {

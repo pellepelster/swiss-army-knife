@@ -1,4 +1,5 @@
 use crate::api::{DiffItem, Resource, Result};
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::zones::{RRSet, ZoneCreate, ZoneMode, ZoneUpdate};
 use crate::hetzner::api::{HetznerApi, ListQuery};
 use crate::hetzner::dns_zone::{HetznerDnsZone, HetznerDnsZoneRuntime};
@@ -9,10 +10,10 @@ use tracing::info;
 
 pub struct HetznerDnsZoneProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
-/// a zone with its rrsets: sakadmin finds in it the domains it can use, the deployments that use
-/// them and the records of a deployment
+/// a zone with its rrsets
 #[derive(Clone, Debug)]
 pub struct HetznerDnsZoneListing {
     pub zone: HetznerDnsZoneRuntime,
@@ -21,8 +22,8 @@ pub struct HetznerDnsZoneListing {
 }
 
 impl HetznerDnsZoneProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerDnsZoneProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerDnsZoneProvisioner { api, managed }
     }
 
     /// every zone of the project with its rrsets, sorted by the name of the zone
@@ -46,6 +47,10 @@ impl HetznerDnsZoneProvisioner {
 impl HetznerKind for HetznerDnsZoneProvisioner {
     type Resource = HetznerDnsZone;
     type Runtime = HetznerDnsZoneRuntime;
+
+    fn managed_labels(&self) -> &ManagedLabels {
+        &self.managed
+    }
 
     async fn fetch(&self, name: &str) -> Result<Option<HetznerDnsZoneRuntime>> {
         Ok(self.api.zones().get(name).await?.map(Into::into))
@@ -131,49 +136,10 @@ impl HetznerKind for HetznerDnsZoneProvisioner {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::hetzner::api::Backoff;
-    use crate::hetzner::test_support::page;
-    use serde_json::{Value, json};
-    use std::time::Duration;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    pub(crate) fn zone(id: u64, name: &str, labels: Value) -> Value {
-        json!({ "id": id, "name": name, "mode": "primary", "ttl": 3600, "protection": { "delete": false }, "status": "ok", "labels": labels })
-    }
-
-    pub(crate) fn rrset(zone: u64, name: &str, labels: Value) -> Value {
-        json!({ "id": format!("{name}/A"), "name": name, "type": "A", "ttl": null, "protection": { "change": false }, "records": [{ "value": "1.2.3.4" }], "zone": zone, "labels": labels })
-    }
-
-    /// a mock of the project: `zones`, each with its rrsets. Keep the server while the api is used
-    pub(crate) async fn mock_zones(zones: &[(Value, Vec<Value>)]) -> (MockServer, Arc<HetznerApi>) {
-        let server = MockServer::start().await;
-        let all: Vec<Value> = zones.iter().map(|(zone, _)| zone.clone()).collect();
-        Mock::given(method("GET"))
-            .and(path("/zones"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(page("zones", all)))
-            .mount(&server)
-            .await;
-        for (zone, rrsets) in zones {
-            let endpoint = format!("/zones/{}/rrsets", zone["name"].as_str().unwrap());
-            Mock::given(method("GET"))
-                .and(path(endpoint))
-                .respond_with(
-                    ResponseTemplate::new(200).set_body_json(page("rrsets", rrsets.clone())),
-                )
-                .mount(&server)
-                .await;
-        }
-        let api = HetznerApi::with_base_url("token", &server.uri()).with_retry(Backoff::new(
-            1,
-            Duration::ZERO,
-            Duration::ZERO,
-        ));
-        (server, Arc::new(api))
-    }
+    use crate::hetzner::test_support::{MANAGED, mock_zones, rrset, zone};
+    use serde_json::json;
 
     #[tokio::test]
     async fn list_all_answers_every_zone_with_the_labels_of_its_rrsets() {
@@ -182,14 +148,14 @@ pub(crate) mod tests {
                 zone(2, "pelle.io", json!({})),
                 vec![
                     rrset(2, "@", json!({})),
-                    rrset(2, "alpha", json!({ "sak.pelle.io/name": "alpha" })),
+                    rrset(2, "alpha", json!({ "example.com/name": "alpha" })),
                 ],
             ),
             (zone(1, "example.com", json!({ "env": "test" })), vec![]),
         ])
         .await;
 
-        let listings = HetznerDnsZoneProvisioner::new(api)
+        let listings = HetznerDnsZoneProvisioner::new(api, MANAGED)
             .list_all()
             .await
             .unwrap();
@@ -203,6 +169,6 @@ pub(crate) mod tests {
         assert!(listings[0].rrsets.is_empty());
         assert_eq!(listings[1].rrsets.len(), 2);
         assert_eq!(listings[1].rrsets[1].name, "alpha");
-        assert_eq!(listings[1].rrsets[1].labels["sak.pelle.io/name"], "alpha");
+        assert_eq!(listings[1].rrsets[1].labels["example.com/name"], "alpha");
     }
 }

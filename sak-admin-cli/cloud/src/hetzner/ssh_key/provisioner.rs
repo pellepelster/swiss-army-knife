@@ -1,4 +1,5 @@
 use crate::api::{DiffItem, Error, Resource, Result};
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::ssh_keys::{SshKeyCreate, SshKeyUpdate};
 use crate::hetzner::api::{HetznerApi, ListQuery};
 use crate::hetzner::kind::HetznerKind;
@@ -28,8 +29,8 @@ pub fn fingerprint(public_key: &str) -> Result<String> {
         .join(":"))
 }
 
-/// `None` for a key declared without its public key (`deployment::spec::ObservedSpec` of a
-/// deployment that has none left): it is missing, or compared by its labels only
+/// `None` for a key declared without its public key (one only compared, whose key is gone): it is
+/// missing, or compared by its labels only
 fn expected_fingerprint(resource: &HetznerSshKey) -> Result<Option<String>> {
     if resource.public_key.is_empty() {
         Ok(None)
@@ -40,11 +41,12 @@ fn expected_fingerprint(resource: &HetznerSshKey) -> Result<Option<String>> {
 
 pub struct HetznerSshKeyProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerSshKeyProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerSshKeyProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerSshKeyProvisioner { api, managed }
     }
 }
 
@@ -52,6 +54,10 @@ impl HetznerSshKeyProvisioner {
 impl HetznerKind for HetznerSshKeyProvisioner {
     type Resource = HetznerSshKey;
     type Runtime = HetznerSshKeyRuntime;
+
+    fn managed_labels(&self) -> &ManagedLabels {
+        &self.managed
+    }
 
     async fn fetch(&self, name: &str) -> Result<Option<HetznerSshKeyRuntime>> {
         Ok(self.api.ssh_keys().get_by_name(name).await?.map(Into::into))
@@ -128,6 +134,7 @@ impl HetznerKind for HetznerSshKeyProvisioner {
 mod tests {
     use super::*;
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, mock_api};
     use serde_json::{Value, json};
 
@@ -153,7 +160,7 @@ mod tests {
         keys: Vec<Value>,
     ) -> (wiremock::MockServer, HetznerSshKeyProvisioner) {
         let (server, api) = mock_api("ssh_keys", keys).await;
-        (server, HetznerSshKeyProvisioner::new(api))
+        (server, HetznerSshKeyProvisioner::new(api, MANAGED))
     }
 
     #[tokio::test]

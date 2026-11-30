@@ -1,4 +1,5 @@
 use crate::api::{DiffItem, Resource, Result};
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::api::volumes::{VolumeCreate, VolumeUpdate};
 use crate::hetzner::kind::HetznerKind;
@@ -9,11 +10,12 @@ use tracing::info;
 
 pub struct HetznerVolumeProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerVolumeProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerVolumeProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerVolumeProvisioner { api, managed }
     }
 }
 
@@ -21,6 +23,10 @@ impl HetznerVolumeProvisioner {
 impl HetznerKind for HetznerVolumeProvisioner {
     type Resource = HetznerVolume;
     type Runtime = HetznerVolumeRuntime;
+
+    fn managed_labels(&self) -> &ManagedLabels {
+        &self.managed
+    }
 
     async fn fetch(&self, name: &str) -> Result<Option<HetznerVolumeRuntime>> {
         Ok(self.api.volumes().get_by_name(name).await?.map(Into::into))
@@ -132,6 +138,7 @@ mod tests {
     use super::*;
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::api::Location;
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, mock_api, page};
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
@@ -149,7 +156,7 @@ mod tests {
         volumes: Vec<Value>,
     ) -> (wiremock::MockServer, HetznerVolumeProvisioner) {
         let (server, api) = mock_api("volumes", volumes).await;
-        (server, HetznerVolumeProvisioner::new(api))
+        (server, HetznerVolumeProvisioner::new(api, MANAGED))
     }
 
     #[tokio::test]
@@ -184,7 +191,8 @@ mod tests {
 
     #[tokio::test]
     async fn another_or_no_version_is_no_diff_a_declared_label_is() {
-        use crate::hetzner::{NAME_LABEL, VERSION_LABEL};
+        const NAME_LABEL: &str = "example.com/name";
+        const VERSION_LABEL: &str = "example.com/version";
         let resource = HetznerVolume::new("data", Location::nbg1, 16)
             .with_labels(labels(&[(NAME_LABEL, "alpha")]))
             .with_info(labels(&[(VERSION_LABEL, "0.1.2")]));

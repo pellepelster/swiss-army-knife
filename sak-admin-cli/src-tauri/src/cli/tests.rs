@@ -173,9 +173,9 @@ fn config_show_takes_the_name_and_password_and_prints_no_secret() {
     use crate::core::deployments::{Detected, DetectedSmtp, SettingsSource, UserMode};
     let detected = Detected {
         source: Some(SettingsSource::Running),
-        dns_mode: Some(sak_cloud::hetzner::deployment::DnsMode::Domain),
+        dns_mode: Some(crate::core::deployments::model::DnsMode::Domain),
         root_domain: Some("pelle.io".to_string()),
-        acme_ca: Some(sak_cloud::hetzner::deployment::AcmeCa::Production),
+        acme_ca: Some(crate::core::deployments::model::AcmeCa::Production),
         user_mode: Some(UserMode::Multi),
         admin_email: Some("admin@example.org".to_string()),
         smtp: Some(DetectedSmtp {

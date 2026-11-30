@@ -7,9 +7,9 @@
 
 use super::*;
 use crate::core::checks::{CheckEvent, CheckItem, Next};
+use crate::core::deployments::model::{DeploymentStatus, ResourceState, RootDomain};
 use crate::core::providers::ProviderTokens;
 use sak_cloud::api::Resource;
-use sak_cloud::hetzner::deployment::{DeploymentStatus, ResourceState, RootDomain};
 use serde_json::{Value, json};
 
 const NAME: &str = "family";
@@ -263,7 +263,7 @@ fn create(spec: &DeploymentSpec) -> Vec<Value> {
             text: applied_key(Applied::Created),
         },
     ));
-    let api = crate::core::config::api_url(&sak_cloud::hetzner::deployment::base_domain(
+    let api = crate::core::config::api_url(&crate::core::deployments::model::base_domain(
         NAME,
         DnsMode::Subdomain,
         ROOT_DOMAIN,

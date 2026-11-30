@@ -5,12 +5,19 @@
 #![allow(dead_code)]
 
 use sak_cloud::api::Labels;
+use sak_cloud::hetzner::ManagedLabels;
 use sak_cloud::hetzner::api::firewalls::FirewallResource;
 use sak_cloud::hetzner::api::{HetznerApi, ListQuery, Location, ServerType};
 use std::future::Future;
 use std::sync::Arc;
 
 pub const TEST_ID_LABEL: &str = "sak.pelle.io/test-id";
+
+/// the managed labels of the servers of the tests
+pub const MANAGED: ManagedLabels = ManagedLabels {
+    ssh_keys: "sak-cloud-test/ssh-keys",
+    user_data: "sak-cloud-test/user-data",
+};
 
 pub struct HetznerTest {
     pub api: Arc<HetznerApi>,

@@ -9,7 +9,7 @@ use sak_cloud::api::{DiffStatus, LookupProvider, LookupProviders, Provisioner, R
 use sak_cloud::hetzner::firewall::{
     FirewallRule, HetznerFirewall, HetznerFirewallProvisioner, RuleDirection, RuleProtocol,
 };
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 fn rule(protocol: RuleProtocol, port: Option<&str>, description: &str) -> FirewallRule {
     FirewallRule {
@@ -31,7 +31,7 @@ async fn firewall_flow() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerFirewallProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerFirewallProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
             let http = rule(RuleProtocol::Tcp, Some("80"), "allow http");
             let https = rule(RuleProtocol::Tcp, Some("443"), "allow https");

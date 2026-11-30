@@ -1,7 +1,6 @@
 //! the resources of the Hetzner Cloud
 
 pub mod api;
-pub mod deployment;
 pub mod dns_record;
 pub mod dns_zone;
 pub mod firewall;
@@ -13,50 +12,42 @@ pub mod server;
 pub mod ssh_key;
 pub mod volume;
 
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 use crate::api::{DiffItem, Labeled, label_diff};
 
-/// the prefix of the labels of sak on the resources
-pub const LABEL_NAMESPACE: &str = "sak.pelle.io";
+/// the keys of the labels the server provisioner keeps on a server in addition to the declared
+/// ones. There is no default on purpose: a server whose hashes are under other keys is recreated
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ManagedLabels {
+    /// the hash of the fingerprints of the ssh keys that a server was created with
+    pub ssh_keys: &'static str,
+    /// the hash of the user data (cloud-init) that a server was created with
+    pub user_data: &'static str,
+}
 
-/// the name of the deployment, on every cloud resource of it
-pub const NAME_LABEL: &str = "sak.pelle.io/name";
-
-/// the hash of the password of a deployment, on every resource of it; sakadmin checks a password
-/// against it before it changes a deployment
-pub const PASSWORD_HASH_LABEL: &str = "sak.pelle.io/password-hash";
-
-/// the version of sak that last created or deployed a deployment, `0.1.1`, on every resource of it
-pub const VERSION_LABEL: &str = "sak.pelle.io/version";
-
-/// the hash of the fingerprints of the ssh keys that a server was created with
-pub const SSH_KEYS_LABEL: &str = "sak.pelle.io/ssh-keys";
-
-/// the hash of the user data (cloud-init) that a server was created with
-pub const USER_DATA_LABEL: &str = "sak.pelle.io/user-data";
-
-/// on the ssh key that sakadmin creates and deletes to check a token; the next check removes a key a
-/// check left
-pub const TOKEN_CHECK_LABEL: &str = "sak.pelle.io/token-check";
-
-/// whether the provisioners or sakadmin keep the label on a resource in addition to the declared
-/// labels, chunks included
-pub fn is_managed_label(key: &str) -> bool {
-    key.starts_with(SSH_KEYS_LABEL) || key.starts_with(USER_DATA_LABEL)
+impl ManagedLabels {
+    /// whether `key` is one of them, chunks included
+    pub fn contains(&self, key: &str) -> bool {
+        key.starts_with(self.ssh_keys) || key.starts_with(self.user_data)
+    }
 }
 
 /// the label diff without the managed and the info labels. The kinds of labels:
 ///
-/// - identity: the name and the password hash, checked by every lookup, compared; a label of none
-///   of these kinds, e.g. a setting an older sakadmin wrote, is a change that deletes it
-/// - managed (`is_managed_label`): the hashes of the ssh keys and the user data, never compared
-/// - info (`Labeled::info`): the version, written with the other labels, never compared
-pub(crate) fn hetzner_label_diff(resource: &impl Labeled, runtime: &impl Labeled) -> Vec<DiffItem> {
+/// - identity: checked by every lookup, compared; a label of none of these kinds is a change that
+///   deletes it
+/// - managed (`ManagedLabels`): the hashes of the ssh keys and the user data, never compared
+/// - info (`Labeled::info`), e.g. a version: written with the other labels, never compared
+pub(crate) fn hetzner_label_diff(
+    resource: &impl Labeled,
+    runtime: &impl Labeled,
+    managed: &ManagedLabels,
+) -> Vec<DiffItem> {
     let info = resource.info();
     label_diff(resource.labels(), runtime.labels(), |key| {
-        is_managed_label(key) || info.contains_key(key)
+        managed.contains(key) || info.contains_key(key)
     })
 }
 
@@ -70,7 +61,11 @@ impl From<api::ApiError> for crate::api::Error {
 mod label_kind_tests {
     use super::*;
     use crate::api::Labels;
-    use crate::hetzner::test_support::labels;
+    use crate::hetzner::test_support::{MANAGED, labels};
+
+    const NAME_LABEL: &str = "example.com/name";
+    const PASSWORD_HASH_LABEL: &str = "example.com/hash";
+    const VERSION_LABEL: &str = "example.com/version";
 
     struct Live(Labels);
 
@@ -95,30 +90,30 @@ mod label_kind_tests {
             (NAME_LABEL, "alpha"),
             (PASSWORD_HASH_LABEL, "hash"),
             (VERSION_LABEL, "0.1.1"),
-            ("sak.pelle.io/user-data_0", "abc"),
+            ("example.com/user-data_0", "abc"),
         ]);
-        assert_eq!(hetzner_label_diff(&resource, &same), vec![]);
-        // no version yet: a resource of a sakadmin before the label
+        assert_eq!(hetzner_label_diff(&resource, &same, &MANAGED), vec![]);
+        // no version yet: a resource from before the label
         let before = live(&[(NAME_LABEL, "alpha"), (PASSWORD_HASH_LABEL, "hash")]);
-        assert_eq!(hetzner_label_diff(&resource, &before), vec![]);
+        assert_eq!(hetzner_label_diff(&resource, &before, &MANAGED), vec![]);
         // an identity label is compared
         let other = live(&[(NAME_LABEL, "alpha"), (PASSWORD_HASH_LABEL, "another")]);
         assert_eq!(
-            hetzner_label_diff(&resource, &other),
+            hetzner_label_diff(&resource, &other, &MANAGED),
             vec![
                 DiffItem::changed(format!("label '{PASSWORD_HASH_LABEL}'"), "hash", "another")
                     .of_label()
             ]
         );
-        // a setting an older sakadmin wrote as a label is deleted
+        // a label that is not declared is deleted
         let older = live(&[
             (NAME_LABEL, "alpha"),
             (PASSWORD_HASH_LABEL, "hash"),
-            ("sak.pelle.io/dns-mode", "domain"),
+            ("example.com/setting", "domain"),
         ]);
         assert_eq!(
-            hetzner_label_diff(&resource, &older),
-            vec![DiffItem::removed("label 'sak.pelle.io/dns-mode'").of_label()]
+            hetzner_label_diff(&resource, &older, &MANAGED),
+            vec![DiffItem::removed("label 'example.com/setting'").of_label()]
         );
     }
 }

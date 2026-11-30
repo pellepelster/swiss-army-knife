@@ -20,7 +20,7 @@ use sak_cloud::hetzner::primary_ip::{
 };
 use std::any::Any;
 use std::sync::Arc;
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 /// the context of a diff with one resource pending, as the registry marks it while it diffs
 struct Pending<'a> {
@@ -53,9 +53,12 @@ async fn dns_flow() {
     hetzner
         .run(|hetzner| async move {
             let zone_name = format!("sak-test-{}.de", &hetzner.test_id[..8]);
-            let zones = Arc::new(HetznerDnsZoneProvisioner::new(hetzner.api.clone()));
-            let ips = Arc::new(HetznerPrimaryIpProvisioner::new(hetzner.api.clone()));
-            let records = HetznerDnsRecordProvisioner::new(hetzner.api.clone());
+            let zones = Arc::new(HetznerDnsZoneProvisioner::new(hetzner.api.clone(), MANAGED));
+            let ips = Arc::new(HetznerPrimaryIpProvisioner::new(
+                hetzner.api.clone(),
+                MANAGED,
+            ));
+            let records = HetznerDnsRecordProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new()
                 .with::<HetznerDnsZoneLookup, _>(zones.clone())
                 .with::<HetznerPrimaryIpLookup, _>(ips.clone());

@@ -1,4 +1,5 @@
 use crate::api::{DiffItem, Labeled, Resource, Result};
+use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::api::primary_ips::{PrimaryIpCreate, PrimaryIpUpdate};
 use crate::hetzner::kind::HetznerKind;
@@ -9,11 +10,12 @@ use tracing::info;
 
 pub struct HetznerPrimaryIpProvisioner {
     api: Arc<HetznerApi>,
+    managed: ManagedLabels,
 }
 
 impl HetznerPrimaryIpProvisioner {
-    pub fn new(api: Arc<HetznerApi>) -> Self {
-        HetznerPrimaryIpProvisioner { api }
+    pub fn new(api: Arc<HetznerApi>, managed: ManagedLabels) -> Self {
+        HetznerPrimaryIpProvisioner { api, managed }
     }
 }
 
@@ -21,6 +23,10 @@ impl HetznerPrimaryIpProvisioner {
 impl HetznerKind for HetznerPrimaryIpProvisioner {
     type Resource = HetznerPrimaryIp;
     type Runtime = HetznerPrimaryIpRuntime;
+
+    fn managed_labels(&self) -> &ManagedLabels {
+        &self.managed
+    }
 
     async fn fetch(&self, name: &str) -> Result<Option<HetznerPrimaryIpRuntime>> {
         Ok(self
@@ -153,6 +159,7 @@ mod tests {
     use super::*;
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::api::Location;
+    use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, mock_api};
     use serde_json::{Value, json};
 
@@ -174,7 +181,7 @@ mod tests {
         ips: Vec<Value>,
     ) -> (wiremock::MockServer, HetznerPrimaryIpProvisioner) {
         let (server, api) = mock_api("primary_ips", ips).await;
-        (server, HetznerPrimaryIpProvisioner::new(api))
+        (server, HetznerPrimaryIpProvisioner::new(api, MANAGED))
     }
 
     #[tokio::test]

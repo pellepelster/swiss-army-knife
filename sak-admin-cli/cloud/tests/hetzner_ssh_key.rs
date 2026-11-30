@@ -8,7 +8,7 @@ use sak_cloud::api::{
     DiffStatus, LookupContextExt, LookupProvider, LookupProviders, Provisioner, Resource,
 };
 use sak_cloud::hetzner::ssh_key::{HetznerSshKey, HetznerSshKeyProvisioner};
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 const PUBLIC_KEY: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE+u0dEVRZDzzp4E1teCqF49r8ig3YEk8eaPqNWfDcPb pelle@fry";
@@ -24,7 +24,7 @@ async fn ssh_key_flow() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerSshKeyProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerSshKeyProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
 
             let resource =

@@ -39,7 +39,7 @@ pub const SMTP_FROM_VARIABLE: &str = "SAK_SMTP_FROM";
 pub const ADMIN_EMAIL_VARIABLE: &str = "SAK_ADMIN_EMAIL";
 pub const USER_MODE_VARIABLE: &str = "SAK_USER_MODE";
 
-pub use sak_cloud::hetzner::deployment::{AcmeCa, UserMode};
+pub use crate::core::deployments::model::{AcmeCa, UserMode};
 
 /// the acme directory caddy gets the certificates of `ca` from, none for its default issuers
 pub fn acme_directory(ca: AcmeCa) -> Option<&'static str> {

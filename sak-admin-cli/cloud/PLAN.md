@@ -60,9 +60,10 @@ sak-admin-cli/cloud/            the crate sak-cloud, next to the tauri app in sr
                              in dependency order, destroy_all in reverse
       error.rs               Error (Api, NotFound, Timeout, Duplicate, ...)
     providers/
-      hetzner.rs             HetznerProviderRuntime { api } → provisioners + lookup providers
+      hetzner.rs             HetznerProviderRuntime { api, managed } → provisioners + lookup providers
     hetzner/
-      mod.rs
+      mod.rs                 ManagedLabels: the keys of the hash labels of a server, by the caller
+      test_support.rs        the mocks of the api, for sakadmin with the feature test-support
       api/
         mod.rs               HetznerApi (reqwest, bearer token, json), pagination, retry on
                              RATE_LIMIT_EXCEEDED, wait_for_action()

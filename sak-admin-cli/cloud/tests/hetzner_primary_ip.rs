@@ -8,7 +8,7 @@ use sak_cloud::api::{DiffStatus, LookupProvider, LookupProviders, Provisioner, R
 use sak_cloud::hetzner::api::Location;
 use sak_cloud::hetzner::api::primary_ips::PrimaryIpType;
 use sak_cloud::hetzner::primary_ip::{HetznerPrimaryIp, HetznerPrimaryIpProvisioner};
-use support::HetznerTest;
+use support::{HetznerTest, MANAGED};
 
 #[tokio::test]
 async fn primary_ip_flow() {
@@ -19,7 +19,7 @@ async fn primary_ip_flow() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerPrimaryIpProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerPrimaryIpProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
 
             let resource =
@@ -157,7 +157,7 @@ async fn destroys_a_protected_primary_ip() {
     hetzner
         .run(|hetzner| async move {
             let name = hetzner.test_id.clone();
-            let provisioner = HetznerPrimaryIpProvisioner::new(hetzner.api.clone());
+            let provisioner = HetznerPrimaryIpProvisioner::new(hetzner.api.clone(), MANAGED);
             let context = LookupProviders::new();
             let resource =
                 HetznerPrimaryIp::ipv4(&name, Location::nbg1).with_labels(hetzner.labels.clone());
