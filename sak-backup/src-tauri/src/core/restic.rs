@@ -15,6 +15,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use url::Url;
+use zeroize::Zeroizing;
 
 /// restic of this computer: on the path, or where the packages of linux and macOS put it
 pub(crate) fn program() -> Option<PathBuf> {
@@ -121,7 +122,46 @@ pub fn without_session(mut command: Command) -> Command {
     command
 }
 
+/// the token of the repository as restic could print it, hidden in all that it says (DA-9): as it is
+/// in the address, and without the encoding of one. No Debug, it holds the token
+#[derive(Clone)]
+pub(crate) struct Hidden(Vec<Zeroizing<String>>);
+
+impl Hidden {
+    fn of(repository: &str) -> Hidden {
+        let address = repository.strip_prefix("rest:").unwrap_or(repository);
+        let url = Url::parse(address).ok();
+        let Some(token) = url.as_ref().and_then(|url| url.password()) else {
+            // e.g. a folder
+            return Hidden(Vec::new());
+        };
+        // a + is one, it is no space as in a form
+        let form = Zeroizing::new(format!("token={}", token.replace('+', "%2B")));
+        let plain = url::form_urlencoded::parse(form.as_bytes()).next();
+        let mut forms = vec![Zeroizing::new(token.to_string())];
+        forms.extend(plain.map(|(_, plain)| Zeroizing::new(plain.into_owned())));
+        forms.retain(|form| !form.is_empty());
+        Hidden(forms)
+    }
+
+    pub fn hide(&self, said: &str) -> String {
+        self.0.iter().fold(said.to_string(), |said, token| {
+            said.replace(token.as_str(), "***")
+        })
+    }
+}
+
 impl Restic<'_> {
+    /// what hides the token of the repository, for what is read line by line
+    pub fn hidden(&self) -> Hidden {
+        Hidden::of(self.repository)
+    }
+
+    /// what restic wrote, as text without the token of the repository: the one way to read it
+    pub fn said(&self, output: &[u8]) -> String {
+        self.hidden().hide(&String::from_utf8_lossy(output))
+    }
+
     /// restic with the repository and the password in its environment, and none of the other ways
     /// to give them, which would win over them; without the session of the command line
     pub fn command(&self) -> Command {
@@ -153,7 +193,7 @@ impl Restic<'_> {
         if output.status.success() {
             Ok(())
         } else {
-            Err(error_of(&String::from_utf8_lossy(&output.stderr)))
+            Err(error_of(&self.said(&output.stderr)))
         }
     }
 
@@ -167,7 +207,7 @@ impl Restic<'_> {
         if output.status.success() {
             Ok(())
         } else {
-            Err(error_of(&String::from_utf8_lossy(&output.stderr)))
+            Err(error_of(&self.said(&output.stderr)))
         }
     }
 
@@ -219,7 +259,7 @@ impl Restic<'_> {
             command.args(["--include", only]);
         }
         let output = run(&mut command)?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = self.said(&output.stderr);
         let skipped = skipped(&stderr);
         // restic ends with "There were <n> errors" when it skipped files
         if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
@@ -328,13 +368,13 @@ impl Restic<'_> {
             .arg(plan.tag())
             .args(options))?;
         if !output.status.success() {
-            return Err(error_of(&String::from_utf8_lossy(&output.stderr)));
+            return Err(error_of(&self.said(&output.stderr)));
         }
-        let removed = removed(&String::from_utf8_lossy(&output.stdout));
+        let removed = removed(&self.said(&output.stdout));
         if removed > 0 {
             let output = run(self.command().arg("prune"))?;
             if !output.status.success() {
-                return Err(error_of(&String::from_utf8_lossy(&output.stderr)));
+                return Err(error_of(&self.said(&output.stderr)));
             }
         }
         Ok(removed)
@@ -622,6 +662,100 @@ mod tests {
                 "{variable} is passed on"
             );
         }
+    }
+
+    #[test]
+    fn the_token_is_hidden_as_it_is_and_in_an_address() {
+        let hidden = Hidden::of("rest:https://7:a%2Fb+c%26@api.example.org/restic/7/");
+        assert_eq!(
+            hidden.hide("at https://7:a%2Fb+c%26@api.example.org: a/b+c& is refused"),
+            "at https://7:***@api.example.org: *** is refused"
+        );
+        for none in [
+            "/home/anna/repository",
+            "rest:https://api.example.org/",
+            "rest:https://7:@x/",
+        ] {
+            assert_eq!(Hidden::of(none).hide("as it is"), "as it is", "{none}");
+        }
+    }
+
+    /// a restic that says the token in all it writes, also as json: nothing that sakbackup shows or
+    /// hands on has it, whatever the command
+    #[cfg(unix)]
+    #[test]
+    fn no_command_of_restic_tells_the_token() {
+        use crate::core::run::{RunEvent, run_restic};
+        use crate::core::runs::Runs;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::{Arc, Mutex};
+        const TOKEN: &str = "s3cret-Token_1";
+        let work = std::env::temp_dir().join(format!("sak-hidden-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        let program = work.join("restic");
+        let script = r#"#!/bin/sh
+cat >/dev/null
+address="$RESTIC_REPOSITORY"
+echo "{\"message_type\":\"status\",\"percent_done\":0.5,\"current_files\":[\"$address\"]}"
+echo "{\"message_type\":\"error\",\"error\":{\"message\":\"unread $address\"},\"item\":\"/a\"}" >&2
+echo "error: $address, skipping" >&2
+echo "{\"message_type\":\"exit_error\",\"message\":\"Fatal: json $address\"}" >&2
+echo "Fatal: cannot open $address" >&2
+exit 1
+"#;
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let repository = format!("rest:https://7:{TOKEN}@api.example.org/restic/7/");
+        let restic = Restic {
+            program: &program,
+            repository: &repository,
+            password: "x",
+        };
+        let paths = ["/a".to_string()];
+        let plan = Plan {
+            id: 7,
+            host: "laptop",
+            paths: &paths,
+            excludes: &crate::core::excludes::NO_EXCLUDES,
+        };
+        let keep = Keep {
+            last: Some(1),
+            ..Keep::default()
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let seen = events.clone();
+        let backup = run_restic(&Runs::default(), &restic, &plan, false, move |event| {
+            seen.lock().unwrap().push(event)
+        });
+        let mut said = vec![
+            format!("backup {:?}", backup.unwrap_err()),
+            format!("init {:?}", restic.init().unwrap_err()),
+            format!("check {:?}", restic.check(uncancelled).unwrap_err()),
+            format!(
+                "restore {:?}",
+                restic
+                    .restore("f7dfa4f1", None, &[], &work, &uncancelled)
+                    .unwrap_err()
+            ),
+            format!(
+                "expire {:?}",
+                restic.expire(&plan, &keep, &uncancelled).unwrap_err()
+            ),
+            format!(
+                "list {:?}",
+                crate::core::snapshots::list(&restic, &uncancelled).unwrap_err()
+            ),
+        ];
+        let events = events.lock().unwrap();
+        let is_progress = |event: &RunEvent| matches!(event, RunEvent::Progress { .. });
+        assert!(events.iter().any(is_progress), "{events:?}");
+        assert!(events.len() >= 3, "{events:?}");
+        said.extend(events.iter().map(|event| format!("{event:?}")));
+        for line in &said {
+            assert!(!line.contains(TOKEN), "{line}");
+            assert!(line.contains("***"), "says nothing of the address: {line}");
+        }
+        std::fs::remove_dir_all(&work).unwrap();
     }
 
     #[test]

@@ -416,11 +416,14 @@ fn run_restic_now(
         let _ = child.lock().unwrap().kill();
     }
 
+    // nothing restic says goes on with the token of the repository
+    let hidden = restic.hidden();
     let errors = std::thread::spawn({
-        let on_event = on_event.clone();
+        let (on_event, hidden) = (on_event.clone(), hidden.clone());
         move || {
             let (mut lines, mut skipped) = (Vec::new(), false);
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                let line = hidden.hide(&line);
                 if let Some(message) = unread(&line) {
                     skipped = true;
                     on_event(RunEvent::Skipped { message });
@@ -433,7 +436,7 @@ fn run_restic_now(
     let mut summary = None;
     let mut rate = Rate::default();
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        match parse(&line) {
+        match parse(&hidden.hide(&line)) {
             Some(Parsed::Progress(mut event)) => {
                 if let RunEvent::Progress {
                     bytes_done,

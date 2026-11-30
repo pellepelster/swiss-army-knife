@@ -52,13 +52,6 @@ Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5` and the README 
 
 ### Smaller defects
 
-#### `DA-9` The token of a repository is in `RESTIC_REPOSITORY` (suspected)
-
-restic gets its repository in the environment, and the address has the token of the repository
-(`core/restic.rs`). Only the user reads the environment. It matters only when restic prints the address as it is.
-
-Fix: check what restic prints. If it prints the token, remove it from each text of restic that sakbackup shows.
-
 #### `DA-54` sakadmin: running the checks again fails on a known token (suspected)
 
 `gui/checks.rs` adds the token of `HCLOUD_TOKEN`, and `ProviderTokens::add` refuses a duplicate. When the page loads

@@ -184,7 +184,7 @@ pub(crate) fn forget(
         return Err(RunError::UnknownSnapshot);
     };
     let output = run(restic.command().args(["forget", "--prune", &found.id]))?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = restic.said(&output.stderr);
     if output.status.success() && !stderr.contains("Ignoring") {
         return Ok(());
     }
@@ -198,9 +198,9 @@ pub(crate) fn list(
 ) -> Result<Vec<Snapshot>, RunError> {
     let output = run(restic.command().args(["snapshots", "--json"]))?;
     if !output.status.success() {
-        return Err(error_of(&String::from_utf8_lossy(&output.stderr)));
+        return Err(error_of(&restic.said(&output.stderr)));
     }
-    let mut snapshots = parse(&String::from_utf8_lossy(&output.stdout)).map_err(failed)?;
+    let mut snapshots = parse(&restic.said(&output.stdout)).map_err(failed)?;
     // the times are rfc 3339, with their offsets: compared as instants
     snapshots.sort_by_key(|snapshot| std::cmp::Reverse(instant(&snapshot.time)));
     Ok(snapshots)
