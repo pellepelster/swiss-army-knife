@@ -78,6 +78,7 @@ common:
     records_in_the_way: "The names of the SAK instance are used by records of another owner: %{records}"
     smtp_password_needed: "The mail server of the running SAK instance has a password its backend does not reveal."
     settings_kept: "The settings of the SAK instance are kept in %{path}, encrypted with its password."
+    settings_password_not_kept: "The password of the mail server could not be saved safely on this computer, so nothing was changed: %{error}"
     settings_not_kept: "The deploy is done, but the settings of the SAK instance could not be saved on this machine: %{error}"
     waiting_for_api: "Waiting for the SAK instance to answer at %{url}…"
     not_owned: "%{error}. SAK changes and deletes only resources with the label sak.pelle.io/name and the password hash of the SAK instance; nothing was changed."

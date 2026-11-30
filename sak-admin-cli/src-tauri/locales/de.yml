@@ -78,6 +78,7 @@ common:
     records_in_the_way: "Die Namen der SAK-Instanz sind schon durch Einträge eines anderen Besitzers belegt: %{records}"
     smtp_password_needed: "Der Mailserver der laufenden SAK-Instanz hat ein Passwort, das ihr Backend nicht verrät."
     settings_kept: "Die Einstellungen der SAK-Instanz liegen in %{path}, verschlüsselt mit ihrem Passwort."
+    settings_password_not_kept: "Das Passwort des Mailservers konnte auf diesem Computer nicht sicher gespeichert werden, daher wurde nichts geändert: %{error}"
     settings_not_kept: "Das Ausrollen ist fertig, aber die Einstellungen der SAK-Instanz konnten auf diesem Rechner nicht gespeichert werden: %{error}"
     waiting_for_api: "Warte, bis die SAK-Instanz unter %{url} antwortet…"
     not_owned: "%{error}. SAK ändert und löscht nur Ressourcen mit dem Label sak.pelle.io/name und dem Passwort-Hash der SAK-Instanz; es wurde nichts geändert."

@@ -120,8 +120,8 @@ impl DeploymentManager {
             }
         };
         // kept before anything changes: a deploy that fails or is cancelled leaves the config it
-        // started with for a new try or the config form
-        keep_settings(&prepared, provisioning, on_event);
+        // started with for a new try or the config form. A password that is not kept stops it
+        keep_settings(&prepared, provisioning, on_event)?;
         let provisioned = self
             .apply_resources(&prepared, planned, container, on_event)
             .await?;
@@ -316,12 +316,13 @@ impl DeploymentManager {
 }
 
 /// keeps the settings on this machine, encrypted for the password (`local`), for the config form
-/// when the deployment does not answer. A failed write does not stop the deploy, it says so
+/// when the deployment does not answer. With the password of a mail server in them, a deploy goes on
+/// only when they are kept, checked; without it a failed write only says so
 fn keep_settings(
     prepared: &Prepared,
     provisioning: &Provisioning,
     on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-) {
+) -> Result<(), SakadminError> {
     let (admin_email, smtp) = match &provisioning.users {
         Users::Single => (None, None),
         Users::Multi { smtp, admin_email } => (admin_email.clone(), Some(smtp.clone())),
@@ -337,13 +338,30 @@ fn keep_settings(
         version: Some(crate::core::VERSION.to_string()),
         deployed_at: Some(chrono::Utc::now().to_rfc3339()),
     };
-    let message = match crate::core::local::write_settings(
-        &prepared.spec.name,
-        &provisioning.local_key,
-        &settings,
-    ) {
-        Ok(path) => t!("common.deployments.settings_kept", path = path.display()).to_string(),
-        Err(error) => t!("common.deployments.settings_not_kept", error = error).to_string(),
-    };
+    let written =
+        crate::core::local::write_settings(&prepared.spec.name, &provisioning.local_key, &settings);
+    let message = settings_message(&settings, written)?;
     on_event(DeploymentEvent::Provisioning { message });
+    Ok(())
+}
+
+/// what a deploy says of the settings `written`; an error stops it, before anything changed
+pub(super) fn settings_message(
+    settings: &LocalSettings,
+    written: Result<std::path::PathBuf, String>,
+) -> Result<String, SakadminError> {
+    let has_password = settings
+        .smtp
+        .as_ref()
+        .is_some_and(|smtp| !smtp.password.is_empty());
+    match written {
+        Ok(path) => Ok(t!("common.deployments.settings_kept", path = path.display()).to_string()),
+        Err(error) if has_password => Err(t!(
+            "common.deployments.settings_password_not_kept",
+            error = error
+        )
+        .to_string()
+        .into()),
+        Err(error) => Ok(t!("common.deployments.settings_not_kept", error = error).to_string()),
+    }
 }

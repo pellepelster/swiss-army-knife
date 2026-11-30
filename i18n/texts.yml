@@ -928,6 +928,9 @@ admin_cli:
       settings_kept:
         en: "The settings of the SAK instance are kept in %{path}, encrypted with its password."
         de: "Die Einstellungen der SAK-Instanz liegen in %{path}, verschlüsselt mit ihrem Passwort."
+      settings_password_not_kept:
+        en: "The password of the mail server could not be saved safely on this computer, so nothing was changed: %{error}"
+        de: "Das Passwort des Mailservers konnte auf diesem Computer nicht sicher gespeichert werden, daher wurde nichts geändert: %{error}"
       settings_not_kept:
         en: "The deploy is done, but the settings of the SAK instance could not be saved on this machine: %{error}"
         de: "Das Ausrollen ist fertig, aber die Einstellungen der SAK-Instanz konnten auf diesem Rechner nicht gespeichert werden: %{error}"

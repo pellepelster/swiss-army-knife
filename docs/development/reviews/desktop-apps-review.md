@@ -92,6 +92,14 @@ DNS record alone can be deployed and a second server alone is nothing to deploy.
 instance status of the list either, it is still listed (glossary, "instance status"). `DA-36`: core
 refuses to change or delete a backup plan of another computer (`api::own_host`, as for a run; `PlanError::OtherComputer`),
 by the host of the plan on the SAK instance, which a save never changes; the command line and the window say it.
+`DA-37`: a secret counts as kept only when it was read back (`secrets::write_checked`, shared by the session tokens, the
+passwords of sakbackup and the `config.json` of sakadmin); what can not be kept is undone, and an entry that can not be
+read is never overwritten. A password to remember is checked by restic and kept before restic starts its work, the one
+of a new repository before it is created, apart from the kept one (`PasswordStore::create`, `BK-6`); what stops in
+between is taken up by the next use. The window tells a keychain it can not read from one without a password, asks
+before it creates a repository then, and says when the password of a deleted repository may still be there. A deploy of
+sakadmin with a password of a mail server stops before it changes anything when its settings are not kept. The keychain
+of linux was tried (`the_keychain_of_this_computer_keeps_a_secret`), the ones of macOS and windows were not.
 
 ## What is good
 
@@ -124,14 +132,6 @@ by the host of the plan on the SAK instance, which a save never changes; the com
 ### sakadmin
 
 ### sakbackup
-
-#### `DA-37` A password that could not be kept is not said (read)
-
-A failed "Forget the password" is said since `DA-45`. Left: `PasswordStore::set` only reports its error to the
-standard error, so when "remember" is ticked and the keychain fails, the window does not say that the password is not
-kept (`BACKUP-3`).
-
-Fix: the answer of a run says that the password was not kept.
 
 #### `DA-38` The snapshots page names a snapshot's plan by its paths, not by its tag (read)
 
@@ -295,8 +295,8 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
   (the question before a plan that deletes or replaces, the one before a close during work); no destroy, config
   deploy, maintenance, cancel or error.
 - sakbackup: a restore or delete next to a backup (`DA-33` has a test of the lock only), the tray after a restore
-  (`DA-34`), a failing keychain (`DA-37`), restic's output of a
-  lock (`DA-40`); in the window: the password dialog's flows, restore, the snapshots page and its delete, the texts of
+  (`DA-34`), restic's output of a
+  lock (`DA-40`); in the window: restore, the snapshots page and its delete, the texts of
   `runFailure`, a plan of another computer read only.
 - shared: a late 401 (`DA-44`), an inherited `$APPIMAGE` (`DA-42`),
   a parallel install (`DA-57`).
@@ -320,7 +320,18 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
 `a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take` (`core/run.rs:775`) failed once under the load
 of the whole suite: `restic check` found a lock 3 s old after the next backup. It passed alone three times and in the
 suite again. It failed the same way once more under load after `DA-32`, and passed on the next run. Not traced: the lock
-names the process of the second backup, which had ended.
+names the process of the second backup, which had ended. Once more on 2026-11-30 in the whole suite, next to other
+builds; then it passed 16 times alone and 4 times in the suite, half of each before and after `DA-37`.
+
+#### `DA-63` A sign-out does not say that its token may still be in the keychain (read)
+
+`SessionManager::forget` only prints a failed removal to the standard error (`session.rs`), so a sign-out looks done
+while the token, valid for up to 30 days, can still be there. The removal itself is checked since `DA-37`. A sign-in
+whose token can not be kept has the same gap: when the keychain also refuses to remove the token of the sign-in before,
+the next start can take that one up.
+
+Fix: `forget` answers a `Result`; the window says it after a sign-out, with a button that tries again, and after such a
+sign-in.
 
 ## Earlier findings still open
 

@@ -5,11 +5,13 @@
 
 use crate::core::keys::BackupKey;
 use rust_i18n::t;
+use sak_desktop_shared::secrets::write_checked;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 /// `~/.sak/<name>`, where sakadmin keeps what it knows of the deployment
 pub fn directory(name: &str) -> Result<PathBuf, String> {
@@ -58,7 +60,9 @@ fn not_written(path: &Path, error: impl std::fmt::Display) -> String {
 }
 
 /// writes the settings of the deployment, encrypted with `key` (`keys::local_settings_key`), and
-/// answers the path; a file written before is replaced atomically, never left half written
+/// answers the path. They hold the password of the mail server, so they are kept as every secret
+/// (`sak_desktop_shared::secrets::write_checked`): read back, decrypted and compared before they
+/// replace the file written before, atomically; it stays when that fails
 pub fn write_settings<T: Serialize>(
     name: &str,
     key: &BackupKey,
@@ -78,16 +82,37 @@ fn write_settings_to<T: Serialize>(
     let directory = path.parent().unwrap_or(Path::new("."));
     create_private_dir(directory)?;
     let plain = serde_json::to_vec(settings).map_err(|error| not_written(path, error))?;
+    let plain = Zeroizing::new(plain);
     let recipient = age::x25519::Recipient::from_str(&key.recipient())
         .map_err(|error| not_written(path, error))?;
     let encrypted = age::encrypt(&recipient, &plain).map_err(|error| not_written(path, error))?;
+    replace_checked(path, key, &plain, |file| {
+        file.write_all(&encrypted).and_then(|()| file.sync_all())
+    })
+}
+
+/// replaces `path` with what `write` writes once it is `plain` when read back with `key`
+fn replace_checked(
+    path: &Path,
+    key: &BackupKey,
+    plain: &[u8],
+    write: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> Result<(), String> {
     let partial = path.with_extension("json.partial");
     let _ = std::fs::remove_file(&partial);
-    let mut file = create_private_file(&partial)?;
-    file.write_all(&encrypted)
-        .and_then(|()| file.sync_all())
-        .map_err(|error| not_written(&partial, error))?;
-    std::fs::rename(&partial, path).map_err(|error| not_written(path, error))
+    let replaced = write_checked(
+        plain,
+        || {
+            let mut file = create_private_file(&partial)?;
+            write(&mut file).map_err(|error| not_written(&partial, error))
+        },
+        || Ok(read_plain(&partial, key)?.map(Zeroizing::new)),
+    )
+    .and_then(|()| std::fs::rename(&partial, path).map_err(|error| not_written(path, error)));
+    if replaced.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    replaced
 }
 
 /// the settings of the deployment as the last create or deploy on this machine wrote them, none
@@ -103,6 +128,21 @@ fn read_settings_from<T: DeserializeOwned>(
     path: &Path,
     key: &BackupKey,
 ) -> Result<Option<T>, String> {
+    let Some(plain) = read_plain(path, key)?.map(Zeroizing::new) else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&plain).map(Some).map_err(|error| {
+        t!(
+            "common.backup.not_read",
+            path = path.display(),
+            error = error
+        )
+        .to_string()
+    })
+}
+
+/// the file decrypted with `key`, none when there is none
+fn read_plain(path: &Path, key: &BackupKey) -> Result<Option<Vec<u8>>, String> {
     let mut encrypted = Vec::new();
     match File::open(path) {
         Ok(mut file) => file.read_to_end(&mut encrypted).map(|_| ()),
@@ -125,14 +165,7 @@ fn read_settings_from<T: DeserializeOwned>(
         )
         .to_string()
     })?;
-    serde_json::from_slice(&plain).map(Some).map_err(|error| {
-        t!(
-            "common.backup.not_read",
-            path = path.display(),
-            error = error
-        )
-        .to_string()
-    })
+    Ok(Some(plain))
 }
 
 /// deletes the settings of the deployment, e.g. with a destroy that deletes its data; none is fine
@@ -203,6 +236,35 @@ mod tests {
                     & 0o777,
                 0o700
             );
+        }
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn settings_that_do_not_read_back_leave_the_file_before() {
+        let directory = std::env::temp_dir().join(format!(
+            "sak-local-checked-{}-{}",
+            std::process::id(),
+            crate::core::encoding::random_hex::<8>().unwrap()
+        ));
+        let path = directory.join("config.json");
+        let key = crate::core::keys::local_settings_key("alpha", "a password of sixteen").unwrap();
+        write_settings_to(&path, &key, &settings()).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        type Write = fn(&mut File, &[u8]) -> std::io::Result<()>;
+        let broken: [Write; 4] = [
+            |_, _| Err(std::io::Error::other("no space left")),
+            // says it is written
+            |_, _| Ok(()),
+            |file, _| file.write_all(b"damaged"),
+            // what is written decrypts, but it is something else
+            |file, before| file.write_all(before),
+        ];
+        for write in broken {
+            let result = replace_checked(&path, &key, b"new settings", |file| write(file, &before));
+            assert!(!result.unwrap_err().contains("secret\""));
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            assert!(!path.with_extension("json.partial").exists());
         }
         std::fs::remove_dir_all(&directory).unwrap();
     }

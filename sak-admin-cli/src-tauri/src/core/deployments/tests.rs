@@ -1445,6 +1445,29 @@ fn what_a_plan_shows_leaves_out_the_provisioning_a_forced_deploy_changes() {
     assert_ne!(checked.seen(), changed.seen());
 }
 
+#[test]
+fn a_deploy_goes_on_without_its_settings_only_when_they_have_no_password() {
+    use super::apply::settings_message;
+    let failed = || Err("no space left".to_string());
+    let with_password = |password: &str| {
+        let mut settings = kept();
+        settings.smtp.as_mut().unwrap().password = password.to_string();
+        settings
+    };
+    let stopped = settings_message(&with_password("secret"), failed()).unwrap_err();
+    assert!(stopped.message.contains("nothing was changed"));
+    assert!(!stopped.message.contains("secret"));
+    // no password, or no mail server: it says so and goes on
+    let mut without = kept();
+    without.smtp = None;
+    for settings in [with_password(""), without] {
+        let said = settings_message(&settings, failed()).unwrap();
+        assert!(said.contains("no space left"), "{said}");
+    }
+    let path = std::path::PathBuf::from("/home/anna/.sak/alpha/config.json");
+    assert!(settings_message(&with_password("secret"), Ok(path)).is_ok());
+}
+
 /// settings as this version keeps them, of a multi user deployment with a mail server
 fn kept() -> LocalSettings {
     LocalSettings {
