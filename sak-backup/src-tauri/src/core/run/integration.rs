@@ -233,7 +233,7 @@ fn restic_initializes_the_repository_backs_up_and_refuses_a_wrong_password() {
         crate::core::snapshots::forget(&restic("a password"), &first.snapshot_id),
         Err(RunError::UnknownSnapshot)
     );
-    // that the file of the paths goes is the_paths_are_in_a_file_only_the_user_reads_which_goes_when_dropped
+    // that the file of the excludes goes is the_excludes_are_in_a_file_only_the_user_reads_which_goes_when_dropped
     std::fs::remove_dir_all(&work).unwrap();
 }
 
@@ -457,11 +457,17 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
         repository: &repository,
         password: "a password",
     };
+    // in no other test
+    const EXCLUDED: &str = "only-excluded-by-the-cancelled-run";
+    let excludes = Excludes {
+        patterns: EXCLUDED.to_string(),
+        caches: false,
+    };
     let plan = Plan {
         id: 3,
         host: "annas-laptop",
         paths: &paths,
-        excludes: &crate::core::excludes::NO_EXCLUDES,
+        excludes: &excludes,
     };
     let path_files = || -> std::collections::BTreeSet<PathBuf> {
         std::fs::read_dir(std::env::temp_dir())
@@ -469,7 +475,7 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| {
                 let name = path.file_name().unwrap().to_string_lossy();
-                name.starts_with("sak-backup-") && name.ends_with(".paths")
+                name.starts_with("sak-backup-") && name.ends_with(".excludes")
             })
             .collect()
     };
@@ -494,7 +500,7 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
     );
     canceller.join().unwrap();
     assert_eq!(count(&locks), 0);
-    // the file of the paths is gone with its run; another test may have one of its own meanwhile
+    // the file of the excludes is gone with its run; another test may have one of its own meanwhile
     let left: Vec<_> = path_files()
         .difference(&before)
         .filter(|path| path.exists())
@@ -503,7 +509,7 @@ fn a_cancelled_run_leaves_a_repository_that_the_next_run_and_a_check_take() {
     assert!(
         left.iter().all(|path| !std::fs::read_to_string(path)
             .unwrap_or_default()
-            .contains(&paths[0])),
+            .contains(EXCLUDED)),
         "{left:?}"
     );
 
@@ -589,6 +595,59 @@ fn a_cancel_stops_a_command_of_the_expiry() {
     let output = run.output(&mut command).unwrap();
     assert!(output.status.success());
     assert_eq!(String::from_utf8_lossy(&output.stdout), "forgotten\n");
+}
+
+/// more of them than a pipe holds, with names restic must take as they are
+#[test]
+fn restic_gets_every_path_from_its_standard_input_as_it_is() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("paths");
+    let source = work.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    let mut paths = Vec::new();
+    for name in ["a b", "#no comment", "ä", "$HOME"] {
+        paths.push(source.join(name));
+    }
+    // windows has no file with a star
+    if cfg!(unix) {
+        paths.push(source.join("*"));
+    }
+    for number in 0..1500 {
+        paths.push(source.join(format!("{}-{number}", "long".repeat(20))));
+    }
+    for path in &paths {
+        std::fs::write(path, "x").unwrap();
+    }
+    // a star taken as a pattern would add it
+    std::fs::write(source.join("not in the plan"), "x").unwrap();
+    let paths: Vec<String> = paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    assert!(paths.iter().map(|path| path.len() + 1).sum::<usize>() > 128 * 1024);
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let restic = Restic {
+        program: &program,
+        repository: &repository,
+        password: "a password",
+    };
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let summary = run_restic(&Runs::default(), &restic, &plan, true, |_| {}).unwrap();
+    assert_eq!(summary.files_new as usize, paths.len());
+    let mut kept = crate::core::snapshots::list(&restic)
+        .unwrap()
+        .remove(0)
+        .paths;
+    let mut paths = paths;
+    kept.sort();
+    paths.sort();
+    assert_eq!(kept, paths);
+    std::fs::remove_dir_all(&work).unwrap();
 }
 
 #[test]

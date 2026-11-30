@@ -2,7 +2,7 @@
 //! repository is the REST backend of the instance below the origin of the api of the session, with
 //! the token of the repository as its login. The token and the password the user gives go to restic
 //! in its environment, which only the user reads, never as arguments, which every user of the
-//! computer sees; paths go in a file only the user reads
+//! computer sees; the paths go to its standard input, the excludes in a file only the user reads
 
 use crate::core::api::REPOSITORIES;
 use crate::core::run::{RunError, failed};
@@ -413,30 +413,45 @@ fn rest_base(api: &str, repository: u64) -> Option<Url> {
     api.join(&format!("/restic/{repository}/")).ok()
 }
 
-/// paths, one a line, in a file only the user reads; it goes when it is dropped
-pub(crate) struct FilesFrom(PathBuf);
+/// lines in a file only the user reads; it goes when it is dropped
+pub(crate) struct PrivateFile(PathBuf);
 
-impl FilesFrom {
+impl PrivateFile {
     pub fn path(&self) -> &Path {
         &self.0
     }
 }
 
-impl Drop for FilesFrom {
+impl Drop for PrivateFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
 
-pub(crate) fn files_from(paths: &[String]) -> std::io::Result<FilesFrom> {
-    private_file("paths", paths)
+/// gives `paths` to restic, one a line (`--files-from-verbatim -`), on a thread: restic may not read
+/// them all before it writes. The end of the input is the end of the list, so one that was not
+/// given as a whole must fail the run: its snapshot would miss the rest, and the expiry could then
+/// remove the last ones that have it
+pub(crate) fn give_paths(
+    mut stdin: impl Write + Send + 'static,
+    paths: &[String],
+) -> std::thread::JoinHandle<std::io::Result<()>> {
+    let mut lines = String::new();
+    for path in paths {
+        lines.push_str(path);
+        lines.push('\n');
+    }
+    std::thread::spawn(move || {
+        stdin.write_all(lines.as_bytes())?;
+        stdin.flush()
+    })
 }
 
-/// the excludes of a plan as the file restic reads them from, only the user reads it; none without a
-/// pattern
+/// the excludes of a plan as the file restic reads them from, only the user reads it, restic takes
+/// them from no standard input; none without a pattern
 pub(crate) fn exclude_file(
     excludes: &crate::core::excludes::Excludes,
-) -> std::io::Result<Option<FilesFrom>> {
+) -> std::io::Result<Option<PrivateFile>> {
     if excludes.lines().is_empty() {
         return Ok(None);
     }
@@ -445,8 +460,7 @@ pub(crate) fn exclude_file(
 }
 
 /// lines in a file of the temporary folder only the user reads; it goes when it is dropped
-fn private_file(kind: &str, lines: &[String]) -> std::io::Result<FilesFrom> {
-    let paths = lines;
+fn private_file(kind: &str, lines: &[String]) -> std::io::Result<PrivateFile> {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).map_err(std::io::Error::other)?;
     let path =
@@ -459,9 +473,9 @@ fn private_file(kind: &str, lines: &[String]) -> std::io::Result<FilesFrom> {
         options.mode(0o600);
     }
     let mut file = options.open(&path)?;
-    let files = FilesFrom(path);
-    for path in paths {
-        writeln!(file, "{path}")?;
+    let files = PrivateFile(path);
+    for line in lines {
+        writeln!(file, "{line}")?;
     }
     file.sync_all()?;
     Ok(files)
@@ -625,11 +639,14 @@ mod tests {
     }
 
     #[test]
-    fn the_paths_are_in_a_file_only_the_user_reads_which_goes_when_dropped() {
-        let files = files_from(&[
-            "/home/anna/Documents".to_string(),
-            "/home/anna/a b".to_string(),
-        ])
+    fn the_excludes_are_in_a_file_only_the_user_reads_which_goes_when_dropped() {
+        let files = private_file(
+            "excludes",
+            &[
+                "/home/anna/Documents".to_string(),
+                "/home/anna/a b".to_string(),
+            ],
+        )
         .unwrap();
         let path = files.path().to_path_buf();
         assert_eq!(
@@ -646,5 +663,28 @@ mod tests {
         }
         drop(files);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn paths_that_are_not_given_as_a_whole_are_an_error() {
+        /// takes `0` bytes, then fails, as a pipe whose reader is gone
+        struct Breaks(usize);
+        impl Write for Breaks {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::ErrorKind::BrokenPipe.into());
+                }
+                let taken = bytes.len().min(self.0);
+                self.0 -= taken;
+                Ok(taken)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let paths = ["/home/anna/a b".to_string(), "/etc".to_string()];
+        assert!(give_paths(Breaks(100), &paths).join().unwrap().is_ok());
+        let error = give_paths(Breaks(15), &paths).join().unwrap().unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
     }
 }

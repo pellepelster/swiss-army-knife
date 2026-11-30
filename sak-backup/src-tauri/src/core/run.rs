@@ -1,12 +1,12 @@
 //! runs restic of this computer for a backup plan (BACKUP-3, BACKUP-5) into its repository on the
-//! instance (restic.rs); the paths go in a file only the user reads. Nothing of it is kept after
+//! instance (restic.rs); the paths go to its standard input. Nothing of it is kept after
 //! the run
 
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
-use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, files_from};
+use crate::core::restic::{Keep, Plan, Restic, SAK_TAG, give_paths};
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
 use sak_desktop_shared::session::SessionManager;
@@ -381,23 +381,23 @@ fn run_restic_now(
         on_event(RunEvent::Initializing);
         restic.init()?;
     }
-    let files = files_from(plan.paths).map_err(failed)?;
     let exclude_file = crate::core::restic::exclude_file(plan.excludes).map_err(failed)?;
     let mut command = restic.command();
     command
         .args(["backup", "--json", "--host", plan.host])
         .args(["--tag", SAK_TAG, "--tag"])
         .arg(plan.tag())
-        .arg("--files-from-verbatim")
-        .arg(files.path())
+        .args(["--files-from-verbatim", "-"])
         .args(
             plan.excludes
                 .arguments(exclude_file.as_ref().map(|file| file.path())),
         )
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command.spawn().map_err(failed)?;
     let (stdout, stderr) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let paths = give_paths(child.stdin.take().unwrap(), plan.paths);
     let child = Arc::new(Mutex::new(child));
     *runs.0.child.lock().unwrap() = Some(child.clone());
     // a cancel that came while restic started
@@ -446,10 +446,13 @@ fn run_restic_now(
         std::thread::sleep(Duration::from_millis(50));
     };
     let errors = errors.join().unwrap_or_default();
-    drop(files);
-    // 3: a snapshot, but some paths could not be read (restic 0.17 and later)
+    let given = paths
+        .join()
+        .unwrap_or_else(|_| Err(std::io::Error::other("the paths were not given")));
+    // 3: a snapshot, but some paths could not be read
     match (status.code(), summary) {
-        (Some(0 | 3), Some(summary)) => Ok(summary),
+        // a snapshot of a part of the paths is no backup
+        (Some(0 | 3), Some(summary)) => given.map(|()| summary).map_err(failed),
         _ => Err(crate::core::restic::error_of(&errors.join("\n"))),
     }
 }
