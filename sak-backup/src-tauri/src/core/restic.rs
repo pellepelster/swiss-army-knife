@@ -11,6 +11,7 @@ use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -28,6 +29,16 @@ pub(crate) fn program() -> Option<PathBuf> {
         .chain(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from))
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// whether restic starts in a process group of its own
+static OWN_GROUP: AtomicBool = AtomicBool::new(false);
+
+/// from now on Ctrl-C in the terminal goes to sakbackup only, which stops restic itself: else restic
+/// ends first and leaves its lock before sakbackup knows why (DA-62). For a program that handles
+/// the signals; without that, restic would go on after it
+pub fn in_own_group() {
+    OWN_GROUP.store(true, Ordering::SeqCst);
 }
 
 /// runs a command of restic that no cancel stops
@@ -75,6 +86,13 @@ impl Restic<'_> {
             .env("RESTIC_REPOSITORY", self.repository)
             .env("RESTIC_PASSWORD", self.password)
             .stdin(Stdio::null());
+        if OWN_GROUP.load(Ordering::SeqCst) {
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            // CREATE_NEW_PROCESS_GROUP
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x200);
+        }
         command
     }
 

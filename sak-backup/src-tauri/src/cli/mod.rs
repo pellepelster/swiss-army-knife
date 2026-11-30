@@ -9,12 +9,12 @@
 mod args;
 mod messages;
 mod progress;
+mod signals;
 
 use crate::core::api::{self, PLANS, REPOSITORIES, host};
 use crate::core::passwords::{Given, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
 use crate::core::run::{RunError, RunEvent};
-use crate::core::runs::Runs;
 use crate::core::{plans, restore, run, snapshots};
 pub use args::{Cli, Command};
 use args::{PlanCommand, RepoCommand, SnapshotCommand};
@@ -75,12 +75,16 @@ pub fn run(cli: Cli) -> i32 {
             }
         };
     }
-    match runtime.block_on(command(cli.command)) {
+    let code = match runtime.block_on(command(cli.command)) {
         Ok(()) => 0,
         Err(message) => {
             tell!("{message}");
             1
         }
+    };
+    match signals::stopped() {
+        true => signals::EXIT_STOPPED,
+        false => code,
     }
 }
 
@@ -229,7 +233,7 @@ async fn command(command: Command) -> Result<(), String> {
         }
         Command::Run { plan, init } => {
             let id = id_of(&sessions, PLANS, &plan, "cli.unknown_plan").await?;
-            let runs = Runs::default();
+            let runs = signals::stoppable_run();
             let line = ProgressLine::new();
             let summary = with_password(|given, typed_init| {
                 run::back_up(
@@ -306,7 +310,7 @@ async fn command(command: Command) -> Result<(), String> {
         Command::Snapshot(SnapshotCommand::Delete { id, repo }) => {
             let repository =
                 id_of(&sessions, REPOSITORIES, &repo, "cli.unknown_repository").await?;
-            let runs = Runs::default();
+            let runs = signals::stoppable_run();
             with_password(|given, _| {
                 snapshots::delete(&sessions, &runs, &passwords, repository, id.clone(), given)
             })
@@ -320,7 +324,7 @@ async fn command(command: Command) -> Result<(), String> {
                 None => "/".to_string(),
             };
             let in_place = shown == "/";
-            let runs = Runs::default();
+            let runs = signals::stoppable_run();
             let skipped = with_password(|given, _| {
                 restore::restore(&sessions, &runs, &passwords, id, target.clone(), given)
             })
