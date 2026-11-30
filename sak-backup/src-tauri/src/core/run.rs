@@ -2,7 +2,7 @@
 //! instance (restic.rs); the paths go in a file only the user reads. Nothing of it is kept after
 //! the run
 
-use crate::core::api::host;
+use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Given, PasswordStore, Source, password_of, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
@@ -156,12 +156,7 @@ impl Prepared {
 /// the backup plan `id` of this computer, ready for restic; only one of this computer (BACKUP-5)
 pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepared, RunError> {
     let plan = crate::core::api::plan(sessions, id).await?;
-    let host = host();
-    if plan["host"].as_str() != Some(host.as_str()) {
-        return Err(RunError::OtherComputer {
-            host: plan["host"].as_str().unwrap_or_default().to_string(),
-        });
-    }
+    let host = own_host(&plan).map_err(|host| RunError::OtherComputer { host })?;
     let repository = plan["repositoryId"]
         .as_u64()
         .ok_or_else(|| failed("the SAK instance answered a backup plan without a repository"))?;

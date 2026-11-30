@@ -203,14 +203,9 @@ async fn command(command: Command) -> Result<(), String> {
         }
         Command::Plan(PlanCommand::Delete { name }) => {
             let plan = by_name(&sessions, PLANS, &name, "cli.unknown_plan").await?;
-            // the app changes only the backup plans of this computer (BACKUP-5)
-            let other = plan["host"].as_str().unwrap_or_default();
-            if other != host() {
-                return Err(t!("cli.plan_other_computer", host = other).to_string());
-            }
-            api::delete_plan(&sessions, id(&plan)?)
+            plans::delete(&sessions, id(&plan)?)
                 .await
-                .map_err(|error| api_message(&error))?;
+                .map_err(|error| plan_message(&error))?;
             say!("{}", t!("cli.plan_deleted", name = name));
         }
         Command::Plan(PlanCommand::List) => {

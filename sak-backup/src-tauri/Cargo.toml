@@ -49,6 +49,8 @@ gio = "0.18.4"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# the SAK instance of the tests of the backup plans (core/plans.rs)
+wiremock = "0.6.5"
 
 [profile.release]
 codegen-units = 1

@@ -163,7 +163,9 @@ async function deletePlan(plan) {
     await invoke('delete_plan', { id: plan.id });
     await showPlans();
   } catch (error) {
-    if (!signedOut(error, shell)) setFailure(status, text('ui.plans.delete_failed', { error: message(error) }));
+    if (signedOut(error, shell)) return;
+    if (error?.kind === 'other_computer') setFailure(status, text('ui.plans.delete_other_computer', { host: error.host }));
+    else setFailure(status, text('ui.plans.delete_failed', { error: message(error) }));
   }
 }
 
@@ -352,6 +354,7 @@ form.addEventListener('submit', async (event) => {
     if (signedOut(error, shell)) return;
     setStatus(formStatus, '');
     if (error?.kind === 'excludes_unsupported') setFailure(formStatus, text('common.excludes.unsupported'));
+    else if (error?.kind === 'other_computer') setFailure(formStatus, text('ui.plans.other_computer_hint', { host: error.host }));
     else saveFailed(error, FIELD_OF, (field) => $(`plan-${field}-error`), formStatus);
   } finally {
     setBusy(form, false);

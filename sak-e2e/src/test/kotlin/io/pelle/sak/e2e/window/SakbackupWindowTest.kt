@@ -209,4 +209,33 @@ class SakbackupWindowTest {
             check(saved.contains("\"excludeCaches\":true") && saved.contains("### Caches and trash") && saved.contains("\"keepDaily\":7")) { saved }
         }
     }
+
+    @Test
+    fun `a plan that rust says is of another computer is neither saved nor deleted, and the page says why`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            // what rust answers for such a plan (PlanError), the bridge has no errors of its own
+            context.addInitScript(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  window.__TAURI__.core.invoke = async (command, args) => {
+                    if (command === 'update_plan' || command === 'delete_plan') throw { kind: 'other_computer', host: 'annas-server' };
+                    return invoke(command, args);
+                  };
+                })();
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=plans]").click()
+            page.locator("#plans-list .row-body").first().click()
+            page.locator("#plan-submit").click()
+            assertThat(page.locator("#page-plan")).containsText("You can only edit a backup plan of annas-server on that computer.")
+
+            page.locator("#plan-cancel").click()
+            page.locator("#plans-list li [aria-haspopup=menu]").first().click()
+            page.locator("#plans-list [role=menuitem]", com.microsoft.playwright.Page.LocatorOptions().setHasText("Delete")).first().click()
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#page-plans")).containsText("You can only delete a backup plan of annas-server on that computer.")
+        }
+    }
 }

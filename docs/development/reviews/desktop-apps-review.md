@@ -89,7 +89,9 @@ changes, also with the full hashes of an older sakadmin. The tests against Hetzn
 discovery is now in `model/e2e.rs`. `DA-30`: `PlanResponse` has `changes`, how many resources the apply
 changes by their action (`PlanAction::changes`); the window shows this count and enables its buttons by it, so an old
 DNS record alone can be deployed and a second server alone is nothing to deploy. A second server no longer changes the
-instance status of the list either, it is still listed (glossary, "instance status").
+instance status of the list either, it is still listed (glossary, "instance status"). `DA-36`: core
+refuses to change or delete a backup plan of another computer (`api::own_host`, as for a run; `PlanError::OtherComputer`),
+by the host of the plan on the SAK instance, which a save never changes; the command line and the window say it.
 
 ## What is good
 
@@ -122,15 +124,6 @@ instance status of the list either, it is still listed (glossary, "instance stat
 ### sakadmin
 
 ### sakbackup
-
-#### `DA-36` `sakbackup plan set` changes a plan of another computer (read, checked)
-
-`BACKUP-5` is kept by the faces: `plan delete` checks the host (`cli/mod.rs:448-451`), `plan set` sends the plan's host
-without a check (`cli/mod.rs:381-425`); the window checks in JS only (`plans.js`), the commands `update_plan` and
-`delete_plan` check nothing although the comment of `delete_plan` names `BACKUP-5` (`gui/commands.rs:50-63`).
-
-Fix: the check in `core::api::update_plan` and `delete_plan` (read the plan, refuse with `OtherComputer`), as
-`prepare` does for a run (`run.rs:202-207`).
 
 #### `DA-37` A password that could not be kept is not said (read)
 
@@ -302,7 +295,7 @@ Fix: the shared crate's tests in the macOS and windows legs of `desktop-apps`, w
   (the question before a plan that deletes or replaces, the one before a close during work); no destroy, config
   deploy, maintenance, cancel or error.
 - sakbackup: a restore or delete next to a backup (`DA-33` has a test of the lock only), the tray after a restore
-  (`DA-34`), `plan set` on another computer (`DA-36`), a failing keychain (`DA-37`), restic's output of a
+  (`DA-34`), a failing keychain (`DA-37`), restic's output of a
   lock (`DA-40`); in the window: the password dialog's flows, restore, the snapshots page and its delete, the texts of
   `runFailure`, a plan of another computer read only.
 - shared: a late 401 (`DA-44`), an inherited `$APPIMAGE` (`DA-42`),

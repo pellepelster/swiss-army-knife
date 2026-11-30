@@ -2610,8 +2610,8 @@ sak_backup:
       en: "Deleted the backup plan %{name}. Its repository and its snapshots stay."
       de: "Backup-Plan %{name} gelöscht. Sein Repository und seine Snapshots bleiben."
     plan_other_computer:
-      en: "This backup plan belongs to the computer %{host}; delete it there."
-      de: "Dieser Backup-Plan gehört zum Computer %{host}; lösche ihn dort."
+      en: "This backup plan belongs to the computer %{host}; change or delete it there."
+      de: "Dieser Backup-Plan gehört zum Computer %{host}; ändere oder lösche ihn dort."
     expiring: { en: "Deleting the snapshots the backup plan no longer keeps…", de: "Lösche die Snapshots, die der Backup-Plan nicht mehr behält…" }
     removed: { en: "Deleted %{count} older snapshots.", de: "%{count} ältere Snapshots gelöscht." }
     unknown_snapshot: { en: "The repository has no snapshot with this ID.", de: "Das Repository hat keinen Snapshot mit dieser ID." }

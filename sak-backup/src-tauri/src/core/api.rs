@@ -59,28 +59,26 @@ pub(crate) async fn send(
     api::call(sessions, method, path, Some(body)).await
 }
 
-/// deletes the backup plan `id`; its repository and its snapshots stay
-pub async fn delete_plan(sessions: &SessionManager, id: u64) -> Result<(), ApiError> {
-    api::call(
-        sessions,
-        reqwest::Method::DELETE,
-        &format!("{PLANS}/{id}"),
-        None,
-    )
-    .await
-    .map(|_| ())
+/// this computer when `plan`, as the instance answers it, is one of it, else the host name of the
+/// other one: the app changes, deletes and runs only the backup plans of this computer (BACKUP-5)
+pub(crate) fn own_host(plan: &Value) -> Result<String, String> {
+    let host = host();
+    match plan["host"].as_str().unwrap_or_default() {
+        of_plan if of_plan == host => Ok(host),
+        other => Err(other.to_string()),
+    }
+}
+
+/// deletes what is at `path`
+pub(crate) async fn delete(sessions: &SessionManager, path: &str) -> Result<(), ApiError> {
+    api::call(sessions, reqwest::Method::DELETE, path, None)
+        .await
+        .map(|_| ())
 }
 
 /// a soft delete of a repository of the user with its backup plans (BACKUP-9)
 pub async fn delete_repository(sessions: &SessionManager, id: u64) -> Result<(), ApiError> {
-    api::call(
-        sessions,
-        reqwest::Method::DELETE,
-        &format!("{REPOSITORIES}/{id}"),
-        None,
-    )
-    .await
-    .map(|_| ())
+    delete(sessions, &format!("{REPOSITORIES}/{id}")).await
 }
 
 /// the item of `path` (repositories or plans) of the name; none when the user has none of it

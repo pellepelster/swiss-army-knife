@@ -42,7 +42,7 @@ cli:
   no_change: "Gib --keep-*, --exclude, --exclude-file, --preset oder --[no-]exclude-caches an, um den Backup-Plan zu ändern."
   excludes_caches_on: "und die als Cache markierten Ordner (CACHEDIR.TAG)"
   plan_deleted: "Backup-Plan %{name} gelöscht. Sein Repository und seine Snapshots bleiben."
-  plan_other_computer: "Dieser Backup-Plan gehört zum Computer %{host}; lösche ihn dort."
+  plan_other_computer: "Dieser Backup-Plan gehört zum Computer %{host}; ändere oder lösche ihn dort."
   expiring: "Lösche die Snapshots, die der Backup-Plan nicht mehr behält…"
   removed: "%{count} ältere Snapshots gelöscht."
   unknown_snapshot: "Das Repository hat keinen Snapshot mit dieser ID."
