@@ -8,4 +8,7 @@ import kotlinx.serialization.Serializable
 data class ConnectExchangeRequest(
     val token: String,
     val verifier: String? = null,
-)
+) {
+    // the token and the verifier never show, e.g. in a log line (SEC-62)
+    override fun toString() = "ConnectExchangeRequest(token=***, verifier=${verifier?.let { "***" }})"
+}

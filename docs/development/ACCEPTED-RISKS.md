@@ -110,6 +110,11 @@ is in [SYSTEM.md](architecture/SYSTEM.md).
   though the review rates it a must fix: deleting snapshots needs deletes. To revisit: the server keeps deleted
   files for some days, and a token can be replaced.
 
+- **A user has no quota.** The file storage takes any number of files of up to 10 MiB from each user, and a user can
+  not delete a file (`DM-6` of the review of the data model). Only `WriteGuard` keeps 2 GiB of the data volume free;
+  then the uploads of every user fail with 507. Accepted: the admin adds every user and knows them, and sees what each
+  storage keeps (`StorageUsageService`). To revisit: a quota for each user.
+
 - **A photographed QR code signs in.** Whoever sees the code that connects an app signs in as its user (`SECURITY-3`).
   Accepted: it is valid for 2 minutes and once, shows only on request, and the page says when an app used it.
 

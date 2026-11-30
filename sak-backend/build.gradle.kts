@@ -37,6 +37,8 @@ dependencies {
     testImplementation(libs.awssdk.s3)
     testImplementation(libs.awssdk.apache.client)
     testImplementation(libs.kotlinx.serialization.json)
+    // the rules of the architecture as tests, e.g. LAYER-1 (LayerTest)
+    testImplementation(libs.konsist)
 }
 
 application {

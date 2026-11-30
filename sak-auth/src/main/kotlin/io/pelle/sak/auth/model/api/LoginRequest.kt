@@ -11,4 +11,7 @@ data class LoginRequest(
     val redirect: String? = null,
     val client: LoginClientRequest = LoginClientRequest.WEB,
     val nonce: String? = null,
-)
+) {
+    // the address and the nonce never show, e.g. in a log line (SEC-62)
+    override fun toString() = "LoginRequest(email=***, redirect=$redirect, client=$client, nonce=${nonce?.let { "***" }})"
+}

@@ -6,4 +6,7 @@ import kotlinx.serialization.Serializable
 data class BucketSecretResponse(
     val accessKeyId: String,
     val secretAccessKey: String,
-)
+) {
+    // the secret never shows, e.g. in a log line (SEC-62)
+    override fun toString() = "BucketSecretResponse(accessKeyId=$accessKeyId, secretAccessKey=***)"
+}

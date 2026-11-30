@@ -93,11 +93,39 @@ openApiGenerate {
     cleanupOutput.set(true)
 }
 
+// the fields of a model that are a secret or name the user: the generated toString leaves them out,
+// e.g. of a log line or the message of a failed test (SEC-62). A field that is gone fails the build
+val hidden =
+    mapOf(
+        "ExchangeRequest" to listOf("token", "nonce"),
+        "ConnectExchangeRequest" to listOf("token", "verifier"),
+        "ExchangeResponse" to listOf("sessionToken", "email"),
+        "LoginRequest" to listOf("email", "nonce"),
+        "PasswordLoginRequest" to listOf("password"),
+        "WhoAmIResponse" to listOf("username", "name"),
+    )
+
 // the spec is a path to the plugin; its content is the input, so a new openapi.json generates the models again
 val generate =
     tasks.named("openApiGenerate") {
         inputs.file(spec).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property("hidden", hidden)
         outputs.dir(generated)
+        val models = generated.map { it.dir("src/main/kotlin/io/pelle/sak/api/model") }
+        doLast {
+            hidden.forEach { (model, fields) ->
+                val file = models.get().file("$model.kt").asFile
+                val text = file.readText()
+                val head =
+                    Regex("data class $model \\((.*?)\\n\\) \\{", RegexOption.DOT_MATCHES_ALL).find(text)
+                        ?: error("openApiGenerate: no data class $model")
+                val names = Regex("val (\\w+):").findAll(head.groupValues[1]).map { it.groupValues[1] }.toList()
+                check(names.containsAll(fields)) { "openApiGenerate: $model has no ${fields - names.toSet()}" }
+                val shown = names.joinToString(", ") { if (it in fields) "$it=***" else "$it=\$$it" }
+                val end = head.range.last + 1
+                file.writeText(text.substring(0, end) + "\n    override fun toString() = \"$model($shown)\"\n" + text.substring(end))
+            }
+        }
     }
 
 // java 17 on the jdk gradle runs on (no toolchain); the sources come from the task, so an import of

@@ -12,7 +12,10 @@ data class PendingLogin(
     val startedAt: Instant,
     // the random value the request carried, the exchange needs it; kept encrypted like the token
     val nonce: String,
-)
+) {
+    // the nonce never shows, e.g. in a log line or the message of a failed test (SEC-62)
+    override fun toString() = "PendingLogin(apiUrl=$apiUrl, startedAt=$startedAt, nonce=***)"
+}
 
 // what the app keeps: the deployment, the session, a pending login and the values of the app
 data class Stored(
@@ -31,6 +34,11 @@ data class Stored(
     // for updates of the menu (UX-13); it stays with the deployment, also over a sign-out
     val updateCheckedAt: Instant? = null,
 ) {
+    // the token and the address never show, e.g. in a log line or the message of a failed test (SEC-62)
+    override fun toString() =
+        "Stored(apiUrl=$apiUrl, address=$address, token=${token?.let { "***" }}, email=${email?.let { "***" }}, " +
+            "expiresAt=$expiresAt, pending=$pending, app=$app, updateCheckedAt=$updateCheckedAt)"
+
     // what stays when the session goes: the deployment, a pending login and when the version was learned
     fun withoutSession() = copy(token = null, email = null, expiresAt = null, app = emptyMap())
 }

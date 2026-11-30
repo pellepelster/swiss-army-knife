@@ -30,7 +30,10 @@ data class ConnectToken(
     val token: String,
     val id: String,
     val expiresAt: Instant,
-)
+) {
+    // the token never shows, e.g. in a log line (SEC-62)
+    override fun toString() = "ConnectToken(token=***, id=$id, expiresAt=$expiresAt)"
+}
 
 // who a connect token signs in, and whether their session was one of the admin password
 data class ConnectClaims(
@@ -48,7 +51,10 @@ data class SessionToken(
     val expiresAt: Instant,
     // signed in with the admin password, not with a link by e-mail
     val withPassword: Boolean = false,
-)
+) {
+    // the token and the address never show, e.g. in a log line (SEC-62)
+    override fun toString() = "SessionToken(token=***, email=***, expiresAt=$expiresAt, withPassword=$withPassword)"
+}
 
 private val logger = KotlinLogging.logger {}
 

@@ -20,4 +20,9 @@ data class SmtpConfigResponse(
     val tls: Boolean,
     // the plain connection upgraded with starttls
     val starttls: Boolean,
-)
+) {
+    // the password never shows, e.g. in a log line (SEC-62)
+    override fun toString() =
+        "SmtpConfigResponse(host=$host, port=$port, username=$username, passwordSet=$passwordSet, password=${password?.let { "***" }}, " +
+            "from=$from, tls=$tls, starttls=$starttls)"
+}
