@@ -3,7 +3,7 @@
 //! SAK_BACKUP_REPO_PASSWORD or kept. restic writes the files of the snapshot back, a changed one with
 //! the content of the snapshot; a file added since stays
 
-use crate::core::passwords::{Given, PasswordStore, choose, run_with};
+use crate::core::passwords::{Given, PasswordStore, choose, name_entry, run_with};
 use crate::core::restic::{Plan, Restic, only_name};
 use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::{Run, Runs};
@@ -40,6 +40,8 @@ pub async fn restore(
         let run = run.clone();
         move |command| run.output(command)
     });
+    let repository_id = prepared.repository_id;
+    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
     let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
     let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
     run_with(

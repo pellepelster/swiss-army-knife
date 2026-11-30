@@ -60,6 +60,13 @@ impl Address {
     }
 
     /// `https://sak.example.org/`
+    /// its host, with the port when it has one of its own: `sak.example.org`, `localhost:4200`
+    pub fn host(&self) -> &str {
+        let text = self.0.as_str();
+        let host = text.split_once("://").map_or(text, |(_, host)| host);
+        host.trim_end_matches('/')
+    }
+
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
@@ -77,6 +84,17 @@ pub(crate) fn secure(url: &Url, http: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_host_has_a_port_of_its_own_and_nothing_else() {
+        for (address, host) in [
+            ("https://sak.example.org/notes", "sak.example.org"),
+            ("sak.example.org:8443", "sak.example.org:8443"),
+            ("http://localhost:8080/", "localhost:8080"),
+        ] {
+            assert_eq!(Address::parse_with(address, true).unwrap().host(), host);
+        }
+    }
 
     #[test]
     fn an_address_is_the_origin_of_a_sak_instance() {

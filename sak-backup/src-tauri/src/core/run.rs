@@ -4,7 +4,9 @@
 
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
-use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
+use crate::core::passwords::{
+    Check, Choice, Given, PasswordStore, Source, choose, name_entry, run_with,
+};
 use crate::core::progress::{Parsed, Rate, parse};
 use crate::core::restic::{
     Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
@@ -147,6 +149,8 @@ pub(crate) struct Prepared {
     pub first: bool,
     /// the address of the REST backend of its repository, without a login: its kept password
     pub account: String,
+    /// the id of the repository, not of the plan
+    pub repository_id: u64,
     /// what a run keeps of the snapshots of the plan (BACKUP-8)
     pub keep: Keep,
     /// what a run leaves out
@@ -212,6 +216,7 @@ pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepar
         paths,
         first,
         account: access.account(),
+        repository_id: access.id,
         keep: Keep::of(&plan),
         excludes: Excludes::of(&plan),
     })
@@ -241,6 +246,8 @@ pub async fn back_up(
         move |command| run.output(command)
     });
     let exists = (!prepared.first).then(|| check.clone());
+    let repository_id = prepared.repository_id;
+    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
     let Choice { chosen, readable } = choose(passwords, &account, given.typed, exists).await?;
     let Some(chosen) = chosen else {
         return Err(if !prepared.first {

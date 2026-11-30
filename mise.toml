@@ -820,6 +820,36 @@ set -e
 (cd ../sak-backup/src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/(^|::)integration::/)')
 """
 
+# linux only, with dbus-run-session and gnome-keyring-daemon: the entries of the desktop apps in a
+# Secret Service of its own. It and the tests have a d-bus, a home and an environment of their own,
+# so they never reach the keychain of this computer
+[tasks."desktop:test:keychain"]
+description = "Test the keychain entries in an isolated keychain"
+dir = "{{config_root}}/sak-desktop-shared"
+run = '''
+set -e
+program="$(cargo test --locked --lib --no-run --message-format=json | grep -o '"executable":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
+[ -x "$program" ] || { echo "no program of the tests" >&2; exit 1; }
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -m 700 "$work/run"
+env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$work/data" \
+  XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" SAK_TEST_KEYCHAIN=isolated \
+  dbus-run-session -- sh -c '
+    printf password | gnome-keyring-daemon --foreground --unlock --components=secrets >/dev/null &
+    keychain=$!
+    for _ in $(seq 100); do
+      dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.freedesktop.secrets | grep -q "boolean true" && break
+      sleep 0.1
+    done
+    "$1" --ignored keychain_ --test-threads 1
+    code=$?
+    kill "$keychain"
+    exit "$code"
+  ' sh "$program"
+'''
+
 # in docker: the vector configuration of the backend role, sak-backend as the role renders it
 # (backup, restore, maintenance) next to victorialogs, and the role role_markers; with the restic of
 # the machine: the REST backend of the repositories, on the data volume and in a bucket of the S3 api

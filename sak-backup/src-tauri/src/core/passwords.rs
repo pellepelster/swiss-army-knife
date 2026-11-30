@@ -25,6 +25,10 @@ pub const PASSWORD_VARIABLE: &str = "SAK_BACKUP_REPO_PASSWORD";
 /// the keychain entries of the passwords, apart from the one of the session (sak-desktop-shared)
 const SERVICE: &str = "io.pelle.sak.backup.repositories";
 
+/// the attribute with the account of a password on linux: the address of the REST backend of its
+/// repository, which is no SAK address
+const REPOSITORY_ADDRESS: &str = "repository-address";
+
 /// the passwords by the address of the REST backend of their repository, kept with a check
 /// (sak_desktop_shared::secrets). Why the keychain failed goes to `report`, which the window and the
 /// command line each give
@@ -38,7 +42,8 @@ impl PasswordStore {
     /// the passwords in the keychain of the system
     pub fn keychain(report: fn(&str)) -> Self {
         let locks = sak_desktop_shared::cli::config_dir(crate::core::IDENTIFIER).join("locks");
-        let secrets = Secrets::new(Arc::new(Keychain::new(SERVICE))).with_locks(locks);
+        let secrets =
+            Secrets::new(Arc::new(Keychain::new(SERVICE, REPOSITORY_ADDRESS))).with_locks(locks);
         PasswordStore::new(secrets, report)
     }
 
@@ -174,6 +179,37 @@ impl PasswordStore {
         let kept = self.secrets.remove(account).await;
         let new = self.secrets.remove(&new_of(account)).await;
         kept.and(new)
+    }
+}
+
+/// what the keychain shows the password of the repository as, before one is kept in a new entry
+/// (`remember`): `SAK <instance> restic backup <repository>`. Only linux has such a name. It is only
+/// to look at: without an answer of the instance the password is kept all the same
+pub(crate) async fn name_entry(
+    sessions: &SessionManager,
+    passwords: &PasswordStore,
+    repository_id: u64,
+    account: &str,
+    remember: bool,
+) {
+    if !remember || !cfg!(target_os = "linux") {
+        return;
+    }
+    let (Some(address), Ok(repositories)) = (
+        sessions.address(),
+        crate::core::api::repositories(sessions).await,
+    ) else {
+        return;
+    };
+    let repository = repositories
+        .iter()
+        .find(|repository| repository["id"] == repository_id);
+    if let Some(name) = repository.and_then(|repository| repository["name"].as_str()) {
+        let name = format!("SAK {} restic backup {name}", address.host());
+        passwords.secrets.name(account, &name);
+        // left of a creation that stopped, both can be there
+        let new = format!("{name} (new)");
+        passwords.secrets.name(&new_of(account), &new);
     }
 }
 
@@ -888,6 +924,89 @@ mod tests {
             assert_eq!(store(&place).state(ACCOUNT).await, state, "{fault:?}");
         }
         assert_eq!(serde_json::json!(KeptState::Unavailable), "unavailable");
+    }
+
+    /// the names the entries get, nothing else
+    #[cfg(target_os = "linux")]
+    #[derive(Default)]
+    struct Names(Mutex<Vec<(String, String)>>);
+
+    #[cfg(target_os = "linux")]
+    impl SecretPlace for Names {
+        fn read(&self, _: &str) -> Result<Option<Zeroizing<String>>, String> {
+            panic!("a name reads nothing")
+        }
+
+        fn write(&self, _: &str, _: &str) -> Result<(), String> {
+            panic!("a name writes nothing")
+        }
+
+        fn remove(&self, _: &str) -> Result<(), String> {
+            panic!("a name removes nothing")
+        }
+
+        fn name(&self, account: &str, name: &str) {
+            let named = (account.to_string(), name.to_string());
+            self.0.lock().unwrap().push(named);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_entry_is_named_by_its_instance_and_its_repository_only_to_remember_it() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        for (status, id, remember, named) in [
+            (200, 7, true, true),
+            (200, 7, false, false),
+            // no such repository, no answer: the password is kept all the same
+            (200, 8, true, false),
+            (500, 7, true, false),
+        ] {
+            let server = MockServer::start().await;
+            let get = |at: &str, answer: ResponseTemplate| {
+                Mock::given(method("GET"))
+                    .and(path(at.to_string()))
+                    .respond_with(answer)
+            };
+            let ok = |json: serde_json::Value| ResponseTemplate::new(200).set_body_json(json);
+            let api = serde_json::json!({ "api": format!("{}/api/v1", server.uri()) });
+            get("/.well-known/sak.json", ok(api)).mount(&server).await;
+            let user = serde_json::json!({
+                "username": "anna", "name": null, "expiresAt": null, "roles": ["user"],
+            });
+            get("/api/v1/auth/who-am-i", ok(user)).mount(&server).await;
+            let repositories = serde_json::json!({
+                "items": [{ "id": 1, "name": "music" }, { "id": 7, "name": "photos" }],
+                "pagination": { "offset": 0, "limit": 100, "total": 2 },
+            });
+            let answer = ResponseTemplate::new(status).set_body_json(repositories);
+            get("/api/v1/restic/repositories", answer)
+                .expect(u64::from(remember))
+                .mount(&server)
+                .await;
+            let sessions = SessionManager::default();
+            let address = sak_desktop_shared::address::Address::parse_with(&server.uri(), true);
+            sessions
+                .use_token(address.unwrap(), "token".to_string())
+                .await
+                .unwrap();
+            let place = Arc::new(Names::default());
+            let passwords = PasswordStore::new(Secrets::new(place.clone()), |_| {});
+
+            name_entry(&sessions, &passwords, id, ACCOUNT, remember).await;
+
+            let host = server.uri().replace("http://", "");
+            let name = format!("SAK {host} restic backup photos");
+            let expected = match named {
+                true => vec![
+                    (ACCOUNT.to_string(), name.clone()),
+                    (new_of(ACCOUNT), format!("{name} (new)")),
+                ],
+                false => vec![],
+            };
+            assert_eq!(*place.0.lock().unwrap(), expected, "{status} {id}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

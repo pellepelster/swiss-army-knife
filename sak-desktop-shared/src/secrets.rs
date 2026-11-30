@@ -3,7 +3,11 @@
 //! kept only when it was read back and is the same. `Secrets` does it for the keychain of the
 //! system, one entry per account, and leaves what was there when it fails
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -20,29 +24,48 @@ pub trait SecretPlace: Send + Sync {
     fn write(&self, account: &str, secret: &str) -> Result<(), String>;
     /// removes the secret, also when there is none
     fn remove(&self, account: &str) -> Result<(), String>;
+    /// what the user sees an entry as that a `write` makes from now on, where a place has such a
+    /// name. One that is there keeps its name
+    fn name(&self, _account: &str, _name: &str) {}
 }
 
-/// the keychain of the system: the Secret Service on linux, the Keychain on macOS, the
+/// the attribute with the account of a session token (`Keychain::new`)
+pub const SAK_ADDRESS: &str = "sak-address";
+
+/// the keychain of the system: the Secret Service on linux (linux.rs), the Keychain on macOS, the
 /// Credential Manager on windows. An entry is the service (e.g. the identifier of the app) and an
 /// account: the address of an instance for a session token, or what else an app keeps (sakbackup:
 /// the passwords of its repositories)
 pub struct Keychain {
     service: String,
+    /// what linux calls the account of an entry; the others have a fixed name for it
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    attribute: &'static str,
+    /// the names of new entries by their account (`SecretPlace::name`), only linux has some: on
+    /// windows the name is what an entry is found by
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    names: Mutex<HashMap<String, String>>,
 }
 
 impl Keychain {
-    pub fn new(service: &str) -> Self {
+    /// the entries of `service`, whose account linux has as `attribute`. Both find an entry: with
+    /// another one it is not found any more
+    pub fn new(service: &str, attribute: &'static str) -> Self {
         Keychain {
             service: service.to_string(),
+            attribute,
+            names: Mutex::default(),
         }
     }
 
     // a new one for each operation, so a secret is never read back from the one that wrote it
+    #[cfg(not(target_os = "linux"))]
     fn entry(&self, account: &str) -> Result<keyring::Entry, String> {
         keyring::Entry::new(&self.service, account).map_err(|error| error.to_string())
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 impl SecretPlace for Keychain {
     fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
         match self.entry(account)?.get_password() {
@@ -139,6 +162,11 @@ impl Secrets {
             locks: Some(locks),
             ..self
         }
+    }
+
+    /// what the user sees a new entry of the account as (`SecretPlace::name`)
+    pub fn name(&self, account: &str, name: &str) {
+        self.place.name(account, name);
     }
 
     /// the secret of the account, none when there is none; an error when that is not known
@@ -589,7 +617,7 @@ mod tests {
     async fn the_keychain_of_this_computer_keeps_a_secret() {
         let random = || crate::encoding::random_hex::<16>().unwrap();
         let account = format!("test-{}", random());
-        let keychain = || Secrets::new(Arc::new(Keychain::new("io.pelle.sak.test")));
+        let keychain = || Secrets::new(Arc::new(Keychain::new("io.pelle.sak.test", SAK_ADDRESS)));
         let mut kept = Vec::new();
         // the second one replaces the first
         for _ in 0..2 {

@@ -1,7 +1,7 @@
 //! the snapshots of a repository, as restic of this computer lists them with the password the user
 //! gives (BACKUP-3): the instance keeps them encrypted and can not list them itself
 
-use crate::core::passwords::{Given, PasswordStore, choose, run_with};
+use crate::core::passwords::{Given, PasswordStore, choose, name_entry, run_with};
 use crate::core::restic::{PLAN_TAG, Restic, error_of, uncancelled};
 use crate::core::run::{RunError, failed};
 use crate::core::runs::{Run, Runs};
@@ -184,6 +184,7 @@ async fn with_restic<T: Send + 'static>(
             None => uncancelled(command),
         }
     });
+    name_entry(sessions, passwords, repository_id, &account, given.remember).await;
     let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
     let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
     run_with(
