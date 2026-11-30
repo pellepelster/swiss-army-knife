@@ -16,6 +16,8 @@ pub struct RunningWork(Mutex<Running>);
 struct Running {
     next: u64,
     works: Vec<(u64, AbortHandle)>,
+    /// the app quits or starts again: no work starts any more
+    closing: bool,
 }
 
 impl RunningWork {
@@ -31,12 +33,16 @@ impl RunningWork {
         work: impl std::future::Future<Output = Result<T, E>>,
     ) -> Result<T, ErrorResponse> {
         let (abort, registration) = AbortHandle::new_pair();
-        let number = self.0.lock().ok().map(|mut running| {
-            running.next += 1;
-            let number = running.next;
-            running.works.push((number, abort));
-            number
-        });
+        let number = match self.0.lock() {
+            Ok(running) if running.closing => return Err(crate::gui::errors::cancelled()),
+            Ok(mut running) => {
+                running.next += 1;
+                let number = running.next;
+                running.works.push((number, abort));
+                Some(number)
+            }
+            Err(_) => None,
+        };
         let result = Abortable::new(work, registration).await;
         if let (Ok(mut running), Some(number)) = (self.0.lock(), number) {
             running.works.retain(|(work, _)| *work != number);
@@ -45,6 +51,23 @@ impl RunningWork {
             Ok(ended) => ended.map_err(Into::into),
             Err(_) => Err(crate::gui::errors::cancelled()),
         }
+    }
+
+    /// for a restart: false while a work runs. Else none starts any more, in the same step, so the
+    /// restart stops none that starts while it waits
+    pub fn close_unless_running(&self) -> bool {
+        self.0.lock().is_ok_and(|mut running| {
+            running.closing |= running.works.is_empty();
+            running.closing
+        })
+    }
+
+    /// for a quit: stops every work that runs, none starts any more
+    pub fn close(&self) {
+        if let Ok(mut running) = self.0.lock() {
+            running.closing = true;
+        }
+        self.cancel();
     }
 
     /// stops every work that runs
@@ -147,6 +170,48 @@ mod tests {
     }
 
     use super::*;
+
+    /// whether a work that ends at once starts
+    async fn starts(running: &RunningWork) -> bool {
+        let mut started = false;
+        let work = async {
+            started = true;
+            Ok::<_, ErrorResponse>(())
+        };
+        let ended = running.run(work).await;
+        assert_eq!(ended.is_ok(), started);
+        started
+    }
+
+    #[tokio::test]
+    async fn no_work_starts_once_a_restart_or_a_quit_began_and_a_refused_restart_stops_none() {
+        let running = std::sync::Arc::new(RunningWork::default());
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let long = {
+            let running = running.clone();
+            tokio::spawn(async move {
+                let work = async {
+                    let _ = wait.await;
+                    Ok::<_, ErrorResponse>(())
+                };
+                running.run(work).await
+            })
+        };
+        tokio::task::yield_now().await;
+        assert!(!running.close_unless_running());
+        assert!(starts(&running).await, "a refused restart changes nothing");
+        let _ = release.send(());
+        long.await.unwrap().unwrap();
+        assert!(running.close_unless_running());
+        assert!(!starts(&running).await);
+
+        let quits = RunningWork::default();
+        // a cancel is no quit
+        quits.cancel();
+        assert!(starts(&quits).await);
+        quits.close();
+        assert!(!starts(&quits).await);
+    }
 
     fn deployment(name: &str) -> DeploymentRequest {
         DeploymentRequest::as_it_is(name, "", sak_cloud::hetzner::api::Location::nbg1)

@@ -14,7 +14,7 @@ use sak_desktop_shared::response::ErrorResponse;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 use zeroize::Zeroizing;
@@ -289,15 +289,24 @@ pub async fn apply_checked(
 #[tauri::command]
 pub fn cancel_apply(running: State<'_, RunningWork>) {
     running.cancel();
-    crate::core::provision::stop_runs();
+    // in order with the other commands and at once: what the user starts next is not stopped, the
+    // runtime is not waited for (DA-53)
+    crate::core::provision::begin_stop();
 }
 
-/// quits while a work runs, after the page asked: the work stops as cancel stops it (DA-29)
+/// quits while a work runs, after the page asked: the work stops as cancel stops it (DA-29). The
+/// window goes at once, sakadmin when the containers are removed or took too long
 #[tauri::command]
 pub fn quit_working(app: AppHandle, running: State<'_, RunningWork>) {
-    running.cancel();
-    crate::core::provision::stop_runs();
-    app.exit(0);
+    running.close();
+    crate::core::provision::begin_stop();
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    std::thread::spawn(move || {
+        crate::core::provision::wait_for_removals();
+        app.exit(0);
+    });
 }
 
 /// whether the password is the one of the deployment, asked while it is typed

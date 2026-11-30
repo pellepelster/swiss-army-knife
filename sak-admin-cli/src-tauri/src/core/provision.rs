@@ -14,7 +14,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Condvar, Mutex, MutexGuard, mpsc};
+use std::time::{Duration, Instant};
 
 /// where the files of a run sit inside the container
 const RUN_DIR: &str = "/run/sak";
@@ -249,7 +250,9 @@ impl ProvisionManager {
             &receiver,
             RUN_TIMEOUT,
             &|| stopped(&dir.container),
-            &mut || remove_container(runtime, &dir.container),
+            &mut || {
+                remove_container(runtime, &dir.container);
+            },
             on_output,
         );
         let status = child.wait().map_err(|e| e.to_string())?;
@@ -575,10 +578,37 @@ fn may_start(container: &str, since: u64) -> bool {
     !stopped(container) && stops() == since
 }
 
-/// stops the containers of the runs and removes their directories, for when no `Drop` runs any
-/// more (a signal, a cancel, the window closes). A container not there yet is removed once it
-/// starts, a run not tracked yet starts none (`stops`)
+/// how long the runtime gets to remove a container. One that does not answer until then may leave
+/// it; waiting for ever would remove nothing either
+const REMOVE_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// the removals `begin_stop` started: the containers of the ones that go on, and of the ones that
+/// took too long, which are not tried again
+struct Removals {
+    going: Vec<String>,
+    gave_up: Vec<String>,
+}
+
+static REMOVALS: Mutex<Removals> = Mutex::new(Removals {
+    going: Vec::new(),
+    gave_up: Vec::new(),
+});
+
+/// told when a removal ends
+static REMOVED: Condvar = Condvar::new();
+
+/// stops the runs and waits until their containers are removed, for when no `Drop` runs any more
+/// (a signal, the window closes). At most about `REMOVE_TIMEOUT`, also after a `begin_stop`
 pub fn stop_runs() {
+    begin_stop();
+    wait_for_removals();
+}
+
+/// stops the runs: each is marked and its directory, which has secrets, is gone when this returns.
+/// It does not wait for the runtime, so a run that starts afterwards is never stopped by it; all
+/// the containers are removed at the same time meanwhile (`wait_for_removals`). A container not
+/// there yet is removed once it starts, a run not tracked yet starts none (`stops`)
+pub fn begin_stop() {
     STOPS.fetch_add(1, Ordering::SeqCst);
     let runs: Vec<(PathBuf, String, String)> = RUNS
         .lock()
@@ -591,12 +621,55 @@ pub fn stop_runs() {
                 .collect()
         })
         .unwrap_or_default();
-    for (path, runtime, container) in runs {
+    for (path, ..) in &runs {
         if !path.as_os_str().is_empty() {
-            let _ = std::fs::remove_dir_all(&path);
+            let _ = std::fs::remove_dir_all(path);
         }
-        remove_container(&runtime, &container);
     }
+    for (_, runtime, container) in runs {
+        begin_removal(runtime, container);
+    }
+}
+
+/// removes the container on a thread of its own, unless that goes on already or took too long
+/// before. One that ended is done again: the container may be there only since then
+fn begin_removal(runtime: String, container: String) {
+    {
+        let mut removals = removals();
+        if removals.going.contains(&container) || removals.gave_up.contains(&container) {
+            return;
+        }
+        removals.going.push(container.clone());
+    }
+    let name = container.clone();
+    let started = std::thread::Builder::new().spawn(move || {
+        let answered = remove_container(&runtime, &container);
+        removal_ended(&container, answered);
+    });
+    if started.is_err() {
+        removal_ended(&name, true);
+    }
+}
+
+fn removal_ended(container: &str, answered: bool) {
+    let mut removals = removals();
+    removals.going.retain(|going| going != container);
+    if !answered {
+        removals.gave_up.push(container.to_string());
+    }
+    REMOVED.notify_all();
+}
+
+fn removals() -> MutexGuard<'static, Removals> {
+    REMOVALS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// waits until the removals that go on ended, with a second for their threads to say so
+pub fn wait_for_removals() {
+    let limit = REMOVE_TIMEOUT + Duration::from_secs(1);
+    let _ = REMOVED.wait_timeout_while(removals(), limit, |removals| !removals.going.is_empty());
 }
 
 /// a container without a directory of its own that `stop_runs` removes too, e.g. the one of an ssh
@@ -622,14 +695,28 @@ pub(crate) fn untrack_container(name: &str) {
     }
 }
 
-/// whatever state the container is in
-pub(crate) fn remove_container(runtime: &str, name: &str) {
-    let _ = container::command(runtime)
+/// whatever state the container is in; false when the runtime did not answer in time
+/// (`REMOVE_TIMEOUT`) and its command was ended
+pub(crate) fn remove_container(runtime: &str, name: &str) -> bool {
+    let Ok(mut child) = container::command(runtime)
         .args(["rm", "--force", name])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .spawn()
+    else {
+        return true;
+    };
+    let deadline = Instant::now() + REMOVE_TIMEOUT;
+    while let Ok(None) = child.try_wait() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// stops the runs on ctrl+c, a termination or a hangup (unix), then ends the process with 130
@@ -948,6 +1035,76 @@ pub(crate) mod tests {
         if let Ok(mut runs) = RUNS.lock() {
             runs.retain(|run| run.container != container);
         }
+    }
+
+    /// a runtime that writes its arguments to the file it gives, then runs `then`
+    #[cfg(unix)]
+    fn fake_runtime(name: &str, then: &str) -> (PathBuf, String, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let id = format!("sakadmin-fake-{name}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (program, calls) = (dir.join("runtime"), dir.join("calls"));
+        let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n{then}\n", calls.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, program.to_string_lossy().into_owned(), calls)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runtime_that_hangs_holds_up_no_stop_and_an_exit_only_once_for_all_containers() {
+        let (files, runtime, calls) = fake_runtime("hangs", "exec sleep 60");
+        let dir = RunDir::create(&runtime).unwrap();
+        dir.write("backend.env", "secret").unwrap();
+        track_container(&runtime, "sakadmin-ssh-hangs-1");
+        track_container(&runtime, "sakadmin-ssh-hangs-2");
+        let began = Instant::now();
+        begin_stop();
+        assert!(began.elapsed() < Duration::from_secs(1));
+        assert!(!dir.path.exists(), "its secrets are gone at once");
+        assert!(stopped(&dir.container) && stopped("sakadmin-ssh-hangs-2"));
+        // what starts now is not stopped, however long the removals take
+        track_container(&runtime, "sakadmin-ssh-hangs-new");
+        assert!(may_start("sakadmin-ssh-hangs-new", stops()));
+        wait_for_removals();
+        assert!(!stopped("sakadmin-ssh-hangs-new"));
+        untrack_container("sakadmin-ssh-hangs-new");
+        // all at the same time, not one after the other
+        let waited = began.elapsed();
+        assert!(waited >= REMOVE_TIMEOUT, "{waited:?}");
+        assert!(waited < REMOVE_TIMEOUT * 2, "{waited:?}");
+        assert!(removals().going.is_empty());
+        // the exit after a quit stops again: what took too long is not tried again
+        let again = Instant::now();
+        stop_runs();
+        assert!(again.elapsed() < Duration::from_secs(1));
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(calls.lines().count(), 3, "{calls}");
+        untrack_container("sakadmin-ssh-hangs-1");
+        untrack_container("sakadmin-ssh-hangs-2");
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_waits_for_the_removal_that_goes_on_also_when_its_run_is_over() {
+        let (files, runtime, calls) = fake_runtime("slow", "sleep 0.5; touch \"$0.done\"");
+        track_container(&runtime, "sakadmin-ssh-slow");
+        begin_stop();
+        begin_stop();
+        untrack_container("sakadmin-ssh-slow");
+        stop_runs();
+        assert!(files.join("runtime.done").exists());
+        // once, the second stop waited for the first
+        let removed = || std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(removed(), "rm --force sakadmin-ssh-slow\n");
+        // one that ended is done again: the container may have started since
+        track_container(&runtime, "sakadmin-ssh-slow");
+        stop_runs();
+        assert_eq!(removed().lines().count(), 2);
+        untrack_container("sakadmin-ssh-slow");
+        std::fs::remove_dir_all(&files).unwrap();
     }
 
     #[test]
