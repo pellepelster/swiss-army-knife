@@ -762,6 +762,10 @@ mod integration {
         ]);
         assert!(said.contains("no snapshot yet"), "{said}");
 
+        // before the keychain of this computer is used
+        let said = instance.fail(&["repo", "forget-password", "nowhere"]);
+        assert!(said.contains("nowhere"), "{said}");
+
         // a session the instance refuses
         let port = instance.backend.as_ref().unwrap().port;
         let output = sakbackup_output(

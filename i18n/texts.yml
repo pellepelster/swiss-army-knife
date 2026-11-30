@@ -2369,8 +2369,8 @@ sak_backup:
         en: "The password remembered on this computer may have changed."
         de: "Das auf diesem Computer gemerkte Passwort hat sich möglicherweise geändert."
       other_new:
-        en: "An earlier attempt to create this repository used another password. Enter that one, or forget the password in the menu of the repository in the window of sakbackup to use a new one."
-        de: "Ein früherer Versuch, dieses Repository zu erstellen, hat ein anderes Passwort verwendet. Gib dieses ein, oder lösche das gemerkte Passwort im Menü des Repositorys im Fenster von sakbackup, um ein neues zu verwenden."
+        en: "An earlier attempt to create this repository used another password. Enter that one, or forget the password to use a new one: in the menu of the repository in the window of sakbackup, or with `sakbackup repo forget-password`."
+        de: "Ein früherer Versuch, dieses Repository zu erstellen, hat ein anderes Passwort verwendet. Gib dieses ein, oder lösche das gemerkte Passwort, um ein neues zu verwenden: im Menü des Repositorys im Fenster von sakbackup oder mit `sakbackup repo forget-password`."
   ui:
     quit: { en: "Quit", de: "Beenden" }
     # the dialog of the excludes of a backup plan (excludes-dialog.js)
@@ -2627,6 +2627,12 @@ sak_backup:
         de: "Du kannst dich abmelden, wenn das Backup oder die Wiederherstellung fertig ist."
 
   cli:
+    forgot:
+      en: "This computer no longer remembers the password of %{name}."
+      de: "Dieser Computer hat das Passwort von %{name} nicht mehr gemerkt."
+    not_forgotten:
+      en: "The password of %{name} may still be in the keychain of this computer: %{error}"
+      de: "Das Passwort von %{name} ist vielleicht noch im Schlüsselbund dieses Computers: %{error}"
     repository_created:
       en: "Created the repository %{description}, on the command line %{name}: %{url}"
       de: "Repository %{description} erstellt, auf der Kommandozeile %{name}: %{url}"
@@ -2698,8 +2704,8 @@ sak_backup:
       en: "The repository has no backup yet: use --init to create it with the password of SAK_BACKUP_REPO_PASSWORD."
       de: "Das Repository hat noch kein Backup: Gib --init an, um es mit dem Passwort aus SAK_BACKUP_REPO_PASSWORD zu erstellen."
     repository_missing:
-      en: "The SAK instance has no data of the repository, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance."
-      de: "Die SAK-Instanz hat keine Daten des Repositorys, aber dieser Computer kennt sein Passwort, es hatte also Backups. Es wird nicht neu erstellt: Prüfe die SAK-Instanz."
+      en: "The SAK instance has no data of the repository, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance, or use `sakbackup repo forget-password` to start a new one."
+      de: "Die SAK-Instanz hat keine Daten des Repositorys, aber dieser Computer kennt sein Passwort, es hatte also Backups. Es wird nicht neu erstellt: Prüfe die SAK-Instanz, oder beginne mit `sakbackup repo forget-password` ein neues."
     empty:
       en: "The snapshot %{snapshot} has no files: is a disk not mounted? No older snapshots were deleted."
       de: "Der Snapshot %{snapshot} enthält keine Dateien: Ist ein Laufwerk nicht eingehängt? Ältere Snapshots wurden nicht gelöscht."

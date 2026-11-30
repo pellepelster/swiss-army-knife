@@ -37,8 +37,10 @@ common:
     not_stored: "The password could not be saved safely, so nothing was started. Try again, or continue without remembering it."
     not_stored_created: "The repository was created, but its password could not be saved safely. No backup was started. Keep the password in a safe place and try again."
     uncertain: "The password remembered on this computer may have changed."
-    other_new: "An earlier attempt to create this repository used another password. Enter that one, or forget the password in the menu of the repository in the window of sakbackup to use a new one."
+    other_new: "An earlier attempt to create this repository used another password. Enter that one, or forget the password to use a new one: in the menu of the repository in the window of sakbackup, or with `sakbackup repo forget-password`."
 cli:
+  forgot: "This computer no longer remembers the password of %{name}."
+  not_forgotten: "The password of %{name} may still be in the keychain of this computer: %{error}"
   repository_created: "Created the repository %{description}, on the command line %{name}: %{url}"
   plan_created: "Created the plan %{name} of %{host}; it backs up into %{repository}."
   initializing: "Creating the repository…"
@@ -73,7 +75,7 @@ cli:
   no_snapshot: "The plan has no snapshot yet."
   needs_init_unreadable: "The repository seems to have no backup yet, but the keychain of this computer cannot be read, so its password may be remembered there. If the repository had backups, check the SAK instance; use --init to create it."
   needs_init_environment: "The repository has no backup yet: use --init to create it with the password of SAK_BACKUP_REPO_PASSWORD."
-  repository_missing: "The SAK instance has no data of the repository, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance."
+  repository_missing: "The SAK instance has no data of the repository, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance, or use `sakbackup repo forget-password` to start a new one."
   empty: "The snapshot %{snapshot} has no files: is a disk not mounted? No older snapshots were deleted."
 ui:
   quit: "Quit"

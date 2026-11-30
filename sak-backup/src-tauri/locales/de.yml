@@ -37,8 +37,10 @@ common:
     not_stored: "Das Passwort konnte nicht sicher gespeichert werden, daher wurde nichts gestartet. Versuche es erneut oder fahre fort, ohne es zu merken."
     not_stored_created: "Das Repository wurde erstellt, aber sein Passwort konnte nicht sicher gespeichert werden. Es wurde kein Backup gestartet. Bewahre das Passwort sicher auf und versuche es erneut."
     uncertain: "Das auf diesem Computer gemerkte Passwort hat sich möglicherweise geändert."
-    other_new: "Ein früherer Versuch, dieses Repository zu erstellen, hat ein anderes Passwort verwendet. Gib dieses ein, oder lösche das gemerkte Passwort im Menü des Repositorys im Fenster von sakbackup, um ein neues zu verwenden."
+    other_new: "Ein früherer Versuch, dieses Repository zu erstellen, hat ein anderes Passwort verwendet. Gib dieses ein, oder lösche das gemerkte Passwort, um ein neues zu verwenden: im Menü des Repositorys im Fenster von sakbackup oder mit `sakbackup repo forget-password`."
 cli:
+  forgot: "Dieser Computer hat das Passwort von %{name} nicht mehr gemerkt."
+  not_forgotten: "Das Passwort von %{name} ist vielleicht noch im Schlüsselbund dieses Computers: %{error}"
   repository_created: "Repository %{description} erstellt, auf der Kommandozeile %{name}: %{url}"
   plan_created: "Plan %{name} für %{host} erstellt; er sichert in %{repository}."
   initializing: "Erstelle das Repository…"
@@ -73,7 +75,7 @@ cli:
   no_snapshot: "Der Plan hat noch keinen Snapshot."
   needs_init_unreadable: "Das Repository hat anscheinend noch kein Backup, aber der Schlüsselbund dieses Computers kann nicht gelesen werden, sein Passwort ist dort vielleicht gemerkt. Wenn das Repository Backups hatte, prüfe die SAK-Instanz; gib --init an, um es zu erstellen."
   needs_init_environment: "Das Repository hat noch kein Backup: Gib --init an, um es mit dem Passwort aus SAK_BACKUP_REPO_PASSWORD zu erstellen."
-  repository_missing: "Die SAK-Instanz hat keine Daten des Repositorys, aber dieser Computer kennt sein Passwort, es hatte also Backups. Es wird nicht neu erstellt: Prüfe die SAK-Instanz."
+  repository_missing: "Die SAK-Instanz hat keine Daten des Repositorys, aber dieser Computer kennt sein Passwort, es hatte also Backups. Es wird nicht neu erstellt: Prüfe die SAK-Instanz, oder beginne mit `sakbackup repo forget-password` ein neues."
   empty: "Der Snapshot %{snapshot} enthält keine Dateien: Ist ein Laufwerk nicht eingehängt? Ältere Snapshots wurden nicht gelöscht."
 ui:
   quit: "Beenden"

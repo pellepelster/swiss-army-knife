@@ -183,6 +183,14 @@ pub enum RepoCommand {
     },
     /// List the repositories: name, size, address and description
     List,
+    /// Forget the password of a repository this computer remembers
+    ///
+    /// Its backups can not be opened without the password: make sure you have it. Runs without a
+    /// terminal, e.g. of a timer, then need SAK_BACKUP_REPO_PASSWORD.
+    ForgetPassword {
+        /// The name of the repository
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]

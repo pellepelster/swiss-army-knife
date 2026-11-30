@@ -4,7 +4,7 @@
 //! sign-in of the window kept in the keychain for the SAK address used last (DESKTOP-1). The
 //! password of a repository comes from SAK_BACKUP_REPO_PASSWORD, the keychain or is typed, never from
 //! an argument (BACKUP-3). What it does is core/, as for the window. Exit codes: 0 done, 1 failed,
-//! 2 wrong arguments, 7 a newer release (`update --check`)
+//! 2 wrong arguments, 7 a newer release (`update --check`), 130 stopped by a signal (signals.rs)
 
 mod args;
 mod messages;
@@ -15,7 +15,7 @@ use crate::core::api::{self, PLANS, REPOSITORIES, host};
 use crate::core::passwords::{Given, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
 use crate::core::run::{RunError, RunEvent};
-use crate::core::{plans, restore, run, snapshots};
+use crate::core::{passwords, plans, restore, run, snapshots};
 pub use args::{Cli, Command};
 use args::{PlanCommand, RepoCommand, SnapshotCommand};
 use messages::{api_message, message, plan_message};
@@ -120,6 +120,9 @@ async fn command(command: Command) -> Result<(), String> {
                     text(&repository["description"])
                 );
             }
+        }
+        Command::Repo(RepoCommand::ForgetPassword { name }) => {
+            say!("{}", forget_password(&sessions, &passwords, &name).await?);
         }
         Command::Plan(PlanCommand::Create {
             name,
@@ -428,6 +431,22 @@ fn password(new: bool) -> Result<String, String> {
     }
 }
 
+/// forgets the password of the repository `name`, as its menu in the window does; what it says once
+/// the keychain has none any more, checked, also when it had none
+async fn forget_password(
+    sessions: &SessionManager,
+    store: &PasswordStore,
+    name: &str,
+) -> Result<String, String> {
+    let id = id_of(sessions, REPOSITORIES, name, "cli.unknown_repository").await?;
+    passwords::forget(sessions, store, id)
+        .await
+        .map_err(|error| {
+            t!("cli.not_forgotten", name = name, error = message(&error)).to_string()
+        })?;
+    Ok(t!("cli.forgot", name = name).to_string())
+}
+
 /// the id of the repository or the backup plan of the name
 async fn id_of(
     sessions: &SessionManager,
@@ -464,7 +483,81 @@ fn text(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sak_desktop_shared::address::Address;
     use sak_desktop_shared::api::ApiError;
+    use sak_desktop_shared::secrets::{Memory, Secrets};
+    use std::sync::Arc;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// with a keychain of the test, never the one of this computer
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_password_is_forgotten_with_the_one_of_a_creation_that_stopped() {
+        let server = MockServer::start().await;
+        let repository = |id: u64, name: &str| json!({ "id": id, "name": name });
+        for (at, answer) in [
+            (
+                "/.well-known/sak.json",
+                json!({ "api": format!("{}/api/v1", server.uri()) }),
+            ),
+            (
+                "/api/v1/auth/who-am-i",
+                json!({ "username": "admin", "name": null, "expiresAt": null, "roles": ["admin"] }),
+            ),
+            (
+                "/api/v1/restic/repositories",
+                json!({
+                    "items": [repository(1, "photos"), repository(2, "music")],
+                    "pagination": { "offset": 0, "limit": 100, "total": 2 },
+                }),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                .mount(&server)
+                .await;
+        }
+        let sessions = SessionManager::default();
+        let address = Address::parse_with(&server.uri(), true).unwrap();
+        sessions
+            .use_token(address, "token".to_string())
+            .await
+            .unwrap();
+        let account = |id: u64| format!("{}/restic/{id}/", server.uri());
+        let keychain = Arc::new(Memory::default());
+        for entry in [account(1), format!("{}#new", account(1)), account(2)] {
+            let mut entries = keychain.tokens.lock().unwrap();
+            entries.insert(entry, "a secret password".to_string());
+        }
+        let store = PasswordStore::new(Secrets::new(keychain.clone()), |_| {});
+
+        let unknown = forget_password(&sessions, &store, "videos").await;
+        assert!(unknown.unwrap_err().contains("videos"));
+        assert_eq!(keychain.tokens.lock().unwrap().len(), 3);
+        // again when there is none any more
+        for _ in 0..2 {
+            let said = forget_password(&sessions, &store, "photos").await.unwrap();
+            assert_eq!(
+                said,
+                "This computer no longer remembers the password of photos."
+            );
+            let entries = keychain.tokens.lock().unwrap();
+            assert_eq!(entries.keys().collect::<Vec<_>>(), [&account(2)]);
+        }
+
+        let failing = Arc::new(Memory {
+            failing: true,
+            ..Memory::default()
+        });
+        let store = PasswordStore::new(Secrets::new(failing), |_| {});
+        let failed = forget_password(&sessions, &store, "photos").await;
+        let said = failed.unwrap_err();
+        assert!(
+            said.contains("password of photos may still be") && said.contains("no keychain"),
+            "{said}"
+        );
+    }
     use serde_json::json;
 
     #[test]
