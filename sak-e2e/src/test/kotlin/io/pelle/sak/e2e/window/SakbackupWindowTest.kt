@@ -669,7 +669,7 @@ class SakbackupWindowTest {
                     }),
                     fail: (name) => reject(window.__sakErrors[name]),
                     reads: (file) => onEvent.onmessage({
-                      kind: 'progress', percent: 0.5, files_done: 1, total_files: 2, bytes_done: 1, total_bytes: 2,
+                      kind: 'progress', percent: 50, files_done: 1, total_files: 2, bytes_done: 1, total_bytes: 2,
                       bytes_per_second: null, seconds_remaining: null, current_file: file,
                     }),
                     skips: (message) => onEvent.onmessage({ kind: 'skipped', message }),

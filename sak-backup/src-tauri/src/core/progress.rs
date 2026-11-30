@@ -26,6 +26,12 @@ impl Rate {
     }
 }
 
+/// the whole percent of the part that is done, from 0 to 1. Rounded down, so nothing shows 100%
+/// before the end; a part like 0.29 is not quite 29% as a float
+fn whole_percent(done: f64) -> u8 {
+    (done * 100.0 + 1e-6).floor().clamp(0.0, 100.0) as u8
+}
+
 pub(super) enum Parsed {
     Progress(RunEvent),
     Summary(RunSummary),
@@ -37,7 +43,7 @@ pub(super) fn parse(line: &str) -> Option<Parsed> {
     let number = |name: &str| value[name].as_u64().unwrap_or(0);
     match value["message_type"].as_str()? {
         "status" => Some(Parsed::Progress(RunEvent::Progress {
-            percent: value["percent_done"].as_f64().unwrap_or(0.0),
+            percent: whole_percent(value["percent_done"].as_f64().unwrap_or(0.0)),
             files_done: number("files_done"),
             total_files: number("total_files"),
             bytes_done: number("bytes_done"),
@@ -84,6 +90,26 @@ mod tests {
     }
 
     #[test]
+    fn the_percent_is_whole_and_100_only_at_the_end() {
+        for (done, percent) in [
+            (0.0, 0),
+            (0.0099, 0),
+            (0.095, 9),
+            (0.996, 99),
+            (0.999999, 99),
+            (1.0, 100),
+            (1.2, 100),
+            (-1.0, 0),
+            (f64::NAN, 0),
+        ] {
+            assert_eq!(whole_percent(done), percent, "{done}");
+        }
+        for percent in 0..=100 {
+            assert_eq!(whole_percent(f64::from(percent) / 100.0), percent);
+        }
+    }
+
+    #[test]
     fn the_progress_and_the_summary_of_restic_are_read() {
         let status = r#"{"message_type":"status","percent_done":0.5,"total_files":2,"files_done":1,"total_bytes":300,"bytes_done":150,"seconds_remaining":42,"current_files":["/home/anna/a.txt","/home/anna/b.txt"]}"#;
         match parse(status) {
@@ -97,7 +123,7 @@ mod tests {
             })) => {
                 assert_eq!(
                     (percent, files_done, total_bytes, seconds_remaining),
-                    (0.5, 1, 300, Some(42))
+                    (50, 1, 300, Some(42))
                 );
                 assert_eq!(current_file.as_deref(), Some("/home/anna/a.txt"));
             }

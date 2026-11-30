@@ -153,7 +153,7 @@ fn excludes() -> Value {
         "/home/anna/.config/mozilla/firefox/xxr3ailo.default-release/storage/default/{}/idb/a-file-with-a-long-name.sqlite",
         "https+++www.example.org+a+very+long+origin".repeat(4)
     );
-    let progress = |percent: f64| crate::core::run::RunEvent::Progress {
+    let progress = |percent: u8| crate::core::run::RunEvent::Progress {
         percent,
         files_done: 40387,
         total_files: 490015,
@@ -164,8 +164,7 @@ fn excludes() -> Value {
         current_file: Some(deep.clone()),
     };
     answers["errors"] = super::errors::window_fixtures();
-    answers["channels"]["run_backup"] =
-        json!([after(50, progress(0.09)), after(50, progress(0.5))]);
+    answers["channels"]["run_backup"] = json!([after(50, progress(9)), after(50, progress(50))]);
     answers
 }
 

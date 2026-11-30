@@ -89,7 +89,7 @@ pub fn progress(app: &AppHandle, event: &RunEvent) {
     let (Some(tray), RunEvent::Progress { percent, .. }) = (app.try_state::<Tray>(), event) else {
         return;
     };
-    let percent = (percent * 100.0).floor().clamp(0.0, 100.0) as u8;
+    let percent = *percent;
     let mut shown = tray.shown.lock().unwrap();
     if *shown == Some(percent) {
         return;

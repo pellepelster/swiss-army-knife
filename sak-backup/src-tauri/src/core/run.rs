@@ -29,7 +29,8 @@ pub enum RunEvent {
     Initializing,
     /// restic backs up: how far it is
     Progress {
-        percent: f64,
+        /// the whole percent, rounded down: 100 only at the end
+        percent: u8,
         files_done: u64,
         total_files: u64,
         bytes_done: u64,

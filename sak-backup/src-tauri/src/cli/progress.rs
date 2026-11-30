@@ -132,7 +132,7 @@ fn progress_text(event: &RunEvent) -> String {
     let mut parts = vec![
         t!(
             "cli.progress",
-            percent = (percent * 100.0).round() as u64,
+            percent = percent,
             files = files_done,
             total = total_files,
             done = size(*bytes_done),
@@ -143,7 +143,7 @@ fn progress_text(event: &RunEvent) -> String {
     if let Some(rate) = bytes_per_second {
         parts.push(t!("common.progress.rate", rate = size(*rate)).to_string());
     }
-    if let Some(seconds) = seconds_remaining.filter(|_| *percent < 1.0) {
+    if let Some(seconds) = seconds_remaining.filter(|_| *percent < 100) {
         parts.push(t!("common.progress.left", left = duration(seconds)).to_string());
     }
     parts.join(" · ")
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn the_progress_line_tells_the_rate_and_the_time_left() {
         let progress = |bytes_per_second, seconds_remaining| RunEvent::Progress {
-            percent: 0.25,
+            percent: 25,
             files_done: 3,
             total_files: 12,
             bytes_done: 1536,

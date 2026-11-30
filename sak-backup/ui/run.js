@@ -108,7 +108,7 @@ function progressText(event) {
     size: size(event.total_bytes),
   })];
   if (event.bytes_per_second != null) parts.push(text('common.progress.rate', { rate: size(event.bytes_per_second) }));
-  if (event.seconds_remaining != null && event.percent < 1) parts.push(text('common.progress.left', { left: duration(event.seconds_remaining) }));
+  if (event.seconds_remaining != null && event.percent < 100) parts.push(text('common.progress.left', { left: duration(event.seconds_remaining) }));
   return parts.join(' · ');
 }
 
@@ -170,7 +170,7 @@ async function run(password, init, remember) {
     } else if (event.kind === 'progress') {
       progress.hidden = false;
       progress.setAttribute('aria-label', text('ui.plans.run_progress_label'));
-      const now = Math.round(event.percent * 100);
+      const now = event.percent;
       bar.style.width = `${now}%`;
       progress.setAttribute('aria-valuenow', String(now));
       // the row of the plan follows each whole percent

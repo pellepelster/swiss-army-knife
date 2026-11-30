@@ -50,15 +50,6 @@ Fix: a feature `sign-in` that sakbackup enables, and `DESKTOP-5` and the README 
   no rule for the update; `SAKADMIN-8` names sakadmin only.
 - `ACCEPTED-RISKS.md` says that the trusted root "is built into sakadmin"; sakbackup has it too.
 
-#### `DA-52` Small things written twice (read)
-
-- sakadmin: "the first Hetzner token or `no_provider`" three times (`queries.rs` twice, `prepare.rs`).
-- sakadmin: the default location `nbg1` four times (`cli/args.rs`, `gui/deployments.rs`, `input.rs`, `model/spec.rs`).
-  The command line rejects a wrong `SAK_LOCATION`, the window takes `nbg1` without a word.
-- sakadmin: the default sender `noreply@<root domain>` three times (`input.rs`, `create.js`, `deployment.js`).
-- sakbackup: the tray rounds the percent of a run down (`gui/tray.rs`), the window and the command line round it to the
-  nearest one, so the tray can say 99% when the row says 100%. The whole percent belongs in `RunEvent::Progress`.
-
 ### Smaller defects
 
 #### `DA-9` The token of a repository is in `RESTIC_REPOSITORY` (suspected)
