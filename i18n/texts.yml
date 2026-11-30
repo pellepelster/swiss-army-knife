@@ -2341,6 +2341,19 @@ sak_backup:
       wrong:
         en: "This is not the password of the repository."
         de: "Das ist nicht das Passwort des Repositorys."
+      # a password to remember is kept before anything starts (core/passwords.rs)
+      not_stored:
+        en: "The password could not be saved safely, so nothing was started. Try again, or continue without remembering it."
+        de: "Das Passwort konnte nicht sicher gespeichert werden, daher wurde nichts gestartet. Versuche es erneut oder fahre fort, ohne es zu merken."
+      not_stored_created:
+        en: "The repository was created, but its password could not be saved safely. No backup was started. Keep the password in a safe place and try again."
+        de: "Das Repository wurde erstellt, aber sein Passwort konnte nicht sicher gespeichert werden. Es wurde kein Backup gestartet. Bewahre das Passwort sicher auf und versuche es erneut."
+      uncertain:
+        en: "The password remembered on this computer may have changed."
+        de: "Das auf diesem Computer gemerkte Passwort hat sich möglicherweise geändert."
+      other_new:
+        en: "An earlier attempt to create this repository used another password. Enter that one, or forget the password in the menu of the repository in the window of sakbackup to use a new one."
+        de: "Ein früherer Versuch, dieses Repository zu erstellen, hat ein anderes Passwort verwendet. Gib dieses ein, oder lösche das gemerkte Passwort im Menü des Repositorys im Fenster von sakbackup, um ein neues zu verwenden."
   ui:
     quit: { en: "Quit", de: "Beenden" }
     # the dialog of the excludes of a backup plan (excludes-dialog.js)
@@ -2545,6 +2558,9 @@ sak_backup:
       run_init_environment:
         en: "This is the first backup into %{repository}. It is created with the password of SAK_BACKUP_REPO_PASSWORD: nobody can restore a backup without it, and it cannot be reset."
         de: "Dies ist das erste Backup in %{repository}. Es wird mit dem Passwort aus SAK_BACKUP_REPO_PASSWORD erstellt: Ohne das Passwort kann niemand ein Backup wiederherstellen, und es lässt sich nicht zurücksetzen."
+      run_init_unreadable:
+        en: "The SAK instance has no data of %{repository}, but the keychain of this computer cannot be read, so its password may be remembered there. If it had backups, cancel and check the SAK instance. Create it only if it is new."
+        de: "Die SAK-Instanz hat keine Daten von %{repository}, aber der Schlüsselbund dieses Computers kann nicht gelesen werden, sein Passwort ist dort vielleicht gemerkt. Wenn es Backups hatte, brich ab und prüfe die SAK-Instanz. Erstelle es nur, wenn es neu ist."
       run_init_environment_action: { en: "Create and back up", de: "Erstellen und sichern" }
       run_repository_missing:
         en: "The SAK instance has no data of %{repository}, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance, or forget the password in the menu of the repository to start a new one."
@@ -2644,6 +2660,9 @@ sak_backup:
       en: "This backup plan belongs to the computer %{host}; run it there."
       de: "Dieser Backup-Plan gehört zum Computer %{host}; starte ihn dort."
     no_snapshot: { en: "The backup plan has no snapshot yet.", de: "Der Backup-Plan hat noch keinen Snapshot." }
+    needs_init_unreadable:
+      en: "The repository seems to have no backup yet, but the keychain of this computer cannot be read, so its password may be remembered there. If the repository had backups, check the SAK instance; use --init to create it."
+      de: "Das Repository hat anscheinend noch kein Backup, aber der Schlüsselbund dieses Computers kann nicht gelesen werden, sein Passwort ist dort vielleicht gemerkt. Wenn das Repository Backups hatte, prüfe die SAK-Instanz; gib --init an, um es zu erstellen."
     needs_init_environment:
       en: "The repository has no backup yet: use --init to create it with the password of SAK_BACKUP_REPO_PASSWORD."
       de: "Das Repository hat noch kein Backup: Gib --init an, um es mit dem Passwort aus SAK_BACKUP_REPO_PASSWORD zu erstellen."

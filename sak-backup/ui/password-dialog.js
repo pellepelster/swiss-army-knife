@@ -1,6 +1,6 @@
 // the dialog that asks for the password of a repository (BACKUP-3): once, or twice for a new
 // repository; with an error when the one before was wrong; with a box to keep it in the keychain of
-// this computer, never ticked by itself. It answers { password, remember }, or null when it is
+// this computer, never ticked by itself: only when the user ticked it for the same call before. It answers { password, remember }, or null when it is
 // cancelled; nothing of it stays in the page. `withPassword` asks as long as a call needs it
 import { toggleOf } from './shared/menu.js';
 import { $, invoke, text } from './shared/views.js';
@@ -22,7 +22,14 @@ const WRONG = {
   wrong_password: 'common.password.wrong',
   wrong_environment_password: 'ui.plans.run_wrong_environment',
   wrong_kept_password: 'ui.plans.run_wrong_kept',
+  other_new_password: 'common.password.other_new',
 };
+
+// why a password to remember is not kept: nothing was started with it, but the repository may exist
+function notStored({ created, uncertain }) {
+  const said = text(created ? 'common.password.not_stored_created' : 'common.password.not_stored');
+  return uncertain ? `${said} ${text('common.password.uncertain')}` : said;
+}
 
 // whether SAK_BACKUP_REPO_PASSWORD gives the password, so the window asks for none
 let fromEnvironment = null;
@@ -70,8 +77,8 @@ for (const input of [password, repeat]) {
 }
 
 // asks for the password: `title` and `action` as texts, `hint` above the field, `twice` for a new
-// repository, `failure` the error of the password before
-export function askPassword({ title, action, hint = '', twice = false, failure = '' }) {
+// repository, `failure` the error of the password before, `ticked` the box as the user had it then
+export function askPassword({ title, action, hint = '', twice = false, failure = '', ticked = false }) {
   close(null);
   $('password-dialog-title').textContent = title;
   $('password-dialog-hint').textContent = hint;
@@ -79,6 +86,7 @@ export function askPassword({ title, action, hint = '', twice = false, failure =
   $('password-dialog-submit').textContent = action;
   repeatField.hidden = !twice;
   error.textContent = failure;
+  remember.checked = ticked;
   opener = document.activeElement;
   dialog.showModal();
   password.focus();
@@ -94,7 +102,8 @@ export function askPassword({ title, action, hint = '', twice = false, failure =
 // `title` and `action` are the texts of the dialog, `hint` the line above its field. `create` is for
 // a call that makes a new repository when `init` is set (the first backup into it): the password is
 // typed twice below `create.hint`; with the password of SAK_BACKUP_REPO_PASSWORD nothing is typed,
-// so `create.confirm` asks first (BK-6). Without `create` a repository that is not there is a
+// so `create.confirm` asks first, as `create.confirmUnreadable` does when the keychain can not say
+// whether the repository had a password (BK-6). Without `create` a repository that is not there is a
 // failure as every other
 export async function withPassword({ title, action = title, hint = '', create = null }, call) {
   let password = null;
@@ -110,11 +119,17 @@ export async function withPassword({ title, action = title, hint = '', create = 
         if (!(await create.confirm())) return null;
         init = true;
         continue;
-      } else if (create && kind === 'needs_init') {
+      } else if (create && (kind === 'needs_init' || kind === 'needs_init_unreadable')) {
+        if (kind === 'needs_init_unreadable' && !(await create.confirmUnreadable())) return null;
         init = true;
         asked = await askPassword({ title, action, hint: create.hint, twice: true });
+      } else if (kind === 'password_not_stored') {
+        // nothing goes on until it is kept, or the user does not want it remembered any more
+        if (failure.created) init = false;
+        const of = init ? create.hint : hint;
+        asked = await askPassword({ title, action, hint: of, twice: init, failure: notStored(failure), ticked: remember });
       } else if (kind === 'no_password' || WRONG[kind]) {
-        asked = await askPassword({ title, action, hint, twice: init, failure: WRONG[kind] ? text(WRONG[kind]) : '' });
+        asked = await askPassword({ title, action, hint, twice: init, failure: WRONG[kind] ? text(WRONG[kind]) : '', ticked: remember });
       } else {
         throw failure;
       }

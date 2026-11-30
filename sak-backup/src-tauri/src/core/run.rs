@@ -4,7 +4,7 @@
 
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
-use crate::core::passwords::{Given, PasswordStore, Source, password_of, run_with};
+use crate::core::passwords::{Check, Choice, Given, PasswordStore, Source, choose, run_with};
 use crate::core::progress::{Parsed, Rate, parse};
 use crate::core::restic::{Keep, Plan, Restic, files_from};
 use crate::core::runs::{Run, Runs};
@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,6 +78,20 @@ pub enum RunError {
     RepositoryMissing,
     /// restic is not installed on this computer
     NoRestic,
+    /// the repository has no backup yet as the instance says, but the keychain can not be read: it
+    /// may have its password, which would say that the repository had one. The page asks before it
+    /// runs again with init (BK-6)
+    NeedsInitUnreadable,
+    /// a repository is not created with another password than the one of a creation that stopped:
+    /// it may exist with that one. The user forgets it first
+    OtherNewPassword,
+    /// the password to remember could not be kept, checked by reading it back: restic did not start
+    /// its work. `created`: the repository was created before; `uncertain`: what the keychain has
+    /// of it now is not known
+    PasswordNotStored {
+        created: bool,
+        uncertain: bool,
+    },
     /// the password is not the one of the repository
     WrongPassword,
     /// the one of SAK_BACKUP_REPO_PASSWORD is not the one of the repository
@@ -153,6 +167,16 @@ impl Prepared {
     }
 }
 
+impl Prepared {
+    /// whether restic takes a password for the repository; `output` runs the command of restic
+    pub fn check(
+        &self,
+        output: impl Fn(&mut Command) -> Result<Output, RunError> + Send + Sync + 'static,
+    ) -> Check {
+        crate::core::restic::check(self.program.clone(), self.repository.clone(), output)
+    }
+}
+
 /// the backup plan `id` of this computer, ready for restic; only one of this computer (BACKUP-5)
 pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepared, RunError> {
     let plan = crate::core::api::plan(sessions, id).await?;
@@ -204,31 +228,67 @@ pub async fn back_up(
     let prepared = prepare(sessions, id).await?;
     run.lock(&prepared.account)?;
     let account = prepared.account.clone();
-    let Some(chosen) = password_of(passwords, &account, given.typed).await else {
-        return Err(if prepared.first {
+    let run = Arc::new(run);
+    let check = prepared.check({
+        let run = run.clone();
+        move |command| run.output(command)
+    });
+    let exists = (!prepared.first).then(|| check.clone());
+    let Choice { chosen, readable } = choose(passwords, &account, given.typed, exists).await?;
+    let Some(chosen) = chosen else {
+        return Err(if !prepared.first {
+            RunError::NoPassword
+        } else if readable || init {
             RunError::NeedsInit
         } else {
-            RunError::NoPassword
+            RunError::NeedsInitUnreadable
         });
     };
-    may_init(prepared.first, chosen.1, init)?;
+    may_init(prepared.first, chosen.source, init)?;
     if run.cancelled() {
         return Err(RunError::Cancelled);
+    }
+    let (mut first, mut remember) = (prepared.first, given.remember);
+    if first {
+        passwords.check_new(&account, &chosen.password).await?;
+    }
+    if first && remember && chosen.source == Source::Typed {
+        // the password is kept before the repository exists, and again before its first backup. A
+        // cancel does not stop the check in between: the password of the repository must be kept
+        on_event(RunEvent::Initializing);
+        let (program, repository) = (prepared.program.clone(), prepared.repository.clone());
+        let create = move |password: &str| {
+            Restic {
+                program: &program,
+                repository: &repository,
+                password,
+            }
+            .init()
+        };
+        let uncancelled = prepared.check(|command| command.output().map_err(failed));
+        passwords
+            .create(
+                &account,
+                &chosen.password,
+                || run.cancelled(),
+                create,
+                uncancelled,
+            )
+            .await?;
+        if run.cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        (first, remember) = (false, false);
     }
     run_with(
         passwords,
         &account,
         chosen,
-        given.remember,
+        remember,
+        check,
         move |password| {
             let restic = prepared.restic(password);
-            let mut summary = backup(
-                &run,
-                &restic,
-                &prepared.plan(),
-                prepared.first,
-                on_event.clone(),
-            )?;
+            let mut summary = backup(&run, &restic, &prepared.plan(), first, on_event.clone())?;
             // the backup is done; the snapshots the plan no longer keeps go after it (BACKUP-8), but
             // not after an empty one: it would push out the last ones with data (BK-13). A cancel
             // stops forget or prune, the snapshot stays

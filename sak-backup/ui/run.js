@@ -226,6 +226,14 @@ export async function startRun(plan, repository) {
         message: text('ui.plans.run_init_environment', { repository }),
         action: text('ui.plans.run_init_environment_action'),
       }),
+    // the keychain can not be read: it may have the password of a repository that had backups (BK-6)
+    confirmUnreadable: () =>
+      confirmAction({
+        title: text('ui.plans.run_init_environment_title', { repository }),
+        message: text('ui.plans.run_init_unreadable', { repository }),
+        action: text('ui.plans.run_init_environment_action'),
+        danger: true,
+      }),
   };
   await withRunPassword(
     { title: text('ui.plans.run'), action: text('ui.plans.run_start'), create },

@@ -80,6 +80,20 @@ impl Restic<'_> {
         }
     }
 
+    /// whether the repository takes the password; changes nothing, not even a lock. `output` runs the
+    /// command, e.g. so that a cancel stops it
+    pub fn check(
+        &self,
+        output: impl FnOnce(&mut Command) -> Result<Output, RunError>,
+    ) -> Result<(), RunError> {
+        let output = output(self.command().args(["cat", "config", "--no-lock"]))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(error_of(&String::from_utf8_lossy(&output.stderr)))
+        }
+    }
+
     /// restores the snapshot below `target`; restic writes every path below it as the snapshot has
     /// it, so `/` puts them back where they were. The files it could not write, each with why, e.g.
     /// a read-only one it would overwrite; it restored the others
@@ -220,6 +234,22 @@ fn removed(json: &str) -> usize {
             })
         })
         .unwrap_or(0)
+}
+
+/// whether the repository takes a password (`Restic::check`); `output` runs the command
+pub(crate) fn check(
+    program: PathBuf,
+    repository: String,
+    output: impl Fn(&mut Command) -> Result<Output, RunError> + Send + Sync + 'static,
+) -> crate::core::passwords::Check {
+    std::sync::Arc::new(move |password| {
+        Restic {
+            program: &program,
+            repository: &repository,
+            password,
+        }
+        .check(&output)
+    })
 }
 
 /// the error restic gave, from what it wrote to its standard error

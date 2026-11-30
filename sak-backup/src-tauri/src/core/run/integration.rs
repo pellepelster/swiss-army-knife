@@ -363,3 +363,113 @@ fn one_run_at_a_time() {
         Err(RunError::Running)
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remembered_password_is_kept_before_restic_creates_backs_up_or_fails() {
+    use crate::core::passwords::{Chosen, choose, run_with};
+    use sak_desktop_shared::secrets::{Memory, Secrets};
+    use zeroize::Zeroizing;
+
+    const ACCOUNT: &str = "https://api.example.org/restic/7/";
+    let work = dir("remember");
+    let repository = work.join("repository").to_string_lossy().into_owned();
+    let program = crate::core::restic::program().expect("restic on the path");
+    let memory = Arc::new(Memory::default());
+    let passwords = PasswordStore::new(Secrets::new(memory.clone()), |error| panic!("{error}"));
+    let entries = || memory.tokens.lock().unwrap().clone();
+    let check = crate::core::restic::check(program.clone(), repository.clone(), |command| {
+        command.output().map_err(failed)
+    });
+    let typed = |password: &str| Chosen {
+        password: Zeroizing::new(password.to_string()),
+        source: Source::Typed,
+    };
+
+    // a new repository: kept as the new password when restic creates it, as the kept one after
+    let init = {
+        let (program, repository, memory) = (program.clone(), repository.clone(), memory.clone());
+        move |password: &str| {
+            let entries = memory.tokens.lock().unwrap().clone();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[&format!("{ACCOUNT}#new")], password);
+            let restic = Restic {
+                program: &program,
+                repository: &repository,
+                password,
+            };
+            restic.init()
+        }
+    };
+    let password = typed("a password").password;
+    passwords
+        .create(ACCOUNT, &password, || false, init, check.clone())
+        .await
+        .unwrap();
+    assert_eq!(entries().len(), 1);
+    assert_eq!(entries()[ACCOUNT], "a password");
+
+    // restic refuses a wrong one: not kept, nothing starts
+    let not_run = |_: &str| -> Result<(), RunError> { panic!("it ran") };
+    let wrong = run_with(
+        &passwords,
+        ACCOUNT,
+        typed("wrong"),
+        true,
+        check.clone(),
+        not_run,
+    );
+    assert_eq!(wrong.await, Err(RunError::WrongPassword));
+    assert_eq!(entries()[ACCOUNT], "a password");
+
+    // a backup that fails after that: its password is kept
+    memory.tokens.lock().unwrap().clear();
+    let backup = {
+        let (program, repository) = (program.clone(), repository.clone());
+        let gone = vec![work.join("gone").to_string_lossy().into_owned()];
+        move |password: &str| {
+            let restic = Restic {
+                program: &program,
+                repository: &repository,
+                password,
+            };
+            let plan = Plan {
+                id: 7,
+                host: "annas-laptop",
+                paths: &gone,
+                excludes: &crate::core::excludes::NO_EXCLUDES,
+            };
+            run_restic(&Runs::default(), &restic, &plan, false, |_| {})
+        }
+    };
+    let failed_backup = run_with(
+        &passwords,
+        ACCOUNT,
+        typed("a password"),
+        true,
+        check.clone(),
+        backup,
+    );
+    let failure = failed_backup.await;
+    assert!(
+        matches!(failure, Err(RunError::Failed { .. })),
+        "{failure:?}"
+    );
+    assert_eq!(entries()[ACCOUNT], "a password");
+
+    // the app ended after the creation: the next use takes the new password and keeps it
+    memory.tokens.lock().unwrap().clear();
+    let new = format!("{ACCOUNT}#new");
+    let left = ("a password", true);
+    for (password, taken) in [("wrong", false), left] {
+        let mut tokens = memory.tokens.lock().unwrap();
+        tokens.insert(new.clone(), password.to_string());
+        drop(tokens);
+        let choice = choose(&passwords, ACCOUNT, None, Some(check.clone()))
+            .await
+            .unwrap();
+        assert_eq!(choice.chosen.is_some(), taken, "{password}");
+        assert_eq!(entries().contains_key(ACCOUNT), taken, "{password}");
+        assert_eq!(entries().contains_key(&new), !taken, "{password}");
+    }
+    let _ = std::fs::remove_dir_all(&work);
+}

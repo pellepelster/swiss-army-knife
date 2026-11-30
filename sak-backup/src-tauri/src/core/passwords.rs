@@ -2,10 +2,17 @@
 //! the keychain of the system when the user asked for it, one entry per repository, named by the
 //! address of its REST backend; never in a file. The window and the command line take the variable
 //! or a kept password before they ask. A kept one restic refuses is said and stays: it may be the
-//! only copy, only the user forgets it
+//! only copy, only the user forgets it.
+//!
+//! A typed password the user asks to remember is kept before restic does its work, which starts only
+//! when the password was read back (`Secrets`). restic checks it first (`run_with`). It can not for a
+//! repository that does not exist yet, and a kept password says that the repository had a config
+//! (BK-6): the password of a new one is kept as its new password first, then the repository is
+//! created, then the password becomes the kept one (`create`). What stops in between leaves the new
+//! password, which the next use takes when restic takes it (`choose`)
 
 use crate::core::run::{RunError, failed};
-use sak_desktop_shared::secrets::{Keychain, OnFailure, Secrets};
+use sak_desktop_shared::secrets::{Keychain, OnFailure, Secrets, StoreError, same};
 use sak_desktop_shared::session::SessionManager;
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -17,9 +24,8 @@ pub const PASSWORD_VARIABLE: &str = "SAK_BACKUP_REPO_PASSWORD";
 const SERVICE: &str = "io.pelle.sak.backup.repositories";
 
 /// the passwords by the address of the REST backend of their repository, kept with a check
-/// (sak_desktop_shared::secrets). A keychain that fails to read or to keep a password stops nothing:
-/// the failure goes to `report`, which the window and the command line each give, and the password
-/// is asked for
+/// (sak_desktop_shared::secrets). Why the keychain failed goes to `report`, which the window and the
+/// command line each give
 #[derive(Clone)]
 pub struct PasswordStore {
     secrets: Secrets,
@@ -34,34 +40,165 @@ impl PasswordStore {
         PasswordStore::new(secrets, report)
     }
 
-    fn new(secrets: Secrets, report: fn(&str)) -> Self {
+    pub(crate) fn new(secrets: Secrets, report: fn(&str)) -> Self {
         PasswordStore { secrets, report }
     }
 
-    pub async fn get(&self, repository: &str) -> Option<String> {
-        match self.secrets.read(repository).await {
-            Ok(password) => password.map(|password| password.to_string()),
+    /// the kept password of the repository
+    async fn lookup(&self, account: &str) -> Lookup {
+        match self.secrets.read(account).await {
+            Ok(Some(password)) => Lookup::Kept(password),
+            Ok(None) => Lookup::None,
             Err(error) => {
                 (self.report)(&error);
-                None
+                Lookup::Unavailable
             }
         }
     }
 
-    pub async fn set(&self, repository: &str, password: String) {
-        let stored = self
-            .secrets
-            .store(repository, Zeroizing::new(password), OnFailure::Restore)
-            .await;
-        if let Err(error) = stored {
-            (self.report)(error.cause());
+    /// keeps a password restic took; a new password that is the same is not needed any more
+    async fn keep(&self, account: &str, password: &Zeroizing<String>) -> Result<(), RunError> {
+        self.store(account, password).await?;
+        self.drop_new(account, password).await;
+        Ok(())
+    }
+
+    async fn store(&self, account: &str, password: &Zeroizing<String>) -> Result<(), RunError> {
+        self.secrets
+            .store(account, password.clone(), OnFailure::Restore)
+            .await
+            .map_err(|error| {
+                (self.report)(error.cause());
+                RunError::PasswordNotStored {
+                    created: false,
+                    uncertain: matches!(error, StoreError::Uncertain(_)),
+                }
+            })
+    }
+
+    /// removes the new password of the repository when it is `password`; one that stays does no
+    /// harm, the next use removes it
+    async fn drop_new(&self, account: &str, password: &Zeroizing<String>) {
+        let new = new_of(account);
+        if let Err(error) = self.secrets.remove_if(&new, password.clone()).await {
+            (self.report)(&error);
         }
     }
 
-    /// the one failure the user must know: the password is still kept
-    pub async fn delete(&self, repository: &str) -> Result<(), String> {
-        self.secrets.remove(repository).await
+    /// refuses another password than the new one that is left of a creation that stopped: the
+    /// repository may have been created with it, e.g. while its data is not there
+    pub(crate) async fn check_new(
+        &self,
+        account: &str,
+        password: &Zeroizing<String>,
+    ) -> Result<(), RunError> {
+        match self.secrets.read(&new_of(account)).await {
+            Ok(Some(new)) if !same(new.as_bytes(), password.as_bytes()) => {
+                Err(RunError::OtherNewPassword)
+            }
+            Ok(_) => Ok(()),
+            // nothing is written over it: what needs it kept fails on its own
+            Err(error) => {
+                (self.report)(&error);
+                Ok(())
+            }
+        }
     }
+
+    /// creates the repository with a typed password the user asks to remember: the password is kept
+    /// as the new one, then `init`, then `check` says that restic takes it and it becomes the kept
+    /// one. A cancel counts until `init`; from there the password is kept whatever comes
+    pub(crate) async fn create(
+        &self,
+        account: &str,
+        password: &Zeroizing<String>,
+        cancelled: impl Fn() -> bool,
+        init: impl FnOnce(&str) -> Result<(), RunError> + Send + 'static,
+        check: Check,
+    ) -> Result<(), RunError> {
+        let not_stored = |error: String| {
+            (self.report)(&error);
+            RunError::PasswordNotStored {
+                created: false,
+                uncertain: false,
+            }
+        };
+        match self.lookup(account).await {
+            Lookup::None => {}
+            Lookup::Kept(_) => return Err(RunError::RepositoryMissing),
+            Lookup::Unavailable => {
+                return Err(RunError::PasswordNotStored {
+                    created: false,
+                    uncertain: false,
+                });
+            }
+        }
+        let new = new_of(account);
+        let before = self.secrets.read(&new).await.map_err(not_stored)?;
+        if let Some(before) = &before
+            && !same(before.as_bytes(), password.as_bytes())
+        {
+            return Err(RunError::OtherNewPassword);
+        }
+        self.store(&new, password).await?;
+        if cancelled() {
+            // one that was there before may be of a repository that was created
+            if before.is_none() {
+                self.drop_new(account, password).await;
+            }
+            return Err(RunError::Cancelled);
+        }
+        // a failed one may have created the repository all the same: the new password stays
+        on_thread(password, init).await?;
+        on_thread(password, move |password| check(password)).await?;
+        self.keep(account, password).await.map_err(created)
+    }
+
+    /// removes the kept password and the new one left of a creation that stopped, both also when
+    /// the other one fails; done only when both are gone, checked
+    pub async fn delete(&self, account: &str) -> Result<(), String> {
+        let kept = self.secrets.remove(account).await;
+        let new = self.secrets.remove(&new_of(account)).await;
+        kept.and(new)
+    }
+}
+
+/// says whether the repository takes a password; blocks until restic ended
+pub(crate) type Check = Arc<dyn Fn(&str) -> Result<(), RunError> + Send + Sync>;
+
+/// what the keychain has of a repository
+enum Lookup {
+    Kept(Zeroizing<String>),
+    None,
+    /// the keychain can not be read: it may have one
+    Unavailable,
+}
+
+/// the account of the new password of a repository (`PasswordStore::create`), apart from its kept one
+fn new_of(account: &str) -> String {
+    format!("{account}#new")
+}
+
+/// the password could not be kept, but its repository exists now
+fn created(error: RunError) -> RunError {
+    match error {
+        RunError::PasswordNotStored { uncertain, .. } => RunError::PasswordNotStored {
+            created: true,
+            uncertain,
+        },
+        error => error,
+    }
+}
+
+/// restic with the password, away from the async threads
+async fn on_thread<T: Send + 'static>(
+    password: &Zeroizing<String>,
+    run: impl FnOnce(&str) -> Result<T, RunError> + Send + 'static,
+) -> Result<T, RunError> {
+    let password = password.clone();
+    tokio::task::spawn_blocking(move || run(&password))
+        .await
+        .map_err(failed)?
 }
 
 /// the password of SAK_BACKUP_REPO_PASSWORD; none when it is not set or empty
@@ -71,17 +208,22 @@ pub(crate) fn env_password() -> Option<String> {
         .filter(|password| !password.is_empty())
 }
 
-/// whether a password of the repository is kept in the keychain
+/// whether the keychain has a password of the repository that `forget` removes
 pub async fn kept(
     sessions: &SessionManager,
     passwords: &PasswordStore,
     repository_id: u64,
 ) -> Result<bool, RunError> {
     let account = crate::core::restic::base(sessions, repository_id)?.to_string();
-    Ok(passwords.get(&account).await.is_some())
+    for account in [account.clone(), new_of(&account)] {
+        if matches!(passwords.lookup(&account).await, Lookup::Kept(_)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
-/// deletes the kept password of the repository
+/// deletes what the keychain has of the repository, checked (`PasswordStore::delete`)
 pub async fn forget(
     sessions: &SessionManager,
     passwords: &PasswordStore,
@@ -92,7 +234,7 @@ pub async fn forget(
 }
 
 /// the password a call gives: typed, or none for the one of SAK_BACKUP_REPO_PASSWORD or the kept
-/// one; and whether a typed one is kept when restic takes it. No Debug, it holds the password
+/// one; and whether a typed one is kept before restic does its work. No Debug, it holds the password
 #[derive(Clone, Default)]
 pub struct Given {
     pub typed: Option<String>,
@@ -107,170 +249,574 @@ pub(crate) enum Source {
     Kept,
 }
 
+/// the password of a repository and where it came from; no Debug, it holds the password
+pub(crate) struct Chosen {
+    pub password: Zeroizing<String>,
+    pub source: Source,
+}
+
+/// what `choose` found
+pub(crate) struct Choice {
+    pub chosen: Option<Chosen>,
+    /// the keychain was read, or it was not asked; else it may have a password
+    pub readable: bool,
+}
+
 /// the password of a repository: the one typed, else the one of SAK_BACKUP_REPO_PASSWORD, else the
-/// one kept in the keychain for it
-pub(crate) async fn password_of(
+/// one kept in the keychain for it. For a repository that exists (`check`) also the new one left of
+/// a creation that stopped, when restic takes it: it becomes the kept one first
+pub(crate) async fn choose(
     passwords: &PasswordStore,
     account: &str,
     typed: Option<String>,
-) -> Option<(String, Source)> {
-    if let Some(typed) = typed.filter(|password| !password.is_empty()) {
-        return Some((typed, Source::Typed));
+    check: Option<Check>,
+) -> Result<Choice, RunError> {
+    let given = match typed.filter(|password| !password.is_empty()) {
+        Some(typed) => Some((typed, Source::Typed)),
+        None => env_password().map(|password| (password, Source::Environment)),
+    };
+    let choice = |chosen: Option<(Zeroizing<String>, Source)>, readable| Choice {
+        chosen: chosen.map(|(password, source)| Chosen { password, source }),
+        readable,
+    };
+    if let Some((password, source)) = given {
+        return Ok(choice(Some((Zeroizing::new(password), source)), true));
     }
-    if let Some(password) = env_password() {
-        return Some((password, Source::Environment));
+    match passwords.lookup(account).await {
+        Lookup::Kept(password) => {
+            passwords.drop_new(account, &password).await;
+            return Ok(choice(Some((password, Source::Kept)), true));
+        }
+        Lookup::Unavailable => return Ok(choice(None, false)),
+        Lookup::None => {}
     }
-    passwords
-        .get(account)
-        .await
-        .map(|password| (password, Source::Kept))
+    let Some(check) = check else {
+        return Ok(choice(None, true));
+    };
+    match passwords.lookup(&new_of(account)).await {
+        Lookup::Kept(new) => match on_thread(&new, move |password| check(password)).await {
+            Ok(()) => {
+                passwords.keep(account, &new).await.map_err(created)?;
+                Ok(choice(Some((new, Source::Kept)), true))
+            }
+            // it stays: only the user forgets it
+            Err(RunError::WrongPassword) => Ok(choice(None, true)),
+            Err(error) => Err(error),
+        },
+        Lookup::None => Ok(choice(None, true)),
+        Lookup::Unavailable => Ok(choice(None, false)),
+    }
 }
 
-/// runs restic with the password away from the async threads, then settles the password (`settle`)
+/// runs restic with the password away from the async threads, the error of a refused password by
+/// where it came from; a kept one restic refused stays kept. With `remember` a typed password is
+/// checked with `check` and kept first: `run` starts only when that is done
 pub(crate) async fn run_with<T: Send + 'static>(
     passwords: &PasswordStore,
     account: &str,
-    (password, source): (String, Source),
+    chosen: Chosen,
     remember: bool,
+    check: Check,
     run: impl FnOnce(&str) -> Result<T, RunError> + Send + 'static,
 ) -> Result<T, RunError> {
-    let (result, password) = tokio::task::spawn_blocking(move || {
-        let result = run(&password);
-        (result, password)
-    })
-    .await
-    .map_err(failed)?;
-    settle(passwords, account, password, source, remember, result).await
-}
-
-/// after restic: a typed password kept when the user asked for it and restic took it; the error of
-/// a refused password by where it came from. A kept one restic refused stays kept
-async fn settle<T>(
-    passwords: &PasswordStore,
-    account: &str,
-    password: String,
-    source: Source,
-    remember: bool,
-    result: Result<T, RunError>,
-) -> Result<T, RunError> {
-    match (result, source) {
-        (Ok(value), Source::Typed) => {
-            if remember {
-                passwords.set(account, password).await;
-            }
-            Ok(value)
-        }
-        (Err(RunError::WrongPassword), Source::Environment) => {
-            Err(RunError::WrongEnvironmentPassword)
-        }
-        (Err(RunError::WrongPassword), Source::Kept) => Err(RunError::WrongKeptPassword),
-        (result, _) => result,
+    let Chosen { password, source } = chosen;
+    let typed = source == Source::Typed;
+    if typed && remember {
+        on_thread(&password, move |password| check(password)).await?;
+        passwords.keep(account, &password).await?;
     }
+    let result = on_thread(&password, run).await;
+    if typed && !remember && result.is_ok() {
+        // not to be remembered: the next use must not take it from a creation that stopped
+        passwords.drop_new(account, &password).await;
+    }
+    result.map_err(|error| match (error, source) {
+        (RunError::WrongPassword, Source::Environment) => RunError::WrongEnvironmentPassword,
+        (RunError::WrongPassword, Source::Kept) => RunError::WrongKeptPassword,
+        (error, _) => error,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sak_desktop_shared::secrets::Memory;
+    use sak_desktop_shared::secrets::{Memory, SecretPlace};
     use std::sync::Mutex;
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_password_is_the_typed_one_else_the_kept_one_and_kept_only_when_asked() {
-        // the variable would win over a kept one; the tests run without it
-        assert!(env_password().is_none());
-        let memory = Arc::new(Memory::default());
-        let passwords = PasswordStore::new(Secrets::new(memory.clone()), |error| panic!("{error}"));
-        let account = "https://api.example.org/restic/7/";
-        let typed = || ("typed".to_string(), Source::Typed);
-        assert_eq!(password_of(&passwords, account, None).await, None);
-        assert_eq!(
-            password_of(&passwords, account, Some("typed".to_string())).await,
-            Some(typed())
-        );
+    const ACCOUNT: &str = "https://api.example.org/restic/7/";
 
-        // restic took it, but the user did not ask to keep it
-        run_with(&passwords, account, typed(), false, |_| Ok(()))
-            .await
-            .unwrap();
-        assert_eq!(password_of(&passwords, account, None).await, None);
-        // kept when asked, used without typing then; restic got the password
-        let used = run_with(&passwords, account, typed(), true, |password| {
-            Ok(password.to_string())
+    /// what happens, in its order: the keychain and restic write into the same list
+    #[derive(Clone, Default)]
+    struct Steps(Arc<Mutex<Vec<String>>>);
+
+    impl Steps {
+        fn add(&self, step: &str) {
+            self.0.lock().unwrap().push(step.to_string());
+        }
+
+        fn take(&self) -> Vec<String> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+
+        /// the password restic takes is `right`
+        fn check(&self, right: &'static str) -> Check {
+            let steps = self.clone();
+            Arc::new(move |password| {
+                steps.add("check");
+                if password == right {
+                    Ok(())
+                } else {
+                    Err(RunError::WrongPassword)
+                }
+            })
+        }
+
+        fn run(
+            &self,
+            result: Result<(), RunError>,
+        ) -> impl FnOnce(&str) -> Result<(), RunError> + Send + use<> {
+            let steps = self.clone();
+            move |_| {
+                steps.add("run");
+                result
+            }
+        }
+    }
+
+    /// a keychain that names its steps, `new` for the entry of a new password, and fails as told
+    #[derive(Default)]
+    struct Place {
+        memory: Memory,
+        steps: Steps,
+        /// the step that fails, e.g. `write kept`, and whether it only says that it is done
+        fault: Mutex<Option<(&'static str, bool)>>,
+    }
+
+    impl Place {
+        fn step(&self, step: &str, account: &str) -> Result<bool, String> {
+            let entry = if account.ends_with("#new") {
+                "new"
+            } else {
+                "kept"
+            };
+            let step = format!("{step} {entry}");
+            self.steps.add(&step);
+            match *self.fault.lock().unwrap() {
+                Some((fault, ignored)) if fault == step => {
+                    if ignored {
+                        Ok(false)
+                    } else {
+                        Err("locked".to_string())
+                    }
+                }
+                _ => Ok(true),
+            }
+        }
+
+        fn entry(&self, account: &str) -> Option<String> {
+            self.memory.tokens.lock().unwrap().get(account).cloned()
+        }
+
+        fn with(entries: &[(&str, &str)]) -> Arc<Self> {
+            let place = Place::default();
+            for (account, password) in entries {
+                let mut tokens = place.memory.tokens.lock().unwrap();
+                tokens.insert(account.to_string(), password.to_string());
+            }
+            Arc::new(place)
+        }
+
+        fn fail(&self, step: &'static str, ignored: bool) {
+            *self.fault.lock().unwrap() = Some((step, ignored));
+        }
+
+        fn works(&self) {
+            *self.fault.lock().unwrap() = None;
+        }
+    }
+
+    impl SecretPlace for Place {
+        fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
+            self.step("read", account)?;
+            self.memory.read(account)
+        }
+        fn write(&self, account: &str, secret: &str) -> Result<(), String> {
+            if self.step("write", account)? {
+                self.memory.write(account, secret)?;
+            }
+            Ok(())
+        }
+        fn remove(&self, account: &str) -> Result<(), String> {
+            if self.step("remove", account)? {
+                self.memory.remove(account)?;
+            }
+            Ok(())
+        }
+    }
+
+    fn store(place: &Arc<Place>) -> PasswordStore {
+        // the error of the keychain never tells a password
+        PasswordStore::new(Secrets::new(place.clone()), |error| {
+            assert!(
+                !error.contains("typed") && !error.contains("old"),
+                "{error}"
+            )
         })
-        .await;
-        assert_eq!(used, Ok("typed".to_string()));
-        assert_eq!(
-            password_of(&passwords, account, None).await,
-            Some(("typed".to_string(), Source::Kept))
-        );
-        // a refused one is never kept
-        let refused = run_with(
-            &passwords,
-            "https://other/",
-            ("x".to_string(), Source::Typed),
-            true,
-            |_| Err::<(), _>(RunError::WrongPassword),
-        )
-        .await;
-        assert_eq!(refused, Err(RunError::WrongPassword));
-        assert_eq!(memory.tokens.lock().unwrap().get("https://other/"), None);
-        // a kept one restic refuses is told apart and stays: it may be the only copy
-        let refused = run_with(
-            &passwords,
-            account,
-            ("typed".to_string(), Source::Kept),
-            false,
-            |_| Err::<(), _>(RunError::WrongPassword),
-        )
-        .await;
-        assert_eq!(refused, Err(RunError::WrongKeptPassword));
-        assert_eq!(
-            password_of(&passwords, account, None).await,
-            Some(("typed".to_string(), Source::Kept))
-        );
-        // one typed and kept replaces it, only the user forgets it
-        run_with(
-            &passwords,
-            account,
-            ("another".to_string(), Source::Typed),
-            true,
-            |_| Ok(()),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            password_of(&passwords, account, None).await,
-            Some(("another".to_string(), Source::Kept))
-        );
-        passwords.delete(account).await.unwrap();
-        assert_eq!(password_of(&passwords, account, None).await, None);
-        // one of the variable is told apart
-        let refused = run_with(
-            &passwords,
-            account,
-            ("env".to_string(), Source::Environment),
-            true,
-            |_| Err::<(), _>(RunError::WrongPassword),
-        )
-        .await;
-        assert_eq!(refused, Err(RunError::WrongEnvironmentPassword));
+    }
+
+    fn secret(password: &str) -> Zeroizing<String> {
+        Zeroizing::new(password.to_string())
+    }
+
+    fn chosen(password: &str, source: Source) -> Chosen {
+        Chosen {
+            password: secret(password),
+            source,
+        }
+    }
+
+    /// the password `choose` finds, and where
+    async fn found(
+        passwords: &PasswordStore,
+        typed: Option<&str>,
+        check: Option<Check>,
+    ) -> Result<Option<(String, Source)>, RunError> {
+        let choice = choose(passwords, ACCOUNT, typed.map(String::from), check).await?;
+        let found = choice.chosen;
+        Ok(found.map(|chosen| (chosen.password.to_string(), chosen.source)))
+    }
+
+    fn not_stored(created: bool, uncertain: bool) -> RunError {
+        RunError::PasswordNotStored { created, uncertain }
     }
 
     #[tokio::test]
-    async fn a_failing_keychain_is_reported_stops_no_run_and_does_not_say_it_forgot() {
-        static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-        let failing = Memory {
-            failing: true,
-            ..Default::default()
+    async fn a_password_is_the_typed_one_else_the_kept_one() {
+        // the variable would win over a kept one; the tests run without it
+        assert!(env_password().is_none());
+        let passwords = store(&Place::with(&[(ACCOUNT, "old")]));
+        assert_eq!(
+            found(&passwords, Some("typed"), None).await,
+            Ok(Some(("typed".to_string(), Source::Typed)))
+        );
+        for typed in [None, Some("")] {
+            assert_eq!(
+                found(&passwords, typed, None).await,
+                Ok(Some(("old".to_string(), Source::Kept)))
+            );
+        }
+        assert_eq!(found(&store(&Place::with(&[])), None, None).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn restic_starts_only_after_the_password_was_checked_kept_and_read_back() {
+        for before in [vec![], vec![(ACCOUNT, "old")]] {
+            let place = Place::with(&before);
+            let steps = place.steps.clone();
+            run_with(
+                &store(&place),
+                ACCOUNT,
+                chosen("typed", Source::Typed),
+                true,
+                steps.check("typed"),
+                steps.run(Ok(())),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                steps.take(),
+                [
+                    "check",
+                    "read kept",
+                    "write kept",
+                    "read kept",
+                    "read new",
+                    "run"
+                ]
+            );
+            assert_eq!(place.entry(ACCOUNT).as_deref(), Some("typed"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_password_that_is_not_kept_starts_nothing_and_leaves_the_one_before() {
+        for before in [vec![], vec![(ACCOUNT, "old")]] {
+            for (fault, ignored) in [
+                ("read kept", false),
+                ("write kept", false),
+                ("write kept", true),
+            ] {
+                let place = Place::with(&before);
+                place.fail(fault, ignored);
+                let steps = place.steps.clone();
+                let result = run_with(
+                    &store(&place),
+                    ACCOUNT,
+                    chosen("typed", Source::Typed),
+                    true,
+                    steps.check("typed"),
+                    steps.run(Ok(())),
+                )
+                .await;
+                assert_eq!(result, Err(not_stored(false, false)), "{fault}");
+                assert!(!steps.take().contains(&"run".to_string()), "{fault}");
+                let left = before.first().map(|(_, password)| *password);
+                assert_eq!(place.entry(ACCOUNT).as_deref(), left, "{fault}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_is_never_kept_and_one_restic_took_stays_when_its_work_fails() {
+        let place = Place::with(&[(ACCOUNT, "old")]);
+        let steps = place.steps.clone();
+        let run = |password, result| {
+            let passwords = store(&place);
+            let (check, run) = (steps.check("typed"), steps.run(result));
+            async move {
+                let chosen = chosen(password, Source::Typed);
+                run_with(&passwords, ACCOUNT, chosen, true, check, run).await
+            }
         };
-        let passwords = PasswordStore::new(Secrets::new(Arc::new(failing)), |error| {
-            REPORTED.lock().unwrap().push(error.to_string())
-        });
-        assert_eq!(password_of(&passwords, "r", None).await, None);
-        let typed = ("typed".to_string(), Source::Typed);
-        let done = run_with(&passwords, "r", typed, true, |_| Ok(1)).await;
-        assert_eq!(done, Ok(1));
-        assert_eq!(*REPORTED.lock().unwrap(), ["no keychain", "no keychain"]);
-        assert_eq!(passwords.delete("r").await, Err("no keychain".to_string()));
+        assert_eq!(run("wrong", Ok(())).await, Err(RunError::WrongPassword));
+        assert_eq!(steps.take(), ["check"]);
+        assert_eq!(place.entry(ACCOUNT).as_deref(), Some("old"));
+
+        let failure = RunError::Failed {
+            message: "no space".to_string(),
+        };
+        assert_eq!(run("typed", Err(failure.clone())).await, Err(failure));
+        assert_eq!(place.entry(ACCOUNT).as_deref(), Some("typed"));
+    }
+
+    #[tokio::test]
+    async fn only_a_typed_password_is_kept_and_only_when_asked() {
+        for (source, remember, refused) in [
+            (Source::Typed, false, RunError::WrongPassword),
+            (
+                Source::Environment,
+                true,
+                RunError::WrongEnvironmentPassword,
+            ),
+            (Source::Kept, true, RunError::WrongKeptPassword),
+        ] {
+            let place = Place::with(&[(ACCOUNT, "old")]);
+            let steps = place.steps.clone();
+            for (result, expected) in [
+                (Ok(()), Ok(())),
+                // told apart by where it came from; a kept one stays, it may be the only copy
+                (Err(RunError::WrongPassword), Err(refused)),
+            ] {
+                let chosen = chosen("typed", source);
+                let (check, run) = (steps.check("typed"), steps.run(result));
+                let done = run_with(&store(&place), ACCOUNT, chosen, remember, check, run).await;
+                assert_eq!(done, expected);
+                let steps = steps.take();
+                assert!(!steps.contains(&"check".to_string()));
+                assert!(!steps.iter().any(|step| step.starts_with("write")));
+            }
+            assert_eq!(place.entry(ACCOUNT).as_deref(), Some("old"));
+        }
+    }
+
+    /// creates the repository with the password `typed`; `init` says how it ends
+    async fn create(
+        place: &Arc<Place>,
+        password: &str,
+        cancelled: bool,
+        init: Result<(), RunError>,
+    ) -> Result<(), RunError> {
+        let steps = place.steps.clone();
+        let check = steps.check("typed");
+        let init = move |_: &str| {
+            steps.add("init");
+            init
+        };
+        store(place)
+            .create(ACCOUNT, &secret(password), || cancelled, init, check)
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_repository_is_created_only_after_its_password_was_read_back() {
+        let place = Place::with(&[]);
+        assert_eq!(create(&place, "typed", false, Ok(())).await, Ok(()));
+        assert_eq!(
+            place.steps.take(),
+            [
+                "read kept",
+                "read new",
+                "read new",
+                "write new",
+                "read new",
+                "init",
+                "check",
+                "read kept",
+                "write kept",
+                "read kept",
+                "read new",
+                "remove new",
+                "read new",
+            ]
+        );
+        assert_eq!(place.entry(ACCOUNT).as_deref(), Some("typed"));
+        assert_eq!(place.entry(&new_of(ACCOUNT)), None);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_created_when_the_new_password_is_not_kept() {
+        for (fault, ignored) in [
+            ("read kept", false),
+            ("read new", false),
+            ("write new", false),
+            ("write new", true),
+        ] {
+            let place = Place::with(&[]);
+            place.fail(fault, ignored);
+            let result = create(&place, "typed", false, Ok(())).await;
+            assert_eq!(result, Err(not_stored(false, false)), "{fault}");
+            assert!(!place.steps.take().contains(&"init".to_string()), "{fault}");
+            assert_eq!(place.entry(ACCOUNT), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancel_before_the_creation_leaves_nothing_but_what_was_there() {
+        let place = Place::with(&[]);
+        let result = create(&place, "typed", true, Ok(())).await;
+        assert_eq!(result, Err(RunError::Cancelled));
+        assert!(!place.steps.take().contains(&"init".to_string()));
+        assert_eq!(place.entry(&new_of(ACCOUNT)), None);
+        // the one of a creation before may be of a repository that exists
+        let new = new_of(ACCOUNT);
+        let place = Place::with(&[(new.as_str(), "typed")]);
+        let result = create(&place, "typed", true, Ok(())).await;
+        assert_eq!(result, Err(RunError::Cancelled));
+        assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+    }
+
+    #[tokio::test]
+    async fn a_creation_that_stops_leaves_its_password_for_the_next_use() {
+        let failure = || RunError::Failed {
+            message: "no answer".to_string(),
+        };
+        let new = new_of(ACCOUNT);
+        for (fault, init, expected) in [
+            // restic failed, the repository may be there all the same
+            (None, Err(failure()), failure()),
+            (Some(("write kept", false)), Ok(()), not_stored(true, false)),
+            (Some(("write kept", true)), Ok(()), not_stored(true, false)),
+        ] {
+            let place = Place::with(&[]);
+            if let Some((step, ignored)) = fault {
+                place.fail(step, ignored);
+            }
+            assert_eq!(create(&place, "typed", false, init).await, Err(expected));
+            assert_eq!(place.entry(ACCOUNT), None);
+            assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+
+            // the next start, the repository is not there: the new password does not count as a kept
+            // one, so it is asked for and not said to be missing (BK-6); the same one goes on
+            place.works();
+            let passwords = store(&place);
+            assert_eq!(found(&passwords, None, None).await, Ok(None));
+            assert_eq!(passwords.check_new(ACCOUNT, &secret("typed")).await, Ok(()));
+            // another one is refused, whether it is to be remembered or not
+            let other = passwords.check_new(ACCOUNT, &secret("other")).await;
+            assert_eq!(other, Err(RunError::OtherNewPassword));
+            let other = create(&place, "other", false, Ok(())).await;
+            assert_eq!(other, Err(RunError::OtherNewPassword));
+            assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+
+            // it is there: restic takes the new password, which is the kept one from then on
+            let check = place.steps.check("typed");
+            assert_eq!(
+                found(&passwords, None, Some(check)).await,
+                Ok(Some(("typed".to_string(), Source::Kept)))
+            );
+            assert_eq!(place.entry(ACCOUNT).as_deref(), Some("typed"));
+            assert_eq!(place.entry(&new), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_password_restic_refuses_or_that_is_not_kept_then_stays() {
+        let new = new_of(ACCOUNT);
+        let place = Place::with(&[(new.as_str(), "typed")]);
+        let passwords = store(&place);
+        let refused = found(&passwords, None, Some(place.steps.check("another"))).await;
+        assert_eq!(refused, Ok(None));
+        assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+        assert_eq!(place.entry(ACCOUNT), None);
+
+        place.fail("write kept", false);
+        let failed = found(&passwords, None, Some(place.steps.check("typed"))).await;
+        assert_eq!(failed, Err(not_stored(true, false)));
+        assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+    }
+
+    #[tokio::test]
+    async fn what_is_left_of_a_creation_goes_once_it_is_not_needed() {
+        let new = new_of(ACCOUNT);
+        // its removal failed, the next use does it
+        let place = Place::with(&[]);
+        place.fail("remove new", true);
+        assert_eq!(create(&place, "typed", false, Ok(())).await, Ok(()));
+        assert_eq!(place.entry(ACCOUNT).as_deref(), Some("typed"));
+        assert_eq!(place.entry(&new).as_deref(), Some("typed"));
+        place.works();
+        found(&store(&place), None, None).await.unwrap();
+        assert_eq!(place.entry(&new), None);
+
+        // the user does not want it remembered any more: gone after restic took it, not before
+        for (result, left) in [
+            (Err(RunError::WrongPassword), Some("typed")),
+            (Ok(()), None),
+        ] {
+            let place = Place::with(&[(new.as_str(), "typed")]);
+            let steps = place.steps.clone();
+            let chosen = chosen("typed", Source::Typed);
+            let (check, run) = (steps.check("typed"), steps.run(result));
+            let _ = run_with(&store(&place), ACCOUNT, chosen, false, check, run).await;
+            assert_eq!(place.entry(&new).as_deref(), left);
+            assert_eq!(place.entry(ACCOUNT), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_kept_password_stops_a_creation_and_an_unreadable_keychain_is_no_empty_one() {
+        let place = Place::with(&[(ACCOUNT, "old")]);
+        let result = create(&place, "typed", false, Ok(())).await;
+        assert_eq!(result, Err(RunError::RepositoryMissing));
+        assert_eq!(place.entry(ACCOUNT).as_deref(), Some("old"));
+
+        place.fail("read kept", false);
+        let choice = choose(&store(&place), ACCOUNT, None, None).await.unwrap();
+        assert!(choice.chosen.is_none() && !choice.readable);
+        place.works();
+        let empty = store(&Place::with(&[]));
+        let choice = choose(&empty, ACCOUNT, None, None).await.unwrap();
+        assert!(choice.chosen.is_none() && choice.readable);
+    }
+
+    #[tokio::test]
+    async fn a_password_that_is_not_gone_is_not_said_to_be_forgotten() {
+        let new = new_of(ACCOUNT);
+        for (fault, ignored) in [
+            ("remove kept", false),
+            ("remove kept", true),
+            ("remove new", false),
+            ("remove new", true),
+        ] {
+            let place = Place::with(&[(ACCOUNT, "old"), (new.as_str(), "typed")]);
+            place.fail(fault, ignored);
+            assert!(store(&place).delete(ACCOUNT).await.is_err(), "{fault}");
+            // the other one is gone all the same
+            let left = [place.entry(ACCOUNT), place.entry(&new)];
+            assert_eq!(left.iter().flatten().count(), 1, "{fault}");
+            place.works();
+            assert_eq!(store(&place).delete(ACCOUNT).await, Ok(()));
+            assert_eq!([place.entry(ACCOUNT), place.entry(&new)], [None, None]);
+        }
     }
 }

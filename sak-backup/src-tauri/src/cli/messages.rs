@@ -28,6 +28,18 @@ pub(super) fn message(error: &RunError) -> String {
         RunError::NoPassword => t!("cli.no_password").to_string(),
         RunError::OtherComputer { host } => t!("cli.other_computer", host = host).to_string(),
         RunError::NoSnapshot => t!("cli.no_snapshot").to_string(),
+        RunError::NeedsInitUnreadable => t!("cli.needs_init_unreadable").to_string(),
+        RunError::OtherNewPassword => t!("common.password.other_new").to_string(),
+        RunError::PasswordNotStored { created, uncertain } => {
+            let said = match created {
+                true => t!("common.password.not_stored_created"),
+                false => t!("common.password.not_stored"),
+            };
+            match uncertain {
+                true => format!("{said} {}", t!("common.password.uncertain")),
+                false => said.to_string(),
+            }
+        }
         RunError::NeedsInitEnvironment => t!("cli.needs_init_environment").to_string(),
         RunError::RepositoryMissing => t!("cli.repository_missing").to_string(),
         RunError::UnknownSnapshot => t!("cli.unknown_snapshot").to_string(),

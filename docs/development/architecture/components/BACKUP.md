@@ -26,6 +26,9 @@ The backups of the user, made with restic on the computer of the user, into repo
   it alone.
 - `BACKUP-3` **A repository password is never on the deployment.** restic encrypts a repository on the
   computer of the user with a password the user gives for each run; the deployment keeps only what restic has encrypted.
+  When the user asks to remember the password, the app stores it in the keychain of the system and reads it back before
+  it starts. It starts only when both are the same. For a new repository, it does this before it creates the repository,
+  and again before the first backup.
 - `BACKUP-4` **A backup leaves the repositories out.** A backup of sakadmin (`SAKADMIN-6`) has the
   data of the apps, not the repositories of restic.
 - `BACKUP-5` **A backup plan belongs to one computer.** A backup plan is what restic backs up and where to: a repository

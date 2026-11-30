@@ -238,4 +238,128 @@ class SakbackupWindowTest {
             assertThat(page.locator("#page-plans")).containsText("You can only delete a backup plan of annas-server on that computer.")
         }
     }
+
+    // rust answers the calls of `command` with `failures` one after the other, then as the fixtures
+    private fun com.microsoft.playwright.BrowserContext.failing(
+        command: String,
+        vararg failures: String,
+    ) = addInitScript(
+        """
+        (() => {
+          const { invoke } = window.__TAURI__.core;
+          const failures = [${failures.joinToString(",")}];
+          window.__sakAsked = [];
+          window.__TAURI__.core.invoke = async (command, args) => {
+            if (command === '$command') {
+              window.__sakAsked.push({ password: args.password, remember: args.remember, init: args.init });
+              if (failures.length > 0) throw failures.shift();
+            }
+            return invoke(command, args);
+          };
+        })();
+        """.trimIndent(),
+    )
+
+    private fun com.microsoft.playwright.Page.asked() = evaluate("() => JSON.stringify(window.__sakAsked)").toString()
+
+    @Test
+    fun `a password that is not kept starts nothing, the dialog says so and keeps the box as it was`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            val notStored = "{ kind: 'password_not_stored', created: false, uncertain: false }"
+            context.failing("run_backup", "{ kind: 'no_password' }", notStored, "{ ...$notStored, uncertain: true }")
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=plans]").click()
+            page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
+            val remember = page.locator("#password-dialog-remember")
+            val error = page.locator("#password-dialog-error")
+            // never ticked by itself
+            assertThat(remember).not().isChecked()
+            page.locator("#password-dialog-password").fill("secret")
+            remember.check()
+            page.locator("#password-dialog-submit").click()
+
+            assertThat(error).hasText("The password could not be saved safely, so nothing was started. Try again, or continue without remembering it.")
+            // Enter alone must not give up what the user asked for; the password is typed again
+            assertThat(remember).isChecked()
+            assertThat(page.locator("#password-dialog-password")).hasValue("")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-submit").click()
+
+            assertThat(error).containsText("The password remembered on this computer may have changed.")
+            page.locator("#password-dialog-password").fill("secret")
+            remember.uncheck()
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#run-status")).containsText("Backed up")
+            val asked = page.asked()
+            check(
+                asked ==
+                    """[{"password":null,"remember":false,"init":false},{"password":"secret","remember":true,"init":false},""" +
+                    """{"password":"secret","remember":true,"init":false},{"password":"secret","remember":false,"init":false}]""",
+            ) { asked }
+        }
+    }
+
+    @Test
+    fun `a new repository whose password is not kept is created once and backs up nothing until it is`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.failing(
+                "run_backup",
+                "{ kind: 'needs_init' }",
+                "{ kind: 'password_not_stored', created: false, uncertain: false }",
+                "{ kind: 'password_not_stored', created: true, uncertain: false }",
+            )
+            val page = context.openWindow()
+            page.locator("#nav button[data-page=plans]").click()
+            page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
+            val password = page.locator("#password-dialog-password")
+            val repeat = page.locator("#password-dialog-repeat")
+            password.fill("secret")
+            repeat.fill("secret")
+            page.locator("#password-dialog-remember").check()
+            page.locator("#password-dialog-submit").click()
+
+            // not created yet: still typed twice
+            assertThat(page.locator("#password-dialog-error")).containsText("nothing was started")
+            assertThat(repeat).isVisible()
+            password.fill("secret")
+            repeat.fill("secret")
+            page.locator("#password-dialog-submit").click()
+
+            // created: typed once, and it is not created again
+            assertThat(page.locator("#password-dialog-error")).containsText("The repository was created")
+            assertThat(page.locator("#password-dialog-error")).containsText("No backup was started.")
+            assertThat(repeat).isHidden()
+            assertThat(page.locator("#password-dialog-remember")).isChecked()
+            password.fill("secret")
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#run-status")).containsText("Backed up")
+            val asked = page.asked()
+            check(Regex("\"init\":(true|false)").findAll(asked).map { it.groupValues[1] }.toList() == listOf("false", "true", "true", "false")) { asked }
+        }
+    }
+
+    @Test
+    fun `with a keychain that can not be read a repository is created only after a yes`() {
+        for (yes in listOf(false, true)) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                context.failing("run_backup", "{ kind: 'needs_init_unreadable' }", "{ kind: 'other_new_password' }")
+                val page = context.openWindow()
+                page.locator("#nav button[data-page=plans]").click()
+                page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
+                assertThat(page.locator("#confirm-dialog-message")).containsText("the keychain of this computer cannot be read")
+                if (!yes) {
+                    page.locator("#confirm-dialog-cancel").click()
+                    assertThat(page.locator("#page-plans")).isVisible()
+                    check(page.asked() == """[{"password":null,"remember":false,"init":false}]""") { page.asked() }
+                } else {
+                    page.locator("#confirm-dialog-submit").click()
+                    page.locator("#password-dialog-password").fill("another")
+                    page.locator("#password-dialog-repeat").fill("another")
+                    page.locator("#password-dialog-submit").click()
+                    // not the password of an earlier attempt
+                    assertThat(page.locator("#password-dialog-error")).containsText("An earlier attempt to create this repository used another password.")
+                }
+            }
+        }
+    }
 }

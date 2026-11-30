@@ -1,7 +1,7 @@
 //! the snapshots of a repository, as restic of this computer lists them with the password the user
 //! gives (BACKUP-3): the instance keeps them encrypted and can not list them itself
 
-use crate::core::passwords::{Given, PasswordStore, password_of, run_with};
+use crate::core::passwords::{Given, PasswordStore, choose, run_with};
 use crate::core::restic::{Restic, error_of};
 use crate::core::run::{RunError, failed};
 use crate::core::runs::{Run, Runs};
@@ -84,7 +84,7 @@ pub async fn delete(
 }
 
 /// runs restic on the repository with the password typed, else the one of SAK_BACKUP_REPO_PASSWORD,
-/// else the kept one, which it then keeps or forgets (`run_with`); none for a repository restic has
+/// else the kept one (`choose`), a typed one kept first when asked (`run_with`); none for a repository restic has
 /// not initialized yet, without asking restic
 /// `holding` is the run that changes the repository, which locks it; none for a look at it
 async fn with_restic<T: Send + 'static>(
@@ -103,16 +103,19 @@ async fn with_restic<T: Send + 'static>(
     if let Some(holding) = holding.as_mut() {
         holding.lock(&account)?;
     }
-    let chosen = password_of(passwords, &account, given.typed)
-        .await
-        .ok_or(RunError::NoPassword)?;
     let program = crate::core::restic::program().ok_or(RunError::NoRestic)?;
     let repository = access.url();
+    let check = crate::core::restic::check(program.clone(), repository.clone(), |command| {
+        command.output().map_err(failed)
+    });
+    let choice = choose(passwords, &account, given.typed, Some(check.clone())).await?;
+    let chosen = choice.chosen.ok_or(RunError::NoPassword)?;
     run_with(
         passwords,
         &account,
         chosen,
         given.remember,
+        check,
         move |password| {
             let _holding = holding;
             run(&Restic {
