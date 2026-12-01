@@ -80,13 +80,6 @@ text says to run `restic unlock`, for which the user has no token.
 Fix: on `Locked`, one `unlock` (it removes only locks that are not in use) and one more try; stop the run when the
 window is asked to end.
 
-#### `DA-86` A cancel that comes after restic ended makes a backup that is done a cancelled one (read)
-
-`backup` (`core/run.rs`) answers `Cancelled` when the run is cancelled, also when restic ended with a snapshot. The
-expiry does not run, and the command line ends with 130 after it said "Backed up".
-
-Fix: `Cancelled` only when restic did not end with a snapshot.
-
 #### `DA-87` What changes a run of restic without a word (read; the variables, suspected)
 
 - `Restic::command` removes three `RESTIC_*` variables. A `RESTIC_HOST` of the user filters the snapshots: the

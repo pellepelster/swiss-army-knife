@@ -194,6 +194,25 @@ fn ctrl_c_stops_a_backup_and_leaves_nothing_of_it() {
 }
 
 #[test]
+fn ctrl_c_during_the_expiry_says_that_the_backup_is_done() {
+    let slow = Slow::new("ctrl-c-expiry");
+    std::fs::remove_file(slow.documents.join("new.bin")).unwrap();
+    let child = slow.start(None, &["run", "documents"]);
+    slow.wait_for("forget");
+    ctrl_c(&child);
+    let (code, said) = ended(child, 20);
+    assert_eq!(code, Some(130), "{said}");
+    assert!(
+        said.contains("The backup is done, but deleting the older snapshots was cancelled."),
+        "{said}"
+    );
+    assert!(!said.contains("The run was cancelled."), "{said}");
+    // what `assert_clean` removes
+    std::fs::write(slow.documents.join("new.bin"), "new").unwrap();
+    slow.assert_clean();
+}
+
+#[test]
 fn a_termination_stops_a_restore_which_says_that_files_may_be_restored() {
     let slow = Slow::new("term-restore");
     slow.instance.run(&["run", "documents"]);

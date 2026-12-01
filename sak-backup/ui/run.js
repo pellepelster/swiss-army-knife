@@ -243,8 +243,11 @@ async function backUp(password, init, remember) {
   if (summary.empty) {
     setFailure(status, `${done} ${text('ui.plans.run_empty')}`);
   } else if (summary.expireFailed) {
-    const why = errorText(summary.expireFailed);
-    setFailure(status, `${done} ${text('common.run.expire_failed', { error: why })}`);
+    // the text of a cancel says that the backup was cancelled, but it is done
+    const why = errorOf(summary.expireFailed, 'app.cancelled')
+      ? text('common.run.expire_cancelled')
+      : text('common.run.expire_failed', { error: errorText(summary.expireFailed) });
+    setFailure(status, `${done} ${why}`);
   } else if (summary.removed > 0) {
     setStatus(status, `${done} ${text('ui.plans.run_removed', { count: summary.removed })}`);
   } else {

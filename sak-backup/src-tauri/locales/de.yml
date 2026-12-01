@@ -33,6 +33,7 @@ common:
     not_in_place: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
     locked: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
     expire_failed: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
+    expire_cancelled: "Das Backup ist fertig, aber das Löschen der älteren Snapshots wurde abgebrochen. Einige sind vielleicht schon gelöscht."
   password:
     differ: "Die Passwörter stimmen nicht überein."
     wrong: "Das ist nicht das Passwort des Repositorys."

@@ -581,6 +581,70 @@ fn a_cancel_before_restic_is_seen_and_the_run_is_one_until_it_ends() {
 
 #[cfg(unix)]
 #[test]
+fn a_cancel_after_restic_made_its_snapshot_is_no_cancelled_backup_and_stops_the_expiry() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = dir("late-cancel");
+    let program = work.join("restic");
+    let summary = r#"{"message_type":"summary","files_new":2,"total_files_processed":2,"snapshot_id":"abcd"}"#;
+    // the page is told of the code 3 once restic ended: that is when it cancels
+    let restic_of = |said: &str, code: i32| {
+        let script = format!(
+            "#!/bin/sh\necho $1 >> '{}'\ncat > /dev/null\n[ $1 = backup ] || exit 0\necho '{said}'\nexit {code}\n",
+            work.join("calls").display()
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let restic = Restic {
+        program: &program,
+        repository: "unused",
+        password: "a password",
+    };
+    let paths = vec!["/home/anna".to_string()];
+    let plan = Plan {
+        id: 3,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let calls = || std::fs::read_to_string(work.join("calls")).unwrap_or_default();
+
+    restic_of(summary, 3);
+    let runs = Runs::default();
+    let run = runs.begin().unwrap();
+    let cancelling = runs.clone();
+    let done = backup(&run, &restic, &plan, false, move |event| {
+        assert!(matches!(event, RunEvent::Skipped { .. }));
+        cancel(&cancelling);
+    });
+    assert!(run.cancelled());
+    let done = done.unwrap();
+    assert_eq!((done.snapshot_id.as_str(), done.files_new), ("abcd", 2));
+    assert_eq!(calls(), "backup\n");
+    // nothing starts after the cancel but the removal of a lock
+    let expired = expire(&run, &restic, &plan, &keep);
+    assert_eq!(expired, Err(RunError::Cancelled));
+    assert_eq!(calls(), "backup\nunlock\n");
+    drop(run);
+
+    // without its snapshot it is cancelled as before
+    restic_of("", 3);
+    let run = runs.begin().unwrap();
+    let cancelling = runs.clone();
+    let none = backup(&run, &restic, &plan, false, move |_| {
+        cancel(&cancelling);
+    });
+    assert_eq!(none, Err(RunError::Cancelled));
+    drop(run);
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_cancel_stops_a_command_of_the_expiry() {
     let runs = Runs::default();
     let run = runs.begin().unwrap();

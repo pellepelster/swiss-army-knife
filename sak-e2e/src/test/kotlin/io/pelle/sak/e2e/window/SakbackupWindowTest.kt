@@ -629,6 +629,26 @@ class SakbackupWindowTest {
     }
 
     @Test
+    fun `a backup whose expiry was cancelled is done, not cancelled`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                ({
+                  run_backup: async () => ({
+                    filesNew: 2, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0,
+                    expireFailed: { errors: [{ code: 'app.cancelled', message: 'The backup was cancelled.' }] },
+                  }),
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.backUp()
+            assertThat(page.locator("#run-status")).containsText("The backup is done, but deleting the older snapshots was cancelled.")
+            assertThat(page.locator("#run-status")).not().containsText("The backup was cancelled.")
+        }
+    }
+
+    @Test
     fun `a restore that fails in a later part says so with what it skipped until then`() {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
             context.answering("({ restore_backup: async () => { throw window.__sakErrors.restoredPartly; } })")

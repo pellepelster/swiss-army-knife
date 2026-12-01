@@ -32,7 +32,8 @@ mod codes {
         NO_SNAPSHOT = "app.no_snapshot" => Show,
         NOT_IN_PLACE = "app.not_in_place" => Show,
         UNKNOWN_SNAPSHOT = "app.unknown_snapshot" => Show,
-        CANCELLED = "app.cancelled" => Show,
+        /// of an expiry: the backup is done, and the page says so
+        CANCELLED = "app.cancelled" => Act,
         RESTORE_STOPPED = "app.restore_stopped" => Show,
         /// its data: `skipped`, the files it skipped until it failed
         RESTORED_PARTLY = "app.restored_partly" => Act,

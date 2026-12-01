@@ -33,6 +33,7 @@ common:
     not_in_place: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
     locked: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
     expire_failed: "The backup is done, but the older snapshots could not be deleted: %{error}"
+    expire_cancelled: "The backup is done, but deleting the older snapshots was cancelled. Some may already be deleted."
   password:
     differ: "The passwords do not match."
     wrong: "This is not the password of the repository."

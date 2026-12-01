@@ -2378,6 +2378,9 @@ sak_backup:
       expire_failed:
         en: "The backup is done, but the older snapshots could not be deleted: %{error}"
         de: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
+      expire_cancelled:
+        en: "The backup is done, but deleting the older snapshots was cancelled. Some may already be deleted."
+        de: "Das Backup ist fertig, aber das Löschen der älteren Snapshots wurde abgebrochen. Einige sind vielleicht schon gelöscht."
     password:
       differ: { en: "The passwords do not match.", de: "Die Passwörter stimmen nicht überein." }
       wrong:

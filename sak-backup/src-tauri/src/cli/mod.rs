@@ -76,9 +76,16 @@ pub fn run(cli: Cli) -> i32 {
         tell!("{}", failure.message);
         failure.code
     });
-    match signals::stopped() {
-        true => EXIT_STOPPED,
-        false => code,
+    exit_code(signals::stopped(), code)
+}
+
+/// `code`, or `EXIT_STOPPED` for a command that a signal stopped: not for one that did all its work
+/// before it, also a backup that left files out
+fn exit_code(stopped: bool, code: i32) -> i32 {
+    match code {
+        EXIT_OK | EXIT_LEFT_OUT => code,
+        _ if stopped => EXIT_STOPPED,
+        _ => code,
     }
 }
 
@@ -397,9 +404,7 @@ async fn run_plan(
     }
     // the backup is done, the command still fails
     if let Some(error) = summary.expire_failed {
-        return Err(t!("common.run.expire_failed", error = message(&error))
-            .to_string()
-            .into());
+        return Err(run::texts::not_expired(&error, &message(&error)).into());
     }
     // last: what failed above is worse
     if left_out.load(Ordering::SeqCst) {
@@ -694,6 +699,17 @@ mod tests {
         );
     }
     use serde_json::json;
+
+    #[test]
+    fn a_signal_after_the_work_is_no_stopped_command() {
+        for code in [EXIT_OK, EXIT_LEFT_OUT] {
+            assert_eq!(exit_code(true, code), code);
+        }
+        assert_eq!(exit_code(true, EXIT_FAILED), EXIT_STOPPED);
+        for code in [EXIT_OK, EXIT_LEFT_OUT, EXIT_FAILED, EXIT_USAGE] {
+            assert_eq!(exit_code(false, code), code);
+        }
+    }
 
     #[test]
     fn what_the_sak_instance_answers_reaches_the_terminal_without_control_characters() {

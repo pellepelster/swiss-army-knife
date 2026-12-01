@@ -153,6 +153,15 @@ pub(crate) mod texts {
         .to_string()
     }
 
+    /// a backup that is done without its expiry; `said` is the text of `error`
+    pub fn not_expired(error: &super::RunError, said: &str) -> String {
+        match error {
+            super::RunError::Cancelled => t!("common.run.expire_cancelled"),
+            _ => t!("common.run.expire_failed", error = said),
+        }
+        .to_string()
+    }
+
     /// a password to remember that could not be kept
     pub fn not_stored(created: bool, uncertain: bool) -> String {
         let said = match created {
@@ -352,7 +361,8 @@ pub(crate) fn run_restic(
     backup(&runs.begin()?, restic, plan, init, on_event)
 }
 
-/// restic of the backup in `run`, initializing the repository first when `init`
+/// restic of the backup in `run`, initializing the repository first when `init`. Cancelled only when
+/// restic made no snapshot: a cancel that comes after it stops what would follow (`expire`)
 fn backup(
     run: &Run,
     restic: &Restic,
@@ -366,7 +376,7 @@ fn backup(
     let runs = &run.runs;
     let result = run_restic_now(runs, restic, plan, init, on_event);
     *runs.0.child.lock().unwrap() = None;
-    if run.cancelled() {
+    if result.is_err() && run.cancelled() {
         restic.unlock();
         return Err(RunError::Cancelled);
     }
