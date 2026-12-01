@@ -87,7 +87,7 @@ fn the_start_of_an_apply_says_what_is_done_to_the_resource() {
 
 /// a project where only the data volume of the spec is left, of `size` GB in its location, and
 /// nothing else
-async fn only_the_volume(spec: &DeploymentSpec, size: u64) -> wiremock::MockServer {
+pub(crate) async fn only_the_volume(spec: &DeploymentSpec, size: u64) -> wiremock::MockServer {
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, ResponseTemplate};
     let server = wiremock::MockServer::start().await;
@@ -187,32 +187,14 @@ async fn a_destroy_plans_without_refusing_a_volume_smaller_than_today() {
 }
 
 #[tokio::test]
-async fn the_window_fixtures_apply_in_the_order_of_the_registry() {
-    let spec = crate::core::deployments::window_fixtures::spec();
-    let server = only_the_volume(&spec, 16).await;
-    let api = HetznerApi::with_base_url("token", &server.uri()).with_retry(
-        sak_cloud::hetzner::api::Backoff::new(
-            1,
-            std::time::Duration::ZERO,
-            std::time::Duration::ZERO,
-        ),
-    );
-    let runtime = crate::core::deployments::model::provider(Arc::new(api));
-    let diffs = spec.registry(&runtime).unwrap().diff_all().await.unwrap();
-    let applied: Vec<String> = diffs
-        .iter()
-        .map(|diff| diff.resource.log_text.clone())
-        .collect();
-    let fixtures: Vec<String> = crate::core::deployments::window_fixtures::resources(&spec)
-        .iter()
-        .map(|resource| resource.log_text.clone())
-        .collect();
-    assert_eq!(fixtures, applied);
-}
-
-#[tokio::test]
 async fn the_plan_of_a_destroy_shows_a_second_server_it_leaves() {
-    let spec = crate::core::deployments::window_fixtures::spec();
+    let spec = DeploymentSpec::new(
+        "example1",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE+u0dEVRZDzzp4E1teCqF49r8ig3YEk8eaPqNWfDcPb example1",
+        Location::nbg1,
+        ServerType::cx23,
+    )
+    .unwrap();
     let server = only_the_volume(&spec, 16).await;
     let api = HetznerApi::with_base_url("token", &server.uri()).with_retry(
         sak_cloud::hetzner::api::Backoff::new(

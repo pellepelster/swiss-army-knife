@@ -151,6 +151,7 @@ common:
     missing: "fehlt"
     has_changes: "hat Änderungen"
   plan:
+    second: "doppelt"
     left_out: "doppelt bei der SAK-Instanz vorhanden, sakadmin ändert daran nichts; lösche, was du nicht brauchst"
     intro: "SAK-Instanz erstellen"
     intro_deploy: "SAK-Instanz erneut ausrollen"

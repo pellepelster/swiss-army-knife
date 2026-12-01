@@ -8,7 +8,7 @@ mod image;
 mod provider_tokens;
 
 pub use provider_tokens::ProviderTokensCheck;
-pub use sak_desktop_shared::checks::{CheckItem, CheckResult, Progress};
+pub use sak_desktop_shared::checks::{CheckResult, Progress};
 
 use crate::core::providers::ProviderType;
 use serde::Serialize;

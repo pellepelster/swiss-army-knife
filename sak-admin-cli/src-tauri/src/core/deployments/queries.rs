@@ -1,6 +1,23 @@
 //! what is read of the deployments: the list, the settings, the server and the root domains
 
-use super::*;
+use super::DeploymentResponse;
+use super::detect::{Detected, LocalSettings, completed_from};
+use super::dns::{RootDomainResponse, root_domain_response};
+use super::input::{DeploymentRequest, checked_name};
+use super::manager::{DeploymentManager, failed};
+use super::password::{Endpoint, deployment_settings_of, endpoint, verify_password};
+use super::plan::PlanResponse;
+use super::prepare::hetzner_api;
+use crate::core::container::ContainerRuntime;
+use crate::core::deployments::model::{
+    DiscoveredDeployment, UserMode, discover, root_domains, state,
+};
+use crate::core::error::SakadminError;
+use crate::core::providers::ProviderType;
+use rust_i18n::t;
+use sak_cloud::hetzner::api::{HetznerApi, Location};
+use sak_cloud::hetzner::dns_record::first_address;
+use std::sync::Arc;
 
 impl DeploymentManager {
     /// the deployments at every provider with a token, by provider and name

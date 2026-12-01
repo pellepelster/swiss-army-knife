@@ -5,12 +5,21 @@
 //! window_fixtures -- --ignored`); it writes `SAK_WINDOW_FIXTURES` (default
 //! `build/ui-fixtures/window.json`)
 
-use super::*;
-use crate::core::checks::{CheckEvent, CheckItem, Next};
-use crate::core::deployments::model::{DeploymentStatus, ResourceState, RootDomain};
+use crate::core::checks::{CheckEvent, Next};
+use crate::core::deployments::model::{
+    DeploymentSpec, DeploymentStatus, DnsMode, ResourceKind, ResourceState, RootDomain,
+};
+use crate::core::deployments::*;
 use crate::core::providers::ProviderTokens;
+use crate::core::providers::ProviderType;
+use rust_i18n::t;
 use sak_cloud::api::Resource;
+use sak_cloud::api::{Applied, DiffStatus};
+use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
+use sak_desktop_shared::checks::CheckItem;
+use serde::Serialize;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 const NAME: &str = "family";
 const ROOT_DOMAIN: &str = "krawallbu.de";
@@ -95,8 +104,8 @@ fn settings() -> Detected {
 }
 
 /// the resources of the spec in the order the registry applies them
-/// (`tests::the_window_fixtures_apply_in_the_order_of_the_registry`)
-pub(super) fn resources(spec: &DeploymentSpec) -> Vec<sak_cloud::api::ResourceRef> {
+/// (`the_window_fixtures_apply_in_the_order_of_the_registry`)
+fn resources(spec: &DeploymentSpec) -> Vec<sak_cloud::api::ResourceRef> {
     let mut resources = vec![
         spec.ssh_key().resource_ref(),
         spec.data_volume().resource_ref(),
@@ -497,7 +506,7 @@ fn window_fixtures() {
         },
         // a plan that replaces the server, which a test serves instead of the one of the create
         // (SakadminPlanTest); the bridge reads `answers` and `channels` only
-        "errors": crate::gui::window_errors(),
+        "errors": super::errors::window_fixtures(),
         "replacingPlan": checked(replacing(&spec), 3),
         // the checks whose resource status is not what a deploy changes (SakadminPlanTest)
         "oldRecordPlan": checked(up_to_date_with(&spec, old_record()), 4),
@@ -517,4 +526,28 @@ fn window_fixtures() {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, serde_json::to_string_pretty(&fixtures).unwrap()).unwrap();
     println!("wrote {}", path.display());
+}
+
+#[tokio::test]
+async fn the_window_fixtures_apply_in_the_order_of_the_registry() {
+    let spec = spec();
+    let server = crate::core::deployments::tests::plan::only_the_volume(&spec, 16).await;
+    let api = HetznerApi::with_base_url("token", &server.uri()).with_retry(
+        sak_cloud::hetzner::api::Backoff::new(
+            1,
+            std::time::Duration::ZERO,
+            std::time::Duration::ZERO,
+        ),
+    );
+    let runtime = crate::core::deployments::model::provider(Arc::new(api));
+    let diffs = spec.registry(&runtime).unwrap().diff_all().await.unwrap();
+    let applied: Vec<String> = diffs
+        .iter()
+        .map(|diff| diff.resource.log_text.clone())
+        .collect();
+    let fixtures: Vec<String> = resources(&spec)
+        .iter()
+        .map(|resource| resource.log_text.clone())
+        .collect();
+    assert_eq!(fixtures, applied);
 }

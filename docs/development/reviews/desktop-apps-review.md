@@ -120,18 +120,13 @@ gets `login.js` and all `ui.login.*` texts.
 
 Fix: a feature `sign-in` that sakbackup enables, with the packages of the keychain behind it.
 
-#### `DA-96` Modules of sakadmin that know too much (read)
+#### `DA-96` Checks and row menus of sakadmin (read)
 
-- `core/deployments` and `core/ansible_roles`, `core/provision` use each other. Each file of `deployments` has
-  `use super::*`, so its nine files are one namespace.
-- `core/deployments/window_fixtures.rs` (521 lines) makes the answers of the window, in core. `left_out` of
-  `model/state.rs` has english texts that the plan has as a text key.
 - Each project command runs all checks: `list`, `config show` and `ssh-config` pull two images and create a key at
   Hetzner, and fail without docker. This is documented, so it needs a decision.
-- The lists of the window have no row menu, and a token cannot be removed (`UX-12`); a cancel of the config form
-  goes to the list and forgets the password.
-
-Fix: the events and `Smtp` in a module both sides import; the fixtures next to the gui.
+- The lists of the window have no row menu, and a token cannot be removed (`UX-12`). The rule wants the question of a
+  delete inline in the row, the lists of sakbackup ask in a dialog, and a destroy needs the password and has a form
+  (`SAKADMIN-15`): this needs a decision.
 
 ### Duplication and simplification
 
@@ -148,7 +143,6 @@ Fix: the events and `Smtp` in a module both sides import; the fixtures next to t
 - `row()` (`ui/run.js`) and `resource()` (`ui/deployments.js`) build the same element.
 - The password and the token of the command line and the text of `backend.env` are a `String` that is not wiped;
   the window wipes them.
-- Two imports that are not used: `core::backup` in `cli/mod.rs`, `CheckItem` in `core/checks/mod.rs`.
 
 #### `DA-98` sak-cloud (read)
 

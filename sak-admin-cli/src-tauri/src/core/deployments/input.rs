@@ -1,7 +1,13 @@
 //! what a create, deploy or destroy is asked with: the deployment, its users and mail server, the
 //! values of the environment, and their checks
 
-use super::*;
+use super::plan::key;
+use crate::core::deployments::model::{DnsMode, MAX_NAME_LEN, check_name};
+use crate::core::error::{ErrorKind, SakadminError};
+use crate::core::smtp::Smtp;
+use rust_i18n::t;
+use sak_cloud::hetzner::api::{Location, ServerType};
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 /// the values the environment proposes for a new deployment. No Debug: it holds passwords
@@ -57,104 +63,6 @@ pub fn acme_trust(ca: AcmeCa) -> crate::core::config::Trust {
         AcmeCa::Production => crate::core::config::Trust::Public,
         AcmeCa::Staging => crate::core::config::Trust::LetsEncryptStaging,
     }
-}
-
-/// the longest host name and e-mail address that dns and smtp allow; the page has the same limits
-pub const MAX_HOST_LEN: usize = 253;
-pub const MAX_ADDRESS_LEN: usize = 254;
-
-/// the defaults of the backend
-pub const DEFAULT_SMTP_PORT: u16 = 587;
-pub const DEFAULT_SMTP_STARTTLS: bool = true;
-
-/// the mail server the backend sends its login links with. No Debug: it holds a password;
-/// Serialize only for the encrypted settings of `local`
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Smtp {
-    pub host: String,
-    pub port: u16,
-    #[serde(default)]
-    pub username: String,
-    #[serde(default)]
-    pub password: String,
-    #[serde(default = "default_starttls")]
-    pub starttls: bool,
-    /// the sender of the mails, empty for noreply@<root domain> (`sender`); none in the settings
-    /// an older sakadmin kept
-    #[serde(default)]
-    pub from: String,
-}
-
-fn default_starttls() -> bool {
-    DEFAULT_SMTP_STARTTLS
-}
-
-impl Smtp {
-    pub fn sender(&self, root_domain: &str) -> String {
-        match self.from.trim() {
-            "" => default_sender(root_domain),
-            from => from.to_string(),
-        }
-    }
-}
-
-pub fn default_sender(root_domain: &str) -> String {
-    format!("noreply@{}", root_domain.trim())
-}
-
-/// no line break in a value: `backend.env` has one line for each value
-pub(crate) fn check_smtp(smtp: &Smtp) -> Result<(), SakadminError> {
-    let host = smtp.host.trim();
-    if host.is_empty() || host.len() > MAX_HOST_LEN || host.contains(char::is_whitespace) {
-        return Err(
-            SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
-                .with_hint(Hint::SmtpHost),
-        );
-    }
-    if smtp.port == 0 {
-        return Err(t!("common.deployments.invalid_smtp_port")
-            .to_string()
-            .into());
-    }
-    if [smtp.username.as_str(), smtp.password.as_str()]
-        .iter()
-        .any(|value| value.contains(['\n', '\r']))
-    {
-        return Err(t!("common.deployments.invalid_smtp_value")
-            .to_string()
-            .into());
-    }
-    let from = smtp.from.trim();
-    if !from.is_empty() && !is_address(from) {
-        return Err(SakadminError::from(
-            t!("common.deployments.invalid_smtp_from", from = from).to_string(),
-        )
-        .with_hint(Hint::SmtpFrom));
-    }
-    Ok(())
-}
-
-/// whether `address` is an e-mail address as a deployment needs it; nothing that breaks a line of
-/// `backend.env` or of yaml
-pub fn is_address(address: &str) -> bool {
-    if address.trim().len() > MAX_ADDRESS_LEN {
-        return false;
-    }
-    let mut parts = address.trim().split('@');
-    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
-        return false;
-    };
-    !local.is_empty()
-        && local
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c))
-        && domain.contains('.')
-        && !domain.starts_with(['.', '-'])
-        && !domain.ends_with(['.', '-'])
-        && domain
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
 }
 
 /// `true` or `false` (also `1`/`0`, `yes`/`no`, `on`/`off`) of a variable or an argument

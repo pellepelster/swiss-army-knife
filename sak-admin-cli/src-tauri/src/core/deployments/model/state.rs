@@ -172,11 +172,8 @@ fn left_out(deployment: &DiscoveredDeployment) -> Vec<ResourceState> {
             kind: left_out.kind,
             name: left_out.name.clone(),
             status: Some(DiffStatus::Duplicate),
-            changes: vec![format!(
-                "{} is a second one of the deployment, a deploy leaves it alone",
-                left_out.name
-            )],
-            detail: Some("duplicate".to_string()),
+            changes: vec![rust_i18n::t!("common.plan.left_out").to_string()],
+            detail: Some(rust_i18n::t!("common.plan.second").to_string()),
         })
         .collect()
 }

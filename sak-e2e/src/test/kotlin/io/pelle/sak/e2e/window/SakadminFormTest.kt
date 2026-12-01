@@ -260,9 +260,24 @@ class SakadminFormTest {
                 page.locator("#create-root-domain").selectOption("a.example")
                 val follows = sender == "noreply@b.example"
                 assertThat(page.locator("#create-smtp-from")).hasValue(if (follows) "noreply@a.example" else sender)
+                // cancel goes back to the page of the deployment, which still has its password
+                for (button in listOf("#deployment-edit-config", "#deployment-destroy")) {
+                    page.locator("#create-cancel").click()
+                    assertThat(page.locator("#view-deployment")).isVisible()
+                    assertThat(page.locator("#view-create")).isHidden()
+                    assertThat(page.locator("#deployment-edit-config")).isEnabled()
+                    page.locator(button).click()
+                    assertThat(page.locator("#view-create")).isVisible()
+                    assertThat(page.locator("#create-name")).hasValue("family")
+                    assertThat(page.locator("#create-password")).hasValue("correct horse battery staple")
+                }
                 page.locator("#create-cancel").click()
+                page.locator("#deployment-back").click()
 
-                // nothing of it stays in the form of a new one
+                // nothing of it stays in the form of a new one, whose cancel goes to the list
+                page.create()
+                page.locator("#create-cancel").click()
+                assertThat(page.locator("#view-deployments")).isVisible()
                 page.create()
                 assertThat(page.locator("#create-source")).isHidden()
                 assertThat(page.locator("#create-name")).hasValue("")

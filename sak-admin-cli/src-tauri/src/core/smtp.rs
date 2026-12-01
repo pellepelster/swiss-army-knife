@@ -1,17 +1,116 @@
-//! the test e-mail of a mail server before a deploy, sent from this machine as the backend will
+//! the mail server of a deployment, its checks, and its test e-mail before a deploy, sent from this machine as the backend will
 //! send its login links: from its sender (noreply@<root domain> unless another is given), with
 //! starttls or else implicit tls (never plain text, as `provision` configures the backend), logged
 //! in when there is a user
 
-use crate::core::deployments::{Smtp, check_smtp, is_address};
 use crate::core::error::SakadminError;
+use crate::core::i18n::Hint;
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use rust_i18n::t;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
+
+/// the longest host name and e-mail address that dns and smtp allow; the page has the same limits
+pub const MAX_HOST_LEN: usize = 253;
+pub const MAX_ADDRESS_LEN: usize = 254;
+
+/// the defaults of the backend
+pub const DEFAULT_SMTP_PORT: u16 = 587;
+pub const DEFAULT_SMTP_STARTTLS: bool = true;
+
+/// the mail server the backend sends its login links with. No Debug: it holds a password;
+/// Serialize only for the encrypted settings of `local`
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Smtp {
+    pub host: String,
+    pub port: u16,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default = "default_starttls")]
+    pub starttls: bool,
+    /// the sender of the mails, empty for noreply@<root domain> (`sender`); none in the settings
+    /// an older sakadmin kept
+    #[serde(default)]
+    pub from: String,
+}
+
+fn default_starttls() -> bool {
+    DEFAULT_SMTP_STARTTLS
+}
+
+impl Smtp {
+    pub fn sender(&self, root_domain: &str) -> String {
+        match self.from.trim() {
+            "" => default_sender(root_domain),
+            from => from.to_string(),
+        }
+    }
+}
+
+pub fn default_sender(root_domain: &str) -> String {
+    format!("noreply@{}", root_domain.trim())
+}
+
+/// no line break in a value: `backend.env` has one line for each value
+pub(crate) fn check_smtp(smtp: &Smtp) -> Result<(), SakadminError> {
+    let host = smtp.host.trim();
+    if host.is_empty() || host.len() > MAX_HOST_LEN || host.contains(char::is_whitespace) {
+        return Err(
+            SakadminError::from(t!("common.deployments.invalid_smtp_host").to_string())
+                .with_hint(Hint::SmtpHost),
+        );
+    }
+    if smtp.port == 0 {
+        return Err(t!("common.deployments.invalid_smtp_port")
+            .to_string()
+            .into());
+    }
+    if [smtp.username.as_str(), smtp.password.as_str()]
+        .iter()
+        .any(|value| value.contains(['\n', '\r']))
+    {
+        return Err(t!("common.deployments.invalid_smtp_value")
+            .to_string()
+            .into());
+    }
+    let from = smtp.from.trim();
+    if !from.is_empty() && !is_address(from) {
+        return Err(SakadminError::from(
+            t!("common.deployments.invalid_smtp_from", from = from).to_string(),
+        )
+        .with_hint(Hint::SmtpFrom));
+    }
+    Ok(())
+}
+
+/// whether `address` is an e-mail address as a deployment needs it; nothing that breaks a line of
+/// `backend.env` or of yaml
+pub fn is_address(address: &str) -> bool {
+    if address.trim().len() > MAX_ADDRESS_LEN {
+        return false;
+    }
+    let mut parts = address.trim().split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !local.is_empty()
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c))
+        && domain.contains('.')
+        && !domain.starts_with(['.', '-'])
+        && !domain.ends_with(['.', '-'])
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+}
 
 /// how long the mail server has for each answer
 pub const TIMEOUT: Duration = Duration::from_secs(10);

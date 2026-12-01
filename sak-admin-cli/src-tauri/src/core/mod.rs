@@ -7,6 +7,7 @@ pub mod cleanup;
 pub mod config;
 pub mod container;
 pub mod deployments;
+pub mod dns_mode;
 pub mod encoding;
 pub mod error;
 pub mod events;
@@ -16,6 +17,7 @@ pub mod instances;
 pub mod keys;
 pub mod local;
 pub mod maintenance;
+pub mod progress;
 pub mod providers;
 pub mod provision;
 pub mod roles;
@@ -56,6 +58,46 @@ pub fn image_tag() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// what the deployments are made of does not know them: they use it, never the other way
+    #[test]
+    fn what_the_deployments_use_does_not_know_them() {
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
+        for module in [
+            "ansible_roles",
+            "dns_mode",
+            "events",
+            "progress",
+            "provision",
+            "roles",
+            "runs",
+            "smtp",
+            "ssh",
+        ] {
+            for file in [format!("{module}.rs"), format!("{module}/tests.rs")] {
+                let source = match std::fs::read_to_string(core.join(&file)) {
+                    Ok(source) => source,
+                    Err(_) if file.ends_with("tests.rs") => continue,
+                    Err(error) => panic!("{file}: {error}"),
+                };
+                assert!(!source.contains("core::deployments"), "{file}");
+            }
+        }
+    }
+
+    /// each file of the deployments says what it uses
+    #[test]
+    fn no_file_of_the_deployments_takes_all_of_another() {
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
+        for entry in std::fs::read_dir(core.join("deployments")).unwrap() {
+            let path = entry.unwrap().path();
+            let tests = path.file_name().is_some_and(|name| name == "tests.rs");
+            if path.extension().is_some_and(|extension| extension == "rs") && !tests {
+                let source = std::fs::read_to_string(&path).unwrap();
+                assert!(!source.contains("use super::*;"), "{}", path.display());
+            }
+        }
+    }
+
     /// the boundary: the shared code names neither the window nor the command line
     #[test]
     fn core_knows_neither_tauri_nor_clap() {

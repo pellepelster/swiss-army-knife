@@ -10,7 +10,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 // the page of the sakadmin ui (sak-admin-cli/ui) and the answers of rust for it, the fixtures that
-// `cargo test window_fixtures -- --ignored` writes (core/deployments/window_fixtures.rs)
+// `cargo test window_fixtures -- --ignored` writes (gui/window_fixtures.rs)
 private val UI: Path = Paths.get(System.getProperty("sak.e2e.window.ui") ?: "../sak-admin-cli/ui").toAbsolutePath().normalize()
 private val FIXTURES: Path = Paths.get(System.getProperty("sak.e2e.window.fixtures") ?: "../build/ui-fixtures/window.json")
 

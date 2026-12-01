@@ -10,47 +10,24 @@ pub mod model;
 mod password;
 mod plan;
 mod prepare;
-mod progress;
 mod queries;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use crate::core::ansible_roles::{AnsibleRoles, AnsibleRolesProvisioner, is_provisioning};
-use crate::core::config::with_causes;
-use crate::core::container::ContainerRuntime;
 use crate::core::deployments::model::{
-    DataVolume, DeploymentRecord, DeploymentSpec, DeploymentState, DeploymentStatus,
-    DiscoveredDeployment, DnsMode, MAX_NAME_LEN, ResourceKind, ResourceState, RootDomain,
-    RootDomainConflict, check_name, deployment_records, discover, foreign_records, remove_records,
-    root_domains, set_server_labels, stale_records, state,
+    DeploymentState, DeploymentStatus, DiscoveredDeployment, DnsMode, ResourceState,
 };
-use crate::core::deployments::model::{PASSWORD_HASH_LABEL, VERSION_LABEL};
-use crate::core::error::{ErrorKind, SakadminError};
-use crate::core::events::{AnsibleEvent, task_name};
-use crate::core::i18n::Hint;
-use crate::core::keys::DerivedKey;
+pub use crate::core::progress::{DeploymentEvent, TaskOutcome};
 use crate::core::providers::{ProviderType, ProviderTypeResponse};
-use crate::core::provision::ProvisionRun;
+pub use crate::core::smtp::{DEFAULT_SMTP_PORT, DEFAULT_SMTP_STARTTLS, Smtp};
 pub use detect::*;
 pub use dns::*;
 pub use input::*;
 pub use manager::*;
-pub use password::*;
 pub use plan::*;
-pub use prepare::*;
-pub use progress::*;
 pub use queries::*;
-use rust_i18n::t;
-use sak_cloud::api::{Applied, ApplyEvent, DiffStatus, ResourceDiff};
-use sak_cloud::api::{Lookup, Resource};
-use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
-use sak_cloud::hetzner::dns_record::{HetznerDnsRecordLookup, first_address};
-use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
-use sak_cloud::providers::hetzner::HetznerProviderRuntime;
-use serde::{Deserialize, Serialize};
-use std::fmt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use sak_cloud::hetzner::api::Location;
+use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +66,3 @@ impl DeploymentResponse {
         }
     }
 }
-
-#[cfg(test)]
-mod window_fixtures;

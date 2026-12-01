@@ -34,7 +34,7 @@ mise run docs:video         # the tours of the apps and of the sakadmin ui, as .
   show.
 - The sakadmin ui (`sak-admin-cli/ui`) runs without tauri and without a cloud project: Playwright serves its files, and a
   fake `window.__TAURI__` answers its commands as for a create of `example1` on `krawallbu.de` in domain mode. A
-  rust test writes these answers from the real types and texts (`core/deployments/window_fixtures.rs`,
+  rust test writes these answers from the real types and texts (`gui/window_fixtures.rs`,
   `mise run docs:window`). It is shown at its own size, 736×686.
 
 ## Integration tests

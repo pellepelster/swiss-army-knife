@@ -5,6 +5,7 @@
 import { dnsMode, listRootDomains, showRootDomain } from './create-domain.js';
 import { hasMailServer, mailServer, requireMailServer, resetMailServer, showDefaultSender, showSmtpTest } from './create-mail.js';
 import { prefill, resetSource } from './create-prefill.js';
+import { openedDeployment } from './password.js';
 import { intentText, runDestroy, showPlan } from './run.js';
 import { errorText } from './shared/errors.js';
 import { invoke, navigate, setBusy, setFailure, setStatus, show, text } from './shared/views.js';
@@ -243,7 +244,7 @@ form.addEventListener('submit', async (event) => {
     const deployment = newDeployment();
     const plan = await invoke('plan_deployment', { deployment });
     setStatus(status, '');
-    showPlan(plan, deployment, backToDeployments);
+    showPlan(plan, deployment, back);
   } catch (error) {
     setFailure(status, errorText(error));
   } finally {
@@ -251,10 +252,13 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-// cancel of the form or of the plan of a new deployment
-async function backToDeployments() {
+// cancel of the form or of its plan: back to where it was opened, the page of the opened deployment,
+// with its password, or the list
+async function back() {
+  const deployment = existing;
   resetForm();
-  await navigate('deployments');
+  if (deployment && openedDeployment()) await navigate('deployment', deployment);
+  else await navigate('deployments');
 }
 
 function resetForm() {
@@ -278,4 +282,4 @@ function resetForm() {
   resetMailServer();
 }
 
-document.getElementById('create-cancel').addEventListener('click', backToDeployments);
+document.getElementById('create-cancel').addEventListener('click', back);

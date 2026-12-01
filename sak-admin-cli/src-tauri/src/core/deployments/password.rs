@@ -1,6 +1,11 @@
 //! the password of a deployment proven against its resources, and the endpoint of its backend
 
-use super::*;
+use super::input::acme_trust;
+use super::queries::local_settings;
+use crate::core::deployments::model::{DiscoveredDeployment, PASSWORD_HASH_LABEL};
+use crate::core::error::SakadminError;
+use crate::core::i18n::Hint;
+use rust_i18n::t;
 
 /// checks the password before anything changes: every hash label on the resources must match;
 /// only when none has one, against the public client key (`check_password`)

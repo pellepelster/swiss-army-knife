@@ -27,7 +27,7 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45 * 60)
 pub struct ProvisionRun {
     /// the name of the deployment: the host in the inventory and `sak_name`
     pub name: String,
-    pub dns_mode: crate::core::deployments::model::DnsMode,
+    pub dns_mode: crate::core::dns_mode::DnsMode,
     pub root_domain: String,
     /// `sak_api_public_key`: the public half of the api key sakadmin signs with, 32 bytes as base64
     pub api_public_key: String,
@@ -38,7 +38,7 @@ pub struct ProvisionRun {
     /// `sak_admin_email`, empty without one and for single user
     pub admin_email: String,
     /// none for the password login only
-    pub smtp: Option<crate::core::deployments::Smtp>,
+    pub smtp: Option<crate::core::smtp::Smtp>,
     /// `SAK_ADMIN_PASSWORD_HASH` of `backend.env`, the argon2id hash of the admin password
     pub admin_password_hash: String,
     /// `sak_acme_ca`: the acme directory caddy gets the certificates from, none for its default

@@ -1,7 +1,14 @@
 //! the plan of a create, deploy or destroy as the window and the command line show it: each
 //! resource, its status, what the plan does to it and what the apply does when it starts
 
-use super::*;
+use super::input::Intent;
+use crate::core::ansible_roles::is_provisioning;
+use crate::core::deployments::model::ResourceKind;
+use crate::core::error::SakadminError;
+use rust_i18n::t;
+use sak_cloud::api::{Applied, DiffStatus, Lookup, ResourceDiff};
+use sak_cloud::hetzner::dns_record::HetznerDnsRecordLookup;
+use serde::Serialize;
 
 /// each resource of a plan with its status and its changes
 pub type Seen = Vec<(String, DiffStatus, Vec<String>)>;
@@ -148,7 +155,7 @@ impl PlannedResource {
     }
 
     /// the row of a dns record that the apply removes
-    pub(super) fn of_stale_record(record: &HetznerDnsRecordLookup, intent: Intent) -> Self {
+    pub(crate) fn of_stale_record(record: &HetznerDnsRecordLookup, intent: Intent) -> Self {
         PlannedResource {
             action: action(intent, DiffStatus::UpToDate, false, false, true),
             working: working(intent, DiffStatus::UpToDate, false, true),
@@ -162,7 +169,7 @@ impl PlannedResource {
     }
 
     /// the row of a duplicate the deployment does not use: a deploy and a destroy leave it
-    pub(super) fn of_left_out(
+    pub(crate) fn of_left_out(
         left_out: &crate::core::deployments::model::LeftOut,
         intent: Intent,
     ) -> Self {
@@ -288,7 +295,7 @@ impl Working {
 }
 
 /// a resource replaced reads as created
-pub(super) fn applied_key(applied: Applied) -> &'static str {
+pub(crate) fn applied_key(applied: Applied) -> &'static str {
     match applied {
         Applied::Created | Applied::Recreated => "common.done.created",
         Applied::Updated => "common.done.updated",
@@ -314,7 +321,7 @@ pub(crate) fn key<T: Serialize>(value: &T) -> String {
 
 /// a stale dns record (`remove`) goes; a destroy keeps the data volume (`keep`) and removes the
 /// rest; a create or deploy creates what is missing or must be recreated, updates what changed
-pub(super) fn action(
+pub(crate) fn action(
     intent: Intent,
     status: DiffStatus,
     recreate: bool,
@@ -334,7 +341,7 @@ pub(super) fn action(
 }
 
 /// what the apply does to a resource when it starts
-pub(super) fn working(intent: Intent, status: DiffStatus, recreate: bool, remove: bool) -> Working {
+pub(crate) fn working(intent: Intent, status: DiffStatus, recreate: bool, remove: bool) -> Working {
     match (intent, status) {
         _ if remove => Working::Destroy,
         (Intent::Destroy, _) => Working::Destroy,

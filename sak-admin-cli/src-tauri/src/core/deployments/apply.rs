@@ -1,6 +1,22 @@
 //! the plan of a prepared deployment and its apply
 
-use super::*;
+use super::detect::LocalSettings;
+use super::input::{DeploymentRequest, acme_trust};
+use super::manager::{DeploymentManager, cloud_failure, failed};
+use super::plan::{PlanResponse, PlannedResource, applied_key, destroyed_key};
+use super::prepare::{Prepared, Provisioning, Purpose, Users};
+use crate::core::ansible_roles::{AnsibleRolesProvisioner, is_provisioning};
+use crate::core::container::ContainerRuntime;
+use crate::core::deployments::model::{
+    DataVolume, VERSION_LABEL, remove_records, set_server_labels,
+};
+use crate::core::error::SakadminError;
+use crate::core::progress::DeploymentEvent;
+use crate::core::providers::ProviderType;
+use rust_i18n::t;
+use sak_cloud::api::{Applied, ApplyEvent, Lookup, ResourceDiff};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// a prepared deployment with its plan: the apply applies its diffs, so the markers of the server
 /// are read once for both. A destroy applies no diffs, it removes what it finds

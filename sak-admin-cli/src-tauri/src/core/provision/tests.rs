@@ -4,7 +4,7 @@ use crate::core::keys::{derive_host_key, derive_key};
 pub(crate) fn run() -> ProvisionRun {
     ProvisionRun {
         name: "alpha".to_string(),
-        dns_mode: crate::core::deployments::model::DnsMode::Domain,
+        dns_mode: crate::core::dns_mode::DnsMode::Domain,
         root_domain: "pelle.io".to_string(),
         api_public_key: "PUBLIC+KEY/=".to_string(),
         target: SshTarget {
@@ -15,7 +15,7 @@ pub(crate) fn run() -> ProvisionRun {
         },
         storage_device: "/dev/disk/by-id/scsi-0HC_Volume_1".to_string(),
         admin_email: "admin@example.org".to_string(),
-        smtp: Some(crate::core::deployments::Smtp {
+        smtp: Some(crate::core::smtp::Smtp {
             host: "smtp.example.org".to_string(),
             port: 465,
             username: "user".to_string(),

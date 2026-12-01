@@ -1,6 +1,11 @@
 //! the root domains a deployment can use, and the dns mode it is deployed in
 
-use super::*;
+use super::input::Intent;
+use crate::core::deployments::model::{DnsMode, RootDomain, RootDomainConflict};
+use crate::core::error::{ErrorKind, SakadminError};
+use crate::core::i18n::Hint;
+use rust_i18n::t;
+use serde::Serialize;
 
 /// a dns zone of the project as a root domain, with the dns modes the deployment can use it in
 /// (none when another deployment manages it in domain mode)
@@ -13,7 +18,7 @@ pub struct RootDomainResponse {
     pub(crate) note: Option<String>,
 }
 
-pub(super) fn root_domain_response(domain: &RootDomain, name: &str) -> RootDomainResponse {
+pub(crate) fn root_domain_response(domain: &RootDomain, name: &str) -> RootDomainResponse {
     let note = DnsMode::ALL
         .into_iter()
         .find_map(|mode| domain.check(name, mode).err())

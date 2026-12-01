@@ -5,11 +5,31 @@ mod detect;
 mod dns;
 mod input;
 mod password;
-mod plan;
+pub(crate) mod plan;
 mod prepare;
 
+use super::password::*;
+use super::prepare::*;
 use super::*;
+use crate::core::ansible_roles::AnsibleRolesProvisioner;
+use crate::core::container::ContainerRuntime;
+use crate::core::deployments::model::PASSWORD_HASH_LABEL;
+use crate::core::deployments::model::{
+    DeploymentSpec, DiscoveredDeployment, DnsMode, MAX_NAME_LEN, ResourceKind, RootDomain,
+};
+use crate::core::error::{ErrorKind, SakadminError};
+use crate::core::events::AnsibleEvent;
+use crate::core::i18n::Hint;
+use crate::core::progress::task_event;
+use crate::core::providers::ProviderType;
+use crate::core::smtp::{MAX_ADDRESS_LEN, MAX_HOST_LEN, check_smtp};
+use crate::core::smtp::{default_sender, is_address};
+use rust_i18n::t;
+use sak_cloud::api::DiffStatus;
+use sak_cloud::api::Resource;
+use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
 use sak_cloud::hetzner::labels::HetznerLabels;
+use std::sync::Arc;
 
 /// a deployment of `alpha` whose server carries the password hash of `password`, and whose dns
 /// records are in the zone of `domain` in its dns mode

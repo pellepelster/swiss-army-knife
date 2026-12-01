@@ -1,7 +1,30 @@
 //! a deployment made ready for its plan: the request checked, the keys derived, the resources
 //! laid out
 
-use super::*;
+use super::dns::{check_root_domain, resolve_dns};
+use super::input::{
+    DeploymentRequest, Intent, MIN_PASSWORD_CHARS, acme_directory, checked_name, server_type_of,
+};
+use super::manager::{DeploymentManager, failed};
+use super::password::{check_password, verify_password};
+use crate::core::ansible_roles::{AnsibleRoles, AnsibleRolesProvisioner};
+use crate::core::deployments::model::{
+    AcmeCa, DeploymentRecord, DeploymentSpec, DiscoveredDeployment, DnsMode, PASSWORD_HASH_LABEL,
+    RootDomain, UserMode, deployment_records, discover, foreign_records, stale_records,
+};
+use crate::core::error::{ErrorKind, SakadminError};
+use crate::core::i18n::Hint;
+use crate::core::keys::DerivedKey;
+use crate::core::providers::ProviderType;
+use crate::core::provision::ProvisionRun;
+use crate::core::smtp::{Smtp, check_smtp, is_address};
+use rust_i18n::t;
+use sak_cloud::api::Resource;
+use sak_cloud::hetzner::api::{HetznerApi, Location, ServerType};
+use sak_cloud::hetzner::dns_record::HetznerDnsRecordLookup;
+use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
+use sak_cloud::providers::hetzner::HetznerProviderRuntime;
+use std::sync::Arc;
 
 /// the cloud-init of the server: it installs the derived host key, and no other, before sshd
 /// first starts, so sakadmin verifies the first connection against it

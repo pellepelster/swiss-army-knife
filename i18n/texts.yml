@@ -1095,6 +1095,7 @@ admin_cli:
       missing: { en: "missing", de: "fehlt" }
       has_changes: { en: "has changes", de: "hat Änderungen" }
     plan:
+      second: { en: "a second one", de: "doppelt" }
       left_out:
         en: "a second one of the SAK instance, sakadmin leaves it as it is; delete it if it is not needed"
         de: "doppelt bei der SAK-Instanz vorhanden, sakadmin ändert daran nichts; lösche, was du nicht brauchst"

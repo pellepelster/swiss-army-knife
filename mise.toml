@@ -697,7 +697,7 @@ depends = ["frontend:install"]
 dir = "{{config_root}}/sak-frontend"
 run = "npx ng serve"
 
-# the data the sakadmin ui shows in its screenshots and video (src/core/deployments/window_fixtures.rs)
+# the data the sakadmin ui shows in its screenshots and video (src/gui/window_fixtures.rs)
 # the window of sakbackup in chromium (sak-e2e, SakbackupWindowTest): its files with the answers of
 # rust as gui/window_fixtures.rs writes them
 [tasks."backup:test:window"]

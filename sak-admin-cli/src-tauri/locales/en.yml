@@ -151,6 +151,7 @@ common:
     missing: "missing"
     has_changes: "has changes"
   plan:
+    second: "a second one"
     left_out: "a second one of the SAK instance, sakadmin leaves it as it is; delete it if it is not needed"
     intro: "Create the SAK instance"
     intro_deploy: "Redeploy the SAK instance"

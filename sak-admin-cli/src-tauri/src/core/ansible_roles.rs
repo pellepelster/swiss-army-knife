@@ -6,7 +6,7 @@
 //! the server. sakadmin declares it, sak-cloud does not know ansible
 
 use crate::core::container::ContainerRuntime;
-use crate::core::deployments::DeploymentEvent;
+use crate::core::progress::{DeploymentEvent, task_event};
 use crate::core::provision::{ProvisionFailure, ProvisionManager, ProvisionOutput, ProvisionRun};
 use crate::core::roles;
 use crate::core::ssh::{SSH_FAILED, SshTarget, Stream, limited, run_streaming};
@@ -251,7 +251,7 @@ impl Provisioner<AnsibleRoles> for AnsibleRolesProvisioner {
         while let Some(output) = receiver.recv().await {
             let event = match output {
                 ProvisionOutput::Line(line) => Some(DeploymentEvent::Output { line }),
-                ProvisionOutput::Event(event) => crate::core::deployments::task_event(&name, event),
+                ProvisionOutput::Event(event) => task_event(&name, event),
             };
             if let Some(event) = event {
                 self.send(event);

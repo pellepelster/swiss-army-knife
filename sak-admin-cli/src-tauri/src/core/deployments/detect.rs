@@ -2,7 +2,15 @@
 //! deployment (`GET /v1/deployment`), else what this machine kept (`~/.sak/<name>/config.json`),
 //! else its dns records (root domain and dns mode only)
 
-use super::*;
+use super::input::{DeploymentRequest, acme_directory};
+use crate::core::deployments::model::{AcmeCa, DiscoveredDeployment, DnsMode, UserMode};
+use crate::core::error::{ErrorKind, SakadminError};
+use crate::core::i18n::Hint;
+use crate::core::smtp::Smtp;
+use rust_i18n::t;
+use sak_cloud::hetzner::api::Location;
+use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// where the settings of a deployment came from, for its page and the config form
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]

@@ -107,7 +107,7 @@ pub fn run() {
 }
 
 #[cfg(test)]
-pub(crate) use errors::window_fixtures as window_errors;
+mod window_fixtures;
 
 #[cfg(test)]
 mod tests {

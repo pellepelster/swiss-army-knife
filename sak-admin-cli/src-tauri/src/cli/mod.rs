@@ -16,7 +16,6 @@ mod server;
 mod tests;
 
 use crate::core::APP;
-use crate::core::backup;
 use crate::core::checks::{self, CheckEvent, ProviderTokensCheck};
 use crate::core::container::ContainerRuntime;
 use crate::core::deployments::model::DnsMode;
