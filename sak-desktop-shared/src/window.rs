@@ -110,6 +110,13 @@ pub fn cancel_login(sessions: State<'_, SessionManager>) {
     sessions.cancel();
 }
 
+/// whether a sign-in is still in the keychain while nobody is signed in: the sign-in screen offers to
+/// remove it, with `logout`
+#[tauri::command]
+pub fn sign_in_kept(sessions: State<'_, SessionManager>) -> bool {
+    sessions.keeps_sign_in()
+}
+
 /// forgets the session, in memory and in the keychain. After an error it is gone in memory, and the
 /// call can be made again for the keychain
 #[tauri::command]

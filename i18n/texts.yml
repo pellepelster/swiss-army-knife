@@ -2808,6 +2808,11 @@ desktop_shared:
       sign_out_failed:
         en: "You are signed out, but the sign-in could not be removed from the keychain. The app may sign in again at its next start. Error: %{error}"
         de: "Du bist abgemeldet, aber die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden. Die App meldet sich beim nächsten Start vielleicht wieder an. Fehler: %{error}"
+      # a sign-in that is still in the keychain, while nobody is signed in
+      remove: { en: "Remove sign-in", de: "Anmeldung entfernen" }
+      remove_none: { en: "The app knows of no sign-in in the keychain.", de: "Die App kennt keine Anmeldung im Schlüsselbund." }
+      removing: { en: "Removing the sign-in…", de: "Anmeldung wird entfernt…" }
+      removed: { en: "The sign-in was removed.", de: "Die Anmeldung wurde entfernt." }
       try_again: { en: "Try again", de: "Erneut versuchen" }
       not_now: { en: "Not now", de: "Nicht jetzt" }
       # an answer to a call of the session before, which the instance refused

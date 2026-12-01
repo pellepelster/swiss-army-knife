@@ -51,6 +51,7 @@ fn fixtures(checks: Vec<Value>, passed: bool) -> Value {
         "quit": [null],
         "restore_session": [null],
         "known_instances": [[]],
+        "sign_in_kept": [false],
     });
     if passed {
         channel.push(after(0, CheckEvent::Finished { next: () }));

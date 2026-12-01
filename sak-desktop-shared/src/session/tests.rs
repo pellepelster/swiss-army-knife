@@ -729,6 +729,7 @@ async fn a_sign_out_that_leaves_its_token_says_so_and_the_next_one_removes_it() 
             assert_eq!(manager.logout().await, Err(error.to_string()));
             // signed out all the same
             assert_eq!(manager.user(), None);
+            assert!(manager.keeps_sign_in());
             assert_eq!(keys.token(&server).as_deref(), Some("session-token"));
         }
         keys.fail(None);
@@ -769,12 +770,29 @@ async fn a_token_of_an_instance_that_did_not_answer_goes_with_the_sign_out() {
     let restored = manager.restore(address(&silent), api_of(&silent)).await;
     assert_eq!(restored, Err(RestoreError::Unreachable));
     assert_eq!(keys.token(&silent).as_deref(), Some("kept"));
+    assert!(manager.keeps_sign_in());
 
-    // with the one of a session at another instance, or without a session
+    // with the one of a session at another instance
     sign_in(&manager, &server).await.unwrap();
+    assert!(!manager.keeps_sign_in(), "signed in, it is the sign-out");
     assert_eq!(manager.logout().await, Ok(()));
+    assert!(!manager.keeps_sign_in());
     assert_eq!(keys.token(&silent), None);
     assert_eq!(keys.token(&server), None);
+
+    // and without a session: the address names another api now
+    keys.memory
+        .write(address(&server).as_str(), "kept")
+        .unwrap();
+    let manager = manager_of(&keys);
+    assert!(!manager.keeps_sign_in(), "nothing was read yet");
+    let other = Some("https://api.other.example/v1/".to_string());
+    let restored = manager.restore(address(&server), other).await;
+    assert_eq!(restored, Err(RestoreError::Changed));
+    assert!(manager.keeps_sign_in());
+    assert_eq!(manager.logout().await, Ok(()));
+    assert_eq!(keys.token(&server), None);
+    assert!(!manager.keeps_sign_in());
 }
 
 #[tokio::test]

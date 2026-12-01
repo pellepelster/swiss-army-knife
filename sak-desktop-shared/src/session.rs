@@ -570,6 +570,11 @@ impl SessionManager {
             .map(|session| session.user.clone())
     }
 
+    /// whether the keychain has, or may have, a token while nobody is signed in: `logout` removes it
+    pub fn keeps_sign_in(&self) -> bool {
+        self.user().is_none() && !self.kept.lock().unwrap().is_empty()
+    }
+
     /// the api of the session, as the address named it at the sign-in; `restore` takes it
     pub fn session_api(&self) -> Option<String> {
         self.session

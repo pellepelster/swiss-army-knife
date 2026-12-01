@@ -118,15 +118,6 @@ limit of the skipped files with "and n more".
 
 ### Shared
 
-#### `DA-90` A kept sign-in of an instance that does not answer cannot be removed at once (read)
-
-When the instance does not answer at the start, or names another api, the app shows the sign-in screen and keeps the
-sign-in in the keychain. The user can remove it only with a sign-in, at this or another instance, and a sign-out:
-the sign-in screen has no button for it.
-
-Fix: needs a decision. `DESKTOP-2` gives the sign-in screen one button, and `UX-8` lets no button be hidden. `logout`
-already removes such a sign-in without a session.
-
 #### `DA-91` The update on its edges (read; windows, suspected)
 
 - `admin-cli:release` creates the release, then uploads its files. Until the upload ends, `releases/latest` is a

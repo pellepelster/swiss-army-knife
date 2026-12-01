@@ -787,6 +787,83 @@ class SakbackupWindowTest {
         }
     }
 
+    @Test
+    fun `a sign-in that is still in the keychain can be removed on the sign-in screen, else the button says why not`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                (() => {
+                  window.__sakKept = true;
+                  window.__sakOuts = [];
+                  return {
+                    restore_session: async () => { throw { errors: [{ code: 'app.session_not_restored', message: 'It does not answer.' }] }; },
+                    known_instances: async () => ['https://example.org'],
+                    sign_in_kept: async () => window.__sakKept,
+                    login: () => new Promise((resolve, reject) => { window.__sakCancel = () => reject({ errors: [{ code: 'app.login_failed', message: 'Cancelled.' }] }); }),
+                    logout: () => new Promise((resolve, reject) => {
+                      window.__sakOuts.push({
+                        done: () => { window.__sakKept = false; resolve(null); },
+                        fail: (message) => reject({ errors: [{ code: 'app.sign_out_failed', message }] }),
+                      });
+                    }),
+                  };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            val remove = page.locator("#login-remove")
+            assertThat(page.locator("#login-status")).hasText("It does not answer.")
+            assertThat(remove).isEnabled()
+            assertThat(remove).hasAttribute("title", "")
+
+            // not while a sign-in waits for the browser
+            page.locator("#login-submit").click()
+            assertThat(page.locator("#login-cancel")).isVisible()
+            assertThat(remove).isVisible()
+            assertThat(remove).isDisabled()
+            // in english, then with the german texts, which are longer
+            val fits = { texts: List<String> ->
+                page.evaluate(
+                    """
+                    (texts) => {
+                      const shown = document.querySelectorAll('.login-form .form-buttons button');
+                      texts.forEach((text, at) => { shown[at].textContent = text; });
+                      const form = document.querySelector('.login-form').getBoundingClientRect();
+                      const buttons = [...document.querySelectorAll('.login-form .form-buttons button')].map((button) => button.getBoundingClientRect());
+                      return buttons.length === 3 && buttons.every((each) => each.left >= form.left - 1 && each.right <= form.right + 1 && each.top === buttons[0].top && each.height === buttons[0].height);
+                    }
+                    """.trimIndent(),
+                    texts,
+                )
+            }
+            for (texts in listOf(emptyList(), listOf("Anmeldung entfernen", "Abbrechen", "Anmelden"))) {
+                org.junit.jupiter.api.Assertions
+                    .assertEquals(true, fits(texts), "the three buttons fit in one line: $texts")
+            }
+            page.evaluate("() => window.__sakCancel()")
+            assertThat(page.locator("#login-status")).hasText("Cancelled.")
+            assertThat(remove).isEnabled()
+
+            // a failure can be tried again, now or later
+            remove.click()
+            assertThat(page.locator("#login-status")).hasText("Removing the sign-in…")
+            assertThat(remove).isDisabled()
+            assertThat(page.locator("#login-submit")).isDisabled()
+            page.answerSignOut(1, "fail('It did not answer.')")
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(page.locator("#login-status")).hasText("It did not answer.")
+            assertThat(remove).isEnabled()
+            remove.click()
+            page.answerSignOut(2, "done()")
+            assertThat(page.locator("#login-status")).hasText("The sign-in was removed.")
+            assertThat(remove).isVisible()
+            assertThat(remove).isDisabled()
+            assertThat(remove).hasAttribute("title", "The app knows of no sign-in in the keychain.")
+            assertThat(page.locator("#login-submit")).isEnabled()
+            assertThat(page.locator("#login-address")).isFocused()
+        }
+    }
+
     private data class SignIn(
         val user: String,
         val address: String,

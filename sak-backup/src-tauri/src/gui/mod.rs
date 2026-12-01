@@ -54,6 +54,7 @@ pub fn run() {
             sak_desktop_shared::window::known_instances,
             sak_desktop_shared::window::login,
             sak_desktop_shared::window::cancel_login,
+            sak_desktop_shared::window::sign_in_kept,
             sak_desktop_shared::window::logout,
             sak_desktop_shared::commands::version,
             sak_desktop_shared::commands::check_update,

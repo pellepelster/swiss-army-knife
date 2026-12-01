@@ -24,6 +24,7 @@ function build() {
   });
   const status = element('p', { class: 'hint', id: 'login-status', 'aria-live': 'polite' });
   const cancel = element('button', { type: 'button', class: 'btn btn-outline-secondary', id: 'login-cancel' }, [text('ui.login.cancel')]);
+  const remove = element('button', { type: 'button', class: 'btn btn-outline-secondary', id: 'login-remove' }, [text('ui.login.remove')]);
   const submit = element('button', { type: 'submit', class: 'btn btn-primary', id: 'login-submit' }, [text('ui.login.sign_in')]);
   const form = element('form', { class: 'login-form', novalidate: '' }, [
     element('div', {}, [
@@ -33,7 +34,7 @@ function build() {
     ]),
     status,
     // the buttons of a form, bottom right (UX-9)
-    element('div', { class: 'form-buttons' }, [cancel, submit]),
+    element('div', { class: 'form-buttons' }, [remove, cancel, submit]),
   ]);
   const title = element('h1', { class: 'login-title' });
   const intro = element('p', { class: 'hint' });
@@ -47,10 +48,24 @@ function build() {
   ]);
   document.body.append(main);
 
+  let busy = false;
+  // whether a sign-in is still in the keychain
+  let kept = false;
+  const showRemove = () => {
+    remove.disabled = busy || !kept;
+    remove.title = kept ? '' : text('ui.login.remove_none');
+  };
   const waiting = (yes, cancellable = yes) => {
+    busy = yes;
     submit.disabled = yes;
     address.disabled = yes;
     cancel.hidden = !cancellable;
+    showRemove();
+  };
+  // asks rust again: after each start, sign-in that failed and sign-out
+  const updateKept = async () => {
+    kept = await invoke('sign_in_kept').catch(() => false);
+    showRemove();
   };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -71,11 +86,13 @@ function build() {
       waiting(false);
       setFailure(status, errorText(error));
       address.focus();
-      if (errorOf(error, 'app.sign_out_failed')) await leave(error);
+      if (errorOf(error, 'app.sign_out_failed')) await leave({ failure: error });
+      else await updateKept();
     }
   });
   cancel.addEventListener('click', () => invoke('cancel_login'));
-  return { main, title, intro, address, status, waiting };
+  remove.addEventListener('click', () => leave({ said: 'ui.login.removing', done: 'ui.login.removed' }));
+  return { main, title, intro, address, status, waiting, updateKept };
 }
 
 // shows the sign-in: `title` and `intro` are the keys of texts of the app, `onSignedIn` gets the
@@ -96,6 +113,7 @@ export async function showLogin({ title, intro, onSignedIn }, failure = '') {
   }
   const [last] = await invoke('known_instances');
   if (last && !view.address.value) view.address.value = last;
+  await view.updateKept();
   show('view-login');
   view.address.focus();
 }
@@ -125,8 +143,9 @@ export async function signOut(login) {
   }
 }
 
-// `failure` is the one of a sign-out, or of a cancelled sign-in, before; none to begin with one
-async function leave(failure = null) {
+// removes what the keychain has. `failure` is the one of a cancelled sign-in before, none to begin
+// with it; `said` and `done` are the keys of what it says meanwhile and, when there is one, after it
+async function leave({ failure = null, said = 'ui.login.signing_out', done = null } = {}) {
   if (signingOut) return;
   signingOut = true;
   let failed = failure;
@@ -143,18 +162,19 @@ async function leave(failure = null) {
       if (!again) break;
     }
     view.waiting(true, false);
-    setStatus(view.status, text('ui.login.signing_out'));
+    setStatus(view.status, text(said));
     try {
       await invoke('logout');
       failed = null;
       again = false;
-      setStatus(view.status, '');
+      setStatus(view.status, done ? text(done) : '');
     } catch (error) {
       failed = error;
     }
     view.waiting(false);
   }
   signingOut = false;
+  await view.updateKept();
   view.address.focus();
 }
 
