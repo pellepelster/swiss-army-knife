@@ -174,9 +174,9 @@ async fn a_destroy_plans_without_refusing_a_volume_smaller_than_today() {
     // a deploy must not replace the volume: refused
     let deploy = deploy.registry(roles).unwrap();
     assert!(deploy.diff_all().await.is_err());
-    // a destroy creates nothing: its plan goes through, the volume still shows
+    // a destroy creates nothing: its plan only compares (`plan_prepared`), the volume still shows
     let destroy = destroy.registry(roles).unwrap();
-    let diffs = destroy.diff_all().await.unwrap();
+    let diffs = destroy.compare_all().await.unwrap();
     assert!(
         diffs
             .iter()

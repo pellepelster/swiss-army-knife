@@ -8,7 +8,9 @@ use crate::core::deployments::model::{
 };
 use crate::core::deployments::model::{NAME_LABEL, VERSION_LABEL};
 use sak_cloud::api::{Labels, Result};
+use sak_cloud::hetzner::api::zones::RRSet;
 use sak_cloud::hetzner::api::{HetznerApi, ListQuery, Location};
+use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
 use sak_cloud::hetzner::firewall::HetznerFirewallRuntime;
 use sak_cloud::hetzner::primary_ip::HetznerPrimaryIpRuntime;
 use sak_cloud::hetzner::server::HetznerServerRuntime;
@@ -146,43 +148,81 @@ impl DiscoveredDeployment {
     }
 }
 
-/// sorted by name. A deployment has the first server, ssh key and firewall found and the volume
-/// and primary ips of their declared names; any other resource with its name label is `left_out`
+/// sorted by name. A deployment has the server, ssh key and firewall of its declared name, else the
+/// first one found (one that was renamed is still reached), and the volume and primary ips of their
+/// declared names; any other resource with its name label is `left_out`
 pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
     let query = ListQuery::new().label_exists(NAME_LABEL);
+    let mut deployments = find_resources(api, &query).await?;
+    let zones = api.zones();
+    for zone in zones.list(&ListQuery::new()).await? {
+        for rrset in zones.rrsets(&zone.name).list(&query).await? {
+            add_domain(&mut deployments, &zone.name, &rrset);
+        }
+    }
+    Ok(deployments.into_values().collect())
+}
+
+/// `discover` with the zones read already, in the order of the api (`list_in_order`): a deployment
+/// with records in two zones has the first one
+pub async fn discover_in(
+    api: &HetznerApi,
+    zones: &[HetznerDnsZoneListing],
+) -> Result<Vec<DiscoveredDeployment>> {
+    let query = ListQuery::new().label_exists(NAME_LABEL);
+    let mut deployments = find_resources(api, &query).await?;
+    for listing in zones {
+        for rrset in &listing.rrsets {
+            add_domain(&mut deployments, &listing.zone.name, rrset);
+        }
+    }
+    Ok(deployments.into_values().collect())
+}
+
+/// the deployments by their name, without their domains
+async fn find_resources(
+    api: &HetznerApi,
+    query: &ListQuery,
+) -> Result<BTreeMap<String, DiscoveredDeployment>> {
     let mut deployments: BTreeMap<String, DiscoveredDeployment> = BTreeMap::new();
 
-    for server in api.servers().list(&query).await? {
+    for server in api.servers().list(query).await? {
         let Some(deployment) = of(&mut deployments, &server.labels) else {
             continue;
         };
-        if deployment.server.is_none() {
-            deployment.server = Some(server.into());
-        } else {
-            deployment.leave_out(ResourceKind::Server, server.name, server.labels);
+        let declared = declared(&deployment.name, "");
+        let found = server.into();
+        if let Some(other) = keep(&mut deployment.server, found, &declared, |found| {
+            &found.name
+        }) {
+            deployment.leave_out(ResourceKind::Server, other.name, other.labels);
         }
     }
-    for key in api.ssh_keys().list(&query).await? {
+    for key in api.ssh_keys().list(query).await? {
         let Some(deployment) = of(&mut deployments, &key.labels) else {
             continue;
         };
-        if deployment.ssh_key.is_none() {
-            deployment.ssh_key = Some(key.into());
-        } else {
-            deployment.leave_out(ResourceKind::SshKey, key.name, key.labels);
+        let declared = declared(&deployment.name, "");
+        let found = key.into();
+        if let Some(other) = keep(&mut deployment.ssh_key, found, &declared, |found| {
+            &found.name
+        }) {
+            deployment.leave_out(ResourceKind::SshKey, other.name, other.labels);
         }
     }
-    for firewall in api.firewalls().list(&query).await? {
+    for firewall in api.firewalls().list(query).await? {
         let Some(deployment) = of(&mut deployments, &firewall.labels) else {
             continue;
         };
-        if deployment.firewall.is_none() {
-            deployment.firewall = Some(HetznerFirewallRuntime::from_firewall(firewall));
-        } else {
-            deployment.leave_out(ResourceKind::Firewall, firewall.name, firewall.labels);
+        let declared = declared(&deployment.name, "");
+        let found = HetznerFirewallRuntime::from_firewall(firewall);
+        if let Some(other) = keep(&mut deployment.firewall, found, &declared, |found| {
+            &found.name
+        }) {
+            deployment.leave_out(ResourceKind::Firewall, other.name, other.labels);
         }
     }
-    for volume in api.volumes().list(&query).await? {
+    for volume in api.volumes().list(query).await? {
         let Some(deployment) = of(&mut deployments, &volume.labels) else {
             continue;
         };
@@ -192,7 +232,7 @@ pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
             deployment.leave_out(ResourceKind::Volume, volume.name, volume.labels);
         }
     }
-    for ip in api.primary_ips().list(&query).await? {
+    for ip in api.primary_ips().list(query).await? {
         let Some(deployment) = of(&mut deployments, &ip.labels) else {
             continue;
         };
@@ -204,32 +244,31 @@ pub async fn discover(api: &HetznerApi) -> Result<Vec<DiscoveredDeployment>> {
             deployment.leave_out(ResourceKind::PrimaryIp, ip.name, ip.labels);
         }
     }
-    find_domains(api, &query, &mut deployments).await?;
-    Ok(deployments.into_values().collect())
+    Ok(deployments)
 }
 
-/// the root domain and the dns mode of each deployment: the zone with its records
-async fn find_domains(
-    api: &HetznerApi,
-    query: &ListQuery,
-    deployments: &mut BTreeMap<String, DiscoveredDeployment>,
-) -> Result<()> {
-    let zones = api.zones();
-    for zone in zones.list(&ListQuery::new()).await? {
-        for rrset in zones.rrsets(&zone.name).list(query).await? {
-            let Some(deployment) = rrset
-                .labels
-                .get(NAME_LABEL)
-                .and_then(|name| deployments.get_mut(name))
-            else {
-                continue;
-            };
-            if let Some(mode) = DnsMode::of_record(&rrset.name, &deployment.name) {
-                deployment.domain.get_or_insert((zone.name.clone(), mode));
-            }
-        }
+/// keeps `found` when there is none yet, or when it and not the one that is there has the `declared`
+/// name; the other one of the two
+fn keep<T>(kept: &mut Option<T>, found: T, declared: &str, name: impl Fn(&T) -> &str) -> Option<T> {
+    match kept {
+        None => kept.replace(found),
+        Some(there) if name(there) != declared && name(&found) == declared => kept.replace(found),
+        Some(_) => Some(found),
     }
-    Ok(())
+}
+
+/// the root domain and the dns mode of the deployment of the record, the first one found
+fn add_domain(deployments: &mut BTreeMap<String, DiscoveredDeployment>, zone: &str, rrset: &RRSet) {
+    let Some(deployment) = rrset
+        .labels
+        .get(NAME_LABEL)
+        .and_then(|name| deployments.get_mut(name))
+    else {
+        return;
+    };
+    if let Some(mode) = DnsMode::of_record(&rrset.name, &deployment.name) {
+        deployment.domain.get_or_insert((zone.to_string(), mode));
+    }
 }
 
 /// `sak-<name><suffix>`; names are unique per kind in a project, so one resource has it at most
@@ -300,6 +339,102 @@ mod tests {
         assert_ne!(listed.status, DeploymentStatus::Ok);
     }
     use serde_json::json;
+
+    /// whatever the order of the api: a second one is never taken for the one of the deployment
+    #[tokio::test]
+    async fn the_resource_of_the_declared_name_is_the_one_else_the_first_one_found() {
+        let of = |kind: &str, names: &[&str]| -> Vec<serde_json::Value> {
+            let make = |(at, name): (usize, &&str)| {
+                let (id, labels) = (at as u64 + 1, named("alpha"));
+                match kind {
+                    "servers" => server(id, name, labels),
+                    "ssh_keys" => key(id, name, labels),
+                    _ => firewall(id, name, labels),
+                }
+            };
+            names.iter().enumerate().map(make).collect()
+        };
+        for (names, kept, left_out) in [
+            (
+                &["sak-alpha-2", "sak-alpha", "other"][..],
+                "sak-alpha",
+                &["sak-alpha-2", "other"][..],
+            ),
+            (&["sak-alpha", "sak-alpha-2"], "sak-alpha", &["sak-alpha-2"]),
+            // renamed in the console: ssh, the maintenance and a backup still reach the server
+            (&["renamed", "other"], "renamed", &["other"]),
+        ] {
+            let (_server, api) = mock_api_all(&[
+                ("servers", of("servers", names)),
+                ("ssh_keys", of("ssh_keys", names)),
+                ("firewalls", of("firewalls", names)),
+                ("volumes", vec![]),
+                ("primary_ips", vec![]),
+            ])
+            .await;
+
+            let deployments = discover(&api).await.unwrap();
+
+            assert_eq!(deployments.len(), 1);
+            let alpha = &deployments[0];
+            assert_eq!(alpha.server.as_ref().unwrap().name, kept);
+            assert_eq!(alpha.ssh_key.as_ref().unwrap().name, kept);
+            assert_eq!(alpha.firewall.as_ref().unwrap().name, kept);
+            for kind in [
+                ResourceKind::Server,
+                ResourceKind::SshKey,
+                ResourceKind::Firewall,
+            ] {
+                let others = alpha.left_out.iter().filter(|other| other.kind == kind);
+                let others: Vec<&str> = others.map(|other| other.name.as_str()).collect();
+                assert_eq!(others, left_out, "{kind:?}");
+            }
+        }
+    }
+
+    /// with records in two zones the first one of the api counts, not the first one by its name: the
+    /// list and a deploy must not take another root domain
+    #[tokio::test]
+    async fn the_zones_read_before_tell_the_same_domain_in_the_order_of_the_api() {
+        use sak_cloud::hetzner::test_support::{page, rrset, zone};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, ResponseTemplate};
+        let (server, api) = mock_api_all(&[
+            ("servers", vec![]),
+            ("ssh_keys", vec![key(7, "sak-alpha", named("alpha"))]),
+            ("firewalls", vec![]),
+            ("volumes", vec![]),
+            ("primary_ips", vec![]),
+            (
+                "zones",
+                vec![
+                    zone(1, "z.example", json!({})),
+                    zone(2, "a.example", json!({})),
+                ],
+            ),
+        ])
+        .await;
+        for (id, zone, record) in [(1, "z.example", "@"), (2, "a.example", "alpha")] {
+            let records = vec![
+                rrset(id, "mail", json!({})),
+                rrset(id, record, named("alpha")),
+            ];
+            Mock::given(method("GET"))
+                .and(path(format!("/zones/{zone}/rrsets")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(page("rrsets", records)))
+                .mount(&server)
+                .await;
+        }
+        let provider = crate::core::deployments::model::provider(api.clone());
+
+        let read = discover(&api).await.unwrap();
+        let zones = provider.dns_zones().list_in_order().await.unwrap();
+        let read_before = discover_in(&api, &zones).await.unwrap();
+
+        let expected = Some(("z.example".to_string(), DnsMode::Domain));
+        assert_eq!(read[0].domain, expected);
+        assert_eq!(read_before[0].domain, expected);
+    }
 
     #[tokio::test]
     async fn the_records_of_a_deployment_tell_its_root_domain_and_dns_mode() {

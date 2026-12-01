@@ -10,12 +10,12 @@ use super::password::{check_password, verify_password};
 use crate::core::ansible_roles::{AnsibleRoles, AnsibleRolesProvisioner};
 use crate::core::deployments::model::{
     AcmeCa, DeploymentRecord, DeploymentSpec, DiscoveredDeployment, DnsMode, PASSWORD_HASH_LABEL,
-    RootDomain, UserMode, deployment_records, discover, foreign_records, stale_records,
+    RootDomain, UserMode, deployment_records, discover_in, foreign_records, stale_records,
 };
 use crate::core::error::{ErrorKind, SakadminError};
 use crate::core::i18n::Hint;
 use crate::core::keys::DerivedKey;
-use crate::core::providers::ProviderType;
+use crate::core::providers::{ProviderType, Tokens};
 use crate::core::provision::ProvisionRun;
 use crate::core::smtp::{Smtp, check_smtp, is_address};
 use rust_i18n::t;
@@ -25,6 +25,7 @@ use sak_cloud::hetzner::dns_record::HetznerDnsRecordLookup;
 use sak_cloud::hetzner::dns_zone::HetznerDnsZoneListing;
 use sak_cloud::providers::hetzner::HetznerProviderRuntime;
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 /// the cloud-init of the server: it installs the derived host key, and no other, before sshd
 /// first starts, so sakadmin verifies the first connection against it
@@ -211,8 +212,8 @@ impl Prepared {
     }
 
     /// the resources of the spec and, after the server and the volume, the roles of the playbook
-    /// (`core::ansible_roles`). A destroy has no roles and creates nothing, so it refuses no
-    /// recreate (e.g. of a volume smaller than today)
+    /// (`core::ansible_roles`). A destroy has no roles; it creates nothing, so its plan only
+    /// compares (`plan_prepared`)
     pub(super) fn registry(
         &self,
         provisioner: impl FnOnce(ProvisionRun, bool) -> AnsibleRolesProvisioner,
@@ -222,24 +223,6 @@ impl Prepared {
             .registry(&self.runtime)
             .map_err(|error| error.to_string())?;
         let Some(provisioning) = self.purpose.provisioning() else {
-            let spec = &self.spec;
-            let resources = [
-                spec.ssh_key().resource_ref(),
-                spec.data_volume().resource_ref(),
-                spec.ipv4().resource_ref(),
-                spec.ipv6().resource_ref(),
-                spec.firewall().resource_ref(),
-                spec.server().resource_ref(),
-            ]
-            .into_iter()
-            .chain(
-                spec.dns_records()
-                    .into_iter()
-                    .map(|record| record.resource_ref()),
-            );
-            for resource in resources {
-                registry = registry.recreatable(resource);
-            }
             return Ok(registry);
         };
         registry.register::<AnsibleRoles, AnsibleRolesProvisioner>(Arc::new(provisioner(
@@ -263,13 +246,22 @@ impl DeploymentManager {
     /// that allows the dns mode). Then derives the keys and lays out the resource group
     pub async fn prepare(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         deployment: &DeploymentRequest,
     ) -> Result<Prepared, SakadminError> {
         let name = checked_request(deployment)?;
         let (password, intent) = (deployment.password.as_str(), deployment.intent);
         let (provider, api) = hetzner_api(&tokens)?;
-        let existing = existing(&api, provider, name).await?;
+        let runtime = crate::core::deployments::model::provider(api);
+        // one read of the zones: the domain of the deployment, the root domains, the records of the
+        // deployment, those in the way
+        let mut listings = runtime
+            .dns_zones()
+            .list_in_order()
+            .await
+            .map_err(|error| failed(provider, error))?;
+        let existing = existing(&runtime.api, &listings, provider, name).await?;
+        listings.sort_by(|a, b| a.zone.name.cmp(&b.zone.name));
         let (purpose, acme_ca) = users_and_acme_ca(deployment)?;
         let (dns_mode, root_domain) = resolve_dns(
             name,
@@ -281,13 +273,6 @@ impl DeploymentManager {
                 .as_ref()
                 .and_then(DiscoveredDeployment::root_domain),
         )?;
-        let runtime = crate::core::deployments::model::provider(api);
-        // one read of the zones: the root domains, the records of the deployment, those in the way
-        let listings = runtime
-            .dns_zones()
-            .list_all()
-            .await
-            .map_err(|error| failed(provider, error))?;
         let records = deployment_records(&listings, name);
         let left_out = existing
             .as_ref()
@@ -343,10 +328,11 @@ impl DeploymentManager {
 /// the deployment `name` as the project has it, none when it has none
 async fn existing(
     api: &HetznerApi,
+    listings: &[HetznerDnsZoneListing],
     provider: ProviderType,
     name: &str,
 ) -> Result<Option<DiscoveredDeployment>, SakadminError> {
-    Ok(discover(api)
+    Ok(discover_in(api, listings)
         .await
         .map_err(|error| failed(provider, error))?
         .into_iter()
@@ -418,7 +404,7 @@ fn checked_request(deployment: &DeploymentRequest) -> Result<&str, SakadminError
 
 /// the api of the first hetzner project of `tokens`
 pub(super) fn hetzner_api(
-    tokens: &[(ProviderType, String)],
+    tokens: &[(ProviderType, Zeroizing<String>)],
 ) -> Result<(ProviderType, Arc<HetznerApi>), SakadminError> {
     let Some((provider, token)) = tokens
         .iter()

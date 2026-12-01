@@ -14,7 +14,7 @@ pub(super) async fn mail_test(args: MailTestArgs) -> Result<i32, SakadminError> 
             let password = password(args.password, Typed::Once, password_variable())?;
             let token = hcloud_token(
                 args.provider.hcloud_token,
-                std::env::var("HCLOUD_TOKEN").ok(),
+                std::env::var("HCLOUD_TOKEN").ok().map(Zeroizing::new),
             )?;
             log(Level::Info, t!("cli.mail.reading", name = name));
             DeploymentManager

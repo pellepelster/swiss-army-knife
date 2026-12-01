@@ -12,7 +12,7 @@ use crate::core::deployments::model::{
 };
 use crate::core::error::SakadminError;
 use crate::core::progress::DeploymentEvent;
-use crate::core::providers::ProviderType;
+use crate::core::providers::Tokens;
 use rust_i18n::t;
 use sak_cloud::api::{Applied, ApplyEvent, Lookup, ResourceDiff};
 use std::sync::Arc;
@@ -31,16 +31,26 @@ impl DeploymentManager {
     /// (read through ssh in the image of the tools)
     pub async fn plan(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         deployment: &DeploymentRequest,
         container: &ContainerRuntime,
     ) -> Result<PlanResponse, SakadminError> {
+        Ok(self.planned(tokens, deployment, container).await?.plan)
+    }
+
+    /// `plan` kept for its apply: the window and the command line apply one this way
+    pub async fn planned(
+        &self,
+        tokens: Tokens,
+        deployment: &DeploymentRequest,
+        container: &ContainerRuntime,
+    ) -> Result<Planned, SakadminError> {
         let prepared = self.prepare(tokens, deployment).await?;
-        Ok(self.plan_prepared(prepared, container).await?.plan)
+        self.plan_prepared(prepared, container).await
     }
 
     /// the plan of a deployment prepared already, kept for its apply
-    pub async fn plan_prepared(
+    pub(super) async fn plan_prepared(
         &self,
         prepared: Prepared,
         container: &ContainerRuntime,
@@ -93,7 +103,7 @@ impl DeploymentManager {
         })
     }
 
-    /// the apply of a plan made already (`plan_prepared`). A create or deploy applies the resources by their dependencies, the roles after the server
+    /// the apply of a plan made already (`planned`). A create or deploy applies the resources by their dependencies, the roles after the server
     /// and the volume, then removes the dns records of an old dns mode or root domain, sets the
     /// version label and waits for the api. What is up to date stays, so a next run finishes a
     /// failed one. A destroy removes the dns records, then every resource, dependents first; the
@@ -107,18 +117,6 @@ impl DeploymentManager {
         let Planned {
             prepared, diffs, ..
         } = planned;
-        self.apply_prepared(prepared, Some(diffs), container, on_event)
-            .await
-    }
-
-    /// a create or deploy applies the `planned` diffs, or plans first without them
-    async fn apply_prepared(
-        &self,
-        prepared: Prepared,
-        planned: Option<Vec<ResourceDiff>>,
-        container: &ContainerRuntime,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> Result<(), SakadminError> {
         let provisioning = match &prepared.purpose {
             Purpose::Create { provisioning } | Purpose::Deploy { provisioning } => provisioning,
             Purpose::Destroy { delete_data } => {
@@ -141,7 +139,7 @@ impl DeploymentManager {
         // started with for a new try or the config form. A password that is not kept stops it
         keep_settings(&prepared, provisioning, on_event)?;
         let provisioned = self
-            .apply_resources(&prepared, planned, container, on_event)
+            .apply_resources(&prepared, diffs, container, on_event)
             .await?;
         // before anything else can fail: the markers say that it is provisioned, so a next deploy
         // sets the label no more
@@ -207,7 +205,7 @@ impl DeploymentManager {
     async fn apply_resources(
         &self,
         prepared: &Prepared,
-        planned: Option<Vec<ResourceDiff>>,
+        diffs: Vec<ResourceDiff>,
         container: &ContainerRuntime,
         on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
     ) -> Result<bool, SakadminError> {
@@ -243,10 +241,7 @@ impl DeploymentManager {
                     };
                     let _ = sender.send(event);
                 };
-                let result = match planned {
-                    Some(diffs) => registry.apply_planned_with(diffs, &mut report).await,
-                    None => registry.apply_all_with(&mut report).await,
-                };
+                let result = registry.apply_planned_with(diffs, &mut report).await;
                 drop(registry);
                 result
             }

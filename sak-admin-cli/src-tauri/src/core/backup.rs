@@ -190,7 +190,7 @@ pub fn restore(
 /// own words (DA-48)
 pub async fn perform_backup(
     manager: &crate::core::deployments::DeploymentManager,
-    tokens: Vec<(crate::core::providers::ProviderType, String)>,
+    tokens: crate::core::providers::Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
     password: &str,
@@ -222,7 +222,7 @@ pub async fn perform_backup(
 #[allow(clippy::too_many_arguments)]
 pub async fn perform_restore(
     manager: &crate::core::deployments::DeploymentManager,
-    tokens: Vec<(crate::core::providers::ProviderType, String)>,
+    tokens: crate::core::providers::Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
     password: &str,
@@ -255,9 +255,7 @@ pub async fn perform_restore(
 fn runtime_of(
     container: &crate::core::container::ContainerRuntime,
 ) -> Result<&'static str, crate::core::error::SakadminError> {
-    Ok(container
-        .get()
-        .ok_or_else(|| t!("common.provision.no_runtime").to_string())?)
+    Ok(container.needed()?)
 }
 
 #[cfg(test)]

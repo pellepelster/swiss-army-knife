@@ -2,6 +2,7 @@
 // the list sees only the labels, the page of a deployment checks it with its password
 import { showCreate } from './create.js';
 import { closeDeployment, showPassword } from './password.js';
+import { resourceRow } from './resource.js';
 import { errorText } from './shared/errors.js';
 import { invoke, navigate, register, setFailure, setStatus, show, text } from './shared/views.js';
 
@@ -13,24 +14,9 @@ export const STATES = { ok: 'ok', incomplete: 'info', changed: 'warn', unknown: 
 
 // the place of the led stays empty, the page of the deployment puts the led of its check there
 export function resource(state) {
-  const item = document.createElement('li');
-  item.className = 'resource';
-  const mark = document.createElement('span');
-  mark.className = 'resource-state';
-  mark.setAttribute('aria-hidden', 'true');
-  const kind = document.createElement('span');
-  kind.className = 'resource-kind';
   // a row of the configuration of a deployment has a label instead of a kind
-  kind.textContent = state.label ?? text(`common.deployments.resource.${state.kind}`);
-  const name = document.createElement('span');
-  name.className = 'resource-name';
-  name.textContent = state.name;
-  item.append(mark, kind, name);
-  const detail = document.createElement('span');
-  detail.className = 'resource-detail';
-  detail.textContent = state.detail ?? '';
-  item.append(detail);
-  return item;
+  const kind = state.label ?? text(`common.deployments.resource.${state.kind}`);
+  return resourceRow(kind, state.name, state.detail ?? '').item;
 }
 
 // rust opens the link in the browser of the system, the window never leaves its pages; a failure

@@ -135,10 +135,7 @@ impl AnsibleRolesProvisioner {
         &self,
         run: &ProvisionRun,
     ) -> std::result::Result<std::collections::BTreeMap<String, String>, String> {
-        let runtime = self
-            .runtime
-            .get()
-            .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
+        let runtime = self.runtime.needed()?;
         let target = run.target.clone();
         limited(MARKERS_TIMEOUT, move || {
             let mut out = Vec::new();

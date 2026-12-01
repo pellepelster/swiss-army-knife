@@ -7,7 +7,8 @@ use crate::core::deployments::{
     Detected, Intent, LocationResponse, PlanResponse, RootDomainResponse, completed_with, defaults,
 };
 use crate::core::error::SakadminError;
-use crate::core::providers::{ProviderTokens, ProviderType};
+use crate::core::providers::ProviderTokens;
+use crate::core::providers::Tokens;
 use crate::gui::errors;
 use crate::gui::state::{CheckedDeployment, LoadedSettings, RunningWork};
 use sak_desktop_shared::response::ErrorResponse;
@@ -128,7 +129,7 @@ pub async fn plan_deployment(
 /// as it is
 async fn completed_config(
     manager: &DeploymentManager,
-    tokens: Vec<(ProviderType, String)>,
+    tokens: Tokens,
     loaded: &LoadedSettings,
     deployment: DeploymentRequest,
 ) -> Result<DeploymentRequest, SakadminError> {
@@ -168,7 +169,7 @@ pub async fn deployment_settings(
 /// the settings read when the page of `name` opened, read now when it was not
 async fn settings_of(
     manager: &DeploymentManager,
-    tokens: Vec<(ProviderType, String)>,
+    tokens: Tokens,
     loaded: &LoadedSettings,
     name: &str,
     password: &str,
@@ -257,8 +258,9 @@ pub async fn apply_checked(
     // plans again and refuses when the plan is not what the page showed: the project changed
     // since the check
     let work = async {
-        let prepared = manager.prepare(tokens.tokens(), &deployment).await?;
-        let planned = manager.plan_prepared(prepared, &container).await?;
+        let planned = manager
+            .planned(tokens.tokens(), &deployment, &container)
+            .await?;
         if planned.plan.seen() != seen {
             return Err(errors::changed_since_check());
         }

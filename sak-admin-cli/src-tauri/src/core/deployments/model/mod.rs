@@ -20,7 +20,7 @@ mod fixtures;
 mod pinned;
 
 pub use crate::core::dns_mode::DnsMode;
-pub use discover::{DiscoveredDeployment, LeftOut, discover};
+pub use discover::{DiscoveredDeployment, LeftOut, discover, discover_in};
 #[cfg(test)]
 pub use domain::DomainUse;
 pub use domain::{RootDomain, RootDomainConflict, base_domain, frontend_host, root_domains};

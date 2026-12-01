@@ -83,8 +83,9 @@ pub(super) async fn plan_and_apply(
 ) -> Result<(), SakadminError> {
     let DeploymentArgs { show_log, yes, .. } = *args;
     // the project and the markers are read once, for the plan and the apply
-    let prepared = manager.prepare(provider.tokens(), deployment).await?;
-    let planned = manager.plan_prepared(prepared, runtime).await?;
+    let planned = manager
+        .planned(provider.tokens(), deployment, runtime)
+        .await?;
     let plan = &planned.plan;
     let texts = PlanTexts::of(plan);
     print_plan(deployment.intent, plan, &texts);

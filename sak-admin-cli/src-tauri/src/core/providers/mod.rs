@@ -6,6 +6,7 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::Mutex;
+use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,9 +63,12 @@ impl ProviderType {
     }
 }
 
+/// the tokens of the providers, each wiped when its copy goes (SEC-24)
+pub type Tokens = Vec<(ProviderType, Zeroizing<String>)>;
+
 struct ProviderToken {
     provider: ProviderType,
-    token: String,
+    token: Zeroizing<String>,
 }
 
 // the token never shows up in a log or a panic message
@@ -91,13 +95,13 @@ impl ProviderTokens {
         let mut tokens = self.0.lock().map_err(|e| e.to_string())?;
         if tokens
             .iter()
-            .any(|known| known.provider == provider && known.token == token)
+            .any(|known| known.provider == provider && known.token.as_str() == token)
         {
             return Err(t!("common.providers.duplicate").to_string());
         }
         let token = ProviderToken {
             provider,
-            token: token.to_string(),
+            token: Zeroizing::new(token.to_string()),
         };
         let response = ProviderTokenResponse::of(&token);
         tokens.push(token);
@@ -110,7 +114,7 @@ impl ProviderTokens {
         if self
             .tokens()
             .iter()
-            .any(|(p, t)| *p == provider && t == token)
+            .any(|(p, t)| *p == provider && t.as_str() == token)
         {
             return Ok(());
         }
@@ -125,7 +129,7 @@ impl ProviderTokens {
     }
 
     /// the tokens themselves, for the calls to the providers
-    pub fn tokens(&self) -> Vec<(ProviderType, String)> {
+    pub fn tokens(&self) -> Tokens {
         self.0
             .lock()
             .map(|tokens| {

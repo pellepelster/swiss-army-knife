@@ -17,9 +17,7 @@ async fn session(
     let target = manager
         .ssh_target(provider.tokens(), &name, password)
         .await?;
-    let runtime = runtime
-        .get()
-        .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
+    let runtime = runtime.needed()?;
     Ok((name, target, runtime))
 }
 

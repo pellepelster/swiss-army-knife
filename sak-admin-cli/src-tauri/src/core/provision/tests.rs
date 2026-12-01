@@ -87,7 +87,7 @@ fn the_container_reaches_the_events_endpoint_on_the_loopback() {
 fn the_backend_gets_the_admin_password_hash_the_addresses_and_the_mail_server() {
     let env = run().backend_env();
     assert_eq!(
-        env,
+        env.as_str(),
         "SAK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$salt$hash\n\
              SAK_IPV4=203.0.113.1\nSAK_IPV6=2001:db8::1\n\
              SAK_SMTP_HOST=smtp.example.org\nSAK_SMTP_PORT=465\nSAK_SMTP_USERNAME=user\n\

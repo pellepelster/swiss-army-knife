@@ -14,6 +14,7 @@ use rust_i18n::t;
 use std::io::Write;
 use std::process::Stdio;
 use std::sync::mpsc;
+use zeroize::Zeroizing;
 
 /// where the files of a run sit inside the container
 const RUN_DIR: &str = "/run/sak";
@@ -106,23 +107,28 @@ impl ProvisionRun {
     /// --env-file` (systemd never parses it), which takes what follows the first `=` as it is: no
     /// quotes, no escapes, nothing trimmed. So a value is written verbatim; only a line break,
     /// which `check_smtp` refuses, would break it
-    pub(crate) fn backend_env(&self) -> String {
-        let mut lines = vec![
-            format!("SAK_ADMIN_PASSWORD_HASH={}", self.admin_password_hash),
-            format!("SAK_IPV4={}", self.target.host),
-            format!(
-                "SAK_IPV6={}",
-                self.target.host_ipv6.clone().unwrap_or_default()
-            ),
-        ];
-        if let Some(smtp) = &self.smtp {
-            lines.push(format!("SAK_SMTP_HOST={}", smtp.host.trim()));
-            lines.push(format!("SAK_SMTP_PORT={}", smtp.port));
-            lines.push(format!("SAK_SMTP_USERNAME={}", smtp.username));
-            lines.push(format!("SAK_SMTP_PASSWORD={}", smtp.password));
-            lines.push(format!("SAK_SMTP_FROM={}", smtp.sender(&self.root_domain)));
+    /// Wiped when it goes, and long enough from the start: a text that grows leaves its copies
+    pub(crate) fn backend_env(&self) -> Zeroizing<String> {
+        use std::fmt::Write;
+        let smtp = self.smtp.as_ref();
+        let long = smtp.map_or(0, |smtp| smtp.username.len() + smtp.password.len());
+        let mut env = Zeroizing::new(String::with_capacity(4096 + long));
+        let ipv6 = self.target.host_ipv6.as_deref().unwrap_or_default();
+        let mut line = |name: &str, value: &dyn std::fmt::Display| {
+            // a text takes everything
+            let _ = writeln!(env, "{name}={value}");
+        };
+        line("SAK_ADMIN_PASSWORD_HASH", &self.admin_password_hash);
+        line("SAK_IPV4", &self.target.host);
+        line("SAK_IPV6", &ipv6);
+        if let Some(smtp) = smtp {
+            line("SAK_SMTP_HOST", &smtp.host.trim());
+            line("SAK_SMTP_PORT", &smtp.port);
+            line("SAK_SMTP_USERNAME", &smtp.username);
+            line("SAK_SMTP_PASSWORD", &smtp.password);
+            line("SAK_SMTP_FROM", &smtp.sender(&self.root_domain));
         }
-        lines.join("\n") + "\n"
+        env
     }
 
     /// ssh uses only the key of the agent that the public key file names
@@ -191,9 +197,7 @@ impl ProvisionManager {
         since: u64,
         on_output: &mut dyn FnMut(ProvisionOutput),
     ) -> Result<(), ProvisionFailure> {
-        let runtime = runtime
-            .get()
-            .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
+        let runtime = runtime.needed()?;
         // the server pulls the images by the digests whose signatures are verified here
         let pinned = [
             (

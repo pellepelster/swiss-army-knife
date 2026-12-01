@@ -343,6 +343,18 @@ struct SessionContainer {
 }
 
 impl SessionContainer {
+    /// a container whose agent has the client key of `target`
+    fn with_key(runtime: &str, target: &SshTarget) -> Result<Self, String> {
+        let container = Self::start(runtime)?;
+        exec_with_input(
+            runtime,
+            &container.name,
+            &["ssh-add", "-q", "-"],
+            &target.client_key.private_key(),
+        )?;
+        Ok(container)
+    }
+
     fn start(runtime: &str) -> Result<Self, String> {
         let name = format!(
             "sakadmin-ssh-{}-{}",
@@ -452,13 +464,7 @@ fn controlling_terminal() -> Option<std::fs::File> {
 /// with the input and output of sakadmin; the exit code of ssh
 pub fn open_session(runtime: &str, target: &SshTarget, command: &[String]) -> Result<i32, String> {
     use std::io::IsTerminal;
-    let container = SessionContainer::start(runtime)?;
-    exec_with_input(
-        runtime,
-        &container.name,
-        &["ssh-add", "-q", "-"],
-        &target.client_key.private_key(),
-    )?;
+    let container = SessionContainer::with_key(runtime, target)?;
     let session = command.is_empty();
     let tty = session.then(controlling_terminal).flatten();
     let terminal = tty.is_some() || (session && std::io::stdin().is_terminal());
@@ -499,13 +505,7 @@ pub fn run_streaming(
     stream: Stream<'_>,
     on_line: &mut (dyn FnMut(String) + Send),
 ) -> Result<i32, String> {
-    let session = SessionContainer::start(runtime)?;
-    exec_with_input(
-        runtime,
-        &session.name,
-        &["ssh-add", "-q", "-"],
-        &target.client_key.private_key(),
-    )?;
+    let session = SessionContainer::with_key(runtime, target)?;
     let mut ssh = container::command(runtime);
     ssh.args(ssh_arguments(
         &session.name,

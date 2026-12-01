@@ -339,22 +339,32 @@ fn a_size_is_shown_in_the_largest_unit_below_1024() {
     assert_eq!(size(2048), "2.0 KiB");
 }
 
+fn secret(text: &str) -> Zeroizing<String> {
+    Zeroizing::new(text.to_string())
+}
+
 #[test]
 fn the_hcloud_token_comes_from_hcloud_token_or_is_typed_never_from_an_argument() {
     assert_eq!(
-        hcloud_token(false, Some("token".into())).unwrap().0,
+        hcloud_token(false, Some(secret("token")))
+            .unwrap()
+            .0
+            .as_str(),
         "token"
     );
     // the api gets the token without what was copied around it
     assert_eq!(
-        hcloud_token(false, Some(" token\n".into())).unwrap().0,
+        hcloud_token(false, Some(secret(" token\n")))
+            .unwrap()
+            .0
+            .as_str(),
         "token"
     );
     if !std::io::stdin().is_terminal() {
         for (ask, from_env) in [
-            (true, Some("token".to_string())),
+            (true, Some(secret("token"))),
             (false, None),
-            (false, Some(" ".to_string())),
+            (false, Some(secret(" "))),
         ] {
             assert_eq!(
                 hcloud_token(ask, from_env)
@@ -402,15 +412,18 @@ fn the_smtp_password_comes_from_sak_smtp_password_or_is_typed_never_from_an_argu
 fn the_password_comes_from_sak_password_or_is_typed_never_from_an_argument() {
     // SAK_PASSWORD, for both fields
     assert_eq!(
-        password(false, Typed::Twice, Some("from the environment".into())).unwrap(),
-        ("from the environment".into(), "from the environment".into())
+        password(false, Typed::Twice, Some(secret("from the environment"))).unwrap(),
+        (
+            secret("from the environment"),
+            secret("from the environment")
+        )
     );
     // asked for, or no SAK_PASSWORD: typed, which needs a terminal; the tests have none
     if !std::io::stdin().is_terminal() {
         for (ask, from_env) in [
-            (true, Some("x".to_string())),
+            (true, Some(secret("x"))),
             (false, None),
-            (false, Some(String::new())),
+            (false, Some(secret(""))),
         ] {
             assert_eq!(
                 password(ask, Typed::Once, from_env)
@@ -447,7 +460,7 @@ fn the_arguments_of_the_commands() {
     assert!(!deployment.password);
     assert_eq!(
         deployment
-            .deployment(Intent::Deploy, ("p".into(), "q".into()), "")
+            .deployment(Intent::Deploy, (secret("p"), secret("q")), "")
             .password_repeat
             .as_str(),
         "q"

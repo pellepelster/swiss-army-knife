@@ -10,7 +10,7 @@ mod provider_tokens;
 pub use provider_tokens::ProviderTokensCheck;
 pub use sak_desktop_shared::checks::{CheckResult, Progress};
 
-use crate::core::providers::ProviderType;
+use crate::core::providers::Tokens;
 use serde::Serialize;
 
 /// a check of sakadmin
@@ -27,7 +27,7 @@ pub struct Found {
     /// why something a killed sakadmin left could not be removed (`cleanup`)
     pub not_cleaned: Vec<String>,
     /// the tokens validated with their provider
-    pub tokens: Vec<(ProviderType, String)>,
+    pub tokens: Tokens,
 }
 
 /// the checks in the order they run; the token check checks `tokens`

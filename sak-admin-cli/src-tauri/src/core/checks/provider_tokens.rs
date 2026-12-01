@@ -3,20 +3,23 @@ use crate::core::providers::ProviderType;
 use crate::core::runtime::block_on;
 use rust_i18n::t;
 use sak_desktop_shared::checks::Check;
+use zeroize::Zeroizing;
 
 /// the provider tokens given to sakadmin, each validated and given back, named by where it came
 /// from: for the window the variables that are set (e.g. HCLOUD_TOKEN), for the command line
 /// HCLOUD_TOKEN or the terminal
 pub struct ProviderTokensCheck {
-    tokens: Vec<(ProviderType, String, &'static str)>,
+    tokens: Vec<(ProviderType, Zeroizing<String>, &'static str)>,
 }
 
 impl ProviderTokensCheck {
     /// the tokens with where they came from, the empty ones left out
-    pub fn new(tokens: Vec<(ProviderType, String, &'static str)>) -> Self {
+    pub fn new(tokens: Vec<(ProviderType, Zeroizing<String>, &'static str)>) -> Self {
         let tokens = tokens
             .into_iter()
-            .map(|(provider, token, source)| (provider, token.trim().to_string(), source))
+            .map(|(provider, token, source)| {
+                (provider, Zeroizing::new(token.trim().to_string()), source)
+            })
             .filter(|(_, token, _)| !token.is_empty())
             .collect();
         Self { tokens }
@@ -31,7 +34,7 @@ impl ProviderTokensCheck {
                     let variable = provider.token_variable();
                     std::env::var(variable)
                         .ok()
-                        .map(|token| (*provider, token, variable))
+                        .map(|token| (*provider, Zeroizing::new(token), variable))
                 })
                 .collect(),
         )
@@ -82,16 +85,16 @@ mod tests {
     fn empty_tokens_are_left_out_and_without_one_the_check_does_not_apply() {
         let check = ProviderTokensCheck::new(vec![(
             ProviderType::Hetzner,
-            "  ".to_string(),
+            Zeroizing::new("  ".to_string()),
             "HCLOUD_TOKEN",
         )]);
         assert!(!check.applies());
         let check = ProviderTokensCheck::new(vec![(
             ProviderType::Hetzner,
-            " t ".to_string(),
+            Zeroizing::new(" t ".to_string()),
             "--hcloud-token",
         )]);
         assert!(check.applies());
-        assert_eq!(check.tokens[0].1, "t");
+        assert_eq!(check.tokens[0].1.as_str(), "t");
     }
 }

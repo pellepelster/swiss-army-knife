@@ -4,9 +4,9 @@
 //! itself never reads it back. No existing file is replaced, so a directory that has files of
 //! these names (e.g. `~/.ssh`) keeps them
 
+use crate::core::private::{self, Access};
 use crate::core::ssh::SshTarget;
 use rust_i18n::t;
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -40,13 +40,6 @@ fn config(name: &str, host: &str, directory: &Path) -> String {
 
 /// writes a new file that only the user reads and writes; an existing one is the error
 fn write_new(path: &Path, content: &str) -> Result<(), String> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
     let failed = |error: std::io::Error| {
         t!(
             "common.ssh.config_not_written",
@@ -55,7 +48,7 @@ fn write_new(path: &Path, content: &str) -> Result<(), String> {
         )
         .to_string()
     };
-    let mut file = options.open(path).map_err(failed)?;
+    let mut file = private::new_file(path, Access::ReadWrite).map_err(failed)?;
     file.write_all(content.as_bytes()).map_err(failed)
 }
 
@@ -96,14 +89,7 @@ pub fn write(name: &str, target: &SshTarget, directory: &Path) -> Result<PathBuf
         .to_string());
     }
     if !directory.exists() {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&directory).map_err(|error| {
+        private::dirs(&directory).map_err(|error| {
             t!(
                 "common.ssh.config_not_written",
                 path = directory.display(),

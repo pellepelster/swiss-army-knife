@@ -121,6 +121,12 @@ impl ContainerRuntime {
         self.0.lock().ok().and_then(|runtime| *runtime)
     }
 
+    /// the runtime, or why nothing can run without one
+    pub fn needed(&self) -> Result<&'static str, String> {
+        self.get()
+            .ok_or_else(|| t!("common.provision.no_runtime").to_string())
+    }
+
     pub fn set(&self, runtime: &'static str) {
         if let Ok(mut current) = self.0.lock() {
             *current = Some(runtime);

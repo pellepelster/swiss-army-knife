@@ -130,20 +130,6 @@ Fix: a feature `sign-in` that sakbackup enables, with the packages of the keycha
 
 ### Duplication and simplification
 
-#### `DA-97` sakadmin (read)
-
-- Dead: `apply_prepared` takes an `Option` that is always `Some`; `Prepared::registry` marks each resource of a
-  destroy as recreatable, which only a test reads.
-- A plan reads all zones and their records two to three times: `discover`, then `prepare` with `list_all`.
-- `discover` has the same loop for the server, the key and the firewall, and takes the first one with the label,
-  not the one named `sak-<name>` as for the volume and the addresses.
-- "The runtime or `no_runtime`" five times; a new private file three times and a private directory three times
-  (`runs.rs`, `local.rs`, `ssh_config.rs`); the key into an agent twice.
-- The command line and the window each complete, prepare, plan and apply a deploy in their own way.
-- `row()` (`ui/run.js`) and `resource()` (`ui/deployments.js`) build the same element.
-- The password and the token of the command line and the text of `backend.env` are a `String` that is not wiped;
-  the window wipes them.
-
 #### `DA-98` sak-cloud (read)
 
 `update_labels` is the same in five kinds; unprotect and wait in three; `CreateAnswer` four times. `api/zones.rs`

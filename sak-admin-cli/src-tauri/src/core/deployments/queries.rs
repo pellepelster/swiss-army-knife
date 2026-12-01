@@ -13,18 +13,16 @@ use crate::core::deployments::model::{
     DiscoveredDeployment, UserMode, discover, root_domains, state,
 };
 use crate::core::error::SakadminError;
-use crate::core::providers::ProviderType;
+use crate::core::providers::{ProviderType, Tokens};
 use rust_i18n::t;
 use sak_cloud::hetzner::api::{HetznerApi, Location};
 use sak_cloud::hetzner::dns_record::first_address;
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 impl DeploymentManager {
     /// the deployments at every provider with a token, by provider and name
-    pub async fn list(
-        &self,
-        tokens: Vec<(ProviderType, String)>,
-    ) -> Result<Vec<DeploymentResponse>, String> {
+    pub async fn list(&self, tokens: Tokens) -> Result<Vec<DeploymentResponse>, String> {
         let mut deployments = Vec::new();
         for (provider, token) in tokens {
             match provider {
@@ -49,7 +47,7 @@ impl DeploymentManager {
     /// it, and its plan. An apply of the check applies that deploy
     pub async fn check(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
         password: &str,
         location: Location,
@@ -69,7 +67,7 @@ impl DeploymentManager {
     /// acme ca and, for multi user, the admin and the mail server. A complete deploy reads nothing
     pub async fn completed(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         deployment: DeploymentRequest,
         smtp_password: &str,
     ) -> Result<DeploymentRequest, SakadminError> {
@@ -85,7 +83,7 @@ impl DeploymentManager {
     /// the deployment `name` at the hetzner project; a wrong name is a usage error (`EXIT_USAGE`)
     pub(super) async fn find(
         &self,
-        tokens: &[(ProviderType, String)],
+        tokens: &[(ProviderType, Zeroizing<String>)],
         name: &str,
     ) -> Result<DiscoveredDeployment, SakadminError> {
         let name = checked_name(name)?;
@@ -107,7 +105,7 @@ impl DeploymentManager {
     /// the root domain and dns mode of its dns records. Why it did not answer is `unread`
     pub async fn detected(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
         password: &str,
     ) -> Result<Detected, SakadminError> {
@@ -128,7 +126,7 @@ impl DeploymentManager {
     /// resources or its ssh key
     pub async fn check_password(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
         password: &str,
     ) -> Result<(), SakadminError> {
@@ -139,7 +137,7 @@ impl DeploymentManager {
     /// the server of the deployment `name` and the keys of `password` to reach it, password checked
     pub async fn ssh_target(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
         password: &str,
     ) -> Result<crate::core::ssh::SshTarget, SakadminError> {
@@ -167,7 +165,7 @@ impl DeploymentManager {
     /// where the deployment `name` answers its users, password checked
     pub async fn public_endpoint(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
         password: &str,
     ) -> Result<Endpoint, SakadminError> {
@@ -179,7 +177,7 @@ impl DeploymentManager {
     /// `name` can use it in
     pub async fn root_domains(
         &self,
-        tokens: Vec<(ProviderType, String)>,
+        tokens: Tokens,
         name: &str,
     ) -> Result<Vec<RootDomainResponse>, String> {
         let (provider, api) = hetzner_api(&tokens).map_err(|error| error.message)?;

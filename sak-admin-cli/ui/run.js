@@ -4,6 +4,7 @@
 // applies only what the page showed (apply_checked), and a plan that deletes or replaces something
 // is confirmed first
 import { openDeployment } from './password.js';
+import { resourceRow } from './resource.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { errorOf, errorText } from './shared/errors.js';
 import { Channel, currentVisit, invoke, isCurrent, navigate, setFailure, setStatus, show, text } from './shared/views.js';
@@ -35,32 +36,18 @@ export function intentText(key, intent) {
 // rust decides the action and the working text (`common.working.<working>`) the row shows when the
 // run starts
 export function row({ kind, name: resourceName, resourceStatus, action, working, status: state, changes }) {
-  const item = document.createElement('li');
-  item.className = 'resource';
+  const status = text(`common.resource_status.${resourceStatus}`);
+  const { item, mark, part } = resourceRow(
+    text(`common.deployments.resource.${kind}`),
+    resourceName,
+    action ? `${status}, ${text(`common.plan.${action}`)}` : status,
+  );
   item.dataset.status = state;
   item.dataset.working = working;
-  const mark = document.createElement('span');
-  mark.className = 'resource-state sak-led';
+  mark.classList.add('sak-led');
   mark.dataset.sakState = LEDS[state] ?? 'neutral';
-  mark.setAttribute('aria-hidden', 'true');
-  const kindLabel = document.createElement('span');
-  kindLabel.className = 'resource-kind';
-  kindLabel.textContent = text(`common.deployments.resource.${kind}`);
-  const name = document.createElement('span');
-  name.className = 'resource-name';
-  name.textContent = resourceName;
-  const detail = document.createElement('span');
-  detail.className = 'resource-detail';
-  const status = text(`common.resource_status.${resourceStatus}`);
-  detail.textContent = action ? `${status}, ${text(`common.plan.${action}`)}` : status;
-  item.append(mark, kindLabel, name, detail);
   // the provisioning tells no more than that it runs
-  for (const change of kind === 'provisioning' ? [] : changes) {
-    const line = document.createElement('span');
-    line.className = 'resource-change';
-    line.textContent = change;
-    item.append(line);
-  }
+  for (const change of kind === 'provisioning' ? [] : changes) part('resource-change', change);
   return item;
 }
 

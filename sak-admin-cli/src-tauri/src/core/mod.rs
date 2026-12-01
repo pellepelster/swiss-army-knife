@@ -17,6 +17,7 @@ pub mod instances;
 pub mod keys;
 pub mod local;
 pub mod maintenance;
+pub(crate) mod private;
 pub mod progress;
 pub mod providers;
 pub mod provision;

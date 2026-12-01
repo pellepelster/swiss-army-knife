@@ -3,16 +3,17 @@
 //! process of the machine can read the arguments
 
 use super::*;
+use zeroize::Zeroizing;
 
 /// the token of the project: HCLOUD_TOKEN unless `ask`, else typed. Without a token and a terminal,
 /// a usage error
 pub(super) fn hcloud_token(
     ask: bool,
-    from_env: Option<String>,
+    from_env: Option<Zeroizing<String>>,
 ) -> Result<HetznerToken, SakadminError> {
     // a token copied with a line break or a space around it is the token
     if !ask && let Some(token) = from_env.filter(|token| !token.trim().is_empty()) {
-        return Ok(HetznerToken(token.trim().to_string()));
+        return Ok(HetznerToken(Zeroizing::new(token.trim().to_string())));
     }
     if !std::io::stdin().is_terminal() {
         return Err(SakadminError::new(
@@ -21,7 +22,8 @@ pub(super) fn hcloud_token(
         ));
     }
     rpassword::prompt_password(t!("cli.hcloud_token_prompt").as_ref())
-        .map(|token| HetznerToken(token.trim().to_string()))
+        .map(Zeroizing::new)
+        .map(|token| HetznerToken(Zeroizing::new(token.trim().to_string())))
         .map_err(|error| error.to_string().into())
 }
 
@@ -37,8 +39,8 @@ pub(super) enum Typed {
 pub(super) fn password(
     ask: bool,
     typed: Typed,
-    from_env: Option<String>,
-) -> Result<(String, String), SakadminError> {
+    from_env: Option<Zeroizing<String>>,
+) -> Result<(Zeroizing<String>, Zeroizing<String>), SakadminError> {
     if !ask && let Some(password) = from_env.filter(|password| !password.is_empty()) {
         return Ok((password.clone(), password));
     }
@@ -46,7 +48,9 @@ pub(super) fn password(
         return Err(SakadminError::new(t!("cli.no_password"), ErrorKind::Usage));
     }
     let prompt = |prompt: std::borrow::Cow<'_, str>| {
-        rpassword::prompt_password(prompt.as_ref()).map_err(|error| error.to_string())
+        rpassword::prompt_password(prompt.as_ref())
+            .map(Zeroizing::new)
+            .map_err(|error| error.to_string())
     };
     let first = prompt(t!("cli.password_prompt"))?;
     let second = match typed {
@@ -76,8 +80,8 @@ pub(super) fn smtp_password_variable() -> Option<String> {
     std::env::var(SMTP_PASSWORD_VARIABLE).ok()
 }
 
-pub(super) fn password_variable() -> Option<String> {
-    std::env::var(PASSWORD_VARIABLE).ok()
+pub(super) fn password_variable() -> Option<Zeroizing<String>> {
+    std::env::var(PASSWORD_VARIABLE).ok().map(Zeroizing::new)
 }
 
 /// the name of the deployment typed on the terminal after `prompt`; anything else changes nothing.

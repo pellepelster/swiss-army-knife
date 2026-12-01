@@ -44,6 +44,7 @@ use server::*;
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::io::IsTerminal;
+use zeroize::Zeroizing;
 
 // whether the arguments ask for the command line, as for every desktop app
 pub use sak_desktop_shared::cli::is_command_line;
@@ -153,7 +154,10 @@ async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
         None => String::new(),
     };
     let provider = needs.provider;
-    let token = hcloud_token(provider.hcloud_token, std::env::var("HCLOUD_TOKEN").ok())?;
+    let token = hcloud_token(
+        provider.hcloud_token,
+        std::env::var("HCLOUD_TOKEN").ok().map(Zeroizing::new),
+    )?;
     let runtime = check(&token, command.prints_json()).await?;
     let done = match command {
         ProjectCommand::Ssh { name, command, .. } => {

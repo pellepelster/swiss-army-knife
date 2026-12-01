@@ -29,6 +29,13 @@ impl HetznerDnsZoneProvisioner {
 
     /// every zone of the project with its rrsets, sorted by the name of the zone
     pub async fn list_all(&self) -> Result<Vec<HetznerDnsZoneListing>> {
+        let mut listings = self.list_in_order().await?;
+        listings.sort_by(|a, b| a.zone.name.cmp(&b.zone.name));
+        Ok(listings)
+    }
+
+    /// every zone of the project with its rrsets, in the order of the api
+    pub async fn list_in_order(&self) -> Result<Vec<HetznerDnsZoneListing>> {
         let zones = self.api.zones();
         let mut listings = Vec::new();
         for zone in zones.list(&ListQuery::new()).await? {
@@ -38,7 +45,6 @@ impl HetznerDnsZoneProvisioner {
                 rrsets,
             });
         }
-        listings.sort_by(|a, b| a.zone.name.cmp(&b.zone.name));
         Ok(listings)
     }
 }

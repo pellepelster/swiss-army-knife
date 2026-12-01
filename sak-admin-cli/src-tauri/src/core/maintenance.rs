@@ -5,7 +5,7 @@
 use crate::core::deployments::DeploymentManager;
 use crate::core::error::SakadminError;
 use crate::core::i18n::Hint;
-use crate::core::providers::ProviderType;
+use crate::core::providers::Tokens;
 use crate::core::sak_backend;
 use crate::core::ssh::{SshTarget, limited};
 use rust_i18n::t;
@@ -226,7 +226,7 @@ impl Answer {
 /// server has its timeout (`limited`)
 pub async fn perform(
     manager: &DeploymentManager,
-    tokens: Vec<(ProviderType, String)>,
+    tokens: Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
     password: &str,
@@ -234,9 +234,7 @@ pub async fn perform(
     on_line: impl FnMut(String) + Send + Clone + 'static,
 ) -> Result<Answer, SakadminError> {
     let target = Arc::new(manager.ssh_target(tokens.clone(), name, password).await?);
-    let runtime = container
-        .get()
-        .ok_or_else(|| t!("common.provision.no_runtime").to_string())?;
+    let runtime = container.needed()?;
     let mut on_step = on_line.clone();
     on_step(
         t!(
@@ -283,7 +281,7 @@ pub async fn perform(
 /// the server of a maintenance, and what finds it again after a reboot
 struct Server<'a> {
     manager: &'a DeploymentManager,
-    tokens: Vec<(ProviderType, String)>,
+    tokens: Tokens,
     runtime: &'static str,
     target: Arc<SshTarget>,
     name: &'a str,
@@ -502,7 +500,7 @@ fn change_line(change: &PackageChange) -> String {
 /// the wait goes to `on_line`
 async fn wait_after_reboot(
     manager: &DeploymentManager,
-    tokens: Vec<(ProviderType, String)>,
+    tokens: Tokens,
     name: &str,
     password: &str,
     on_line: &mut (dyn FnMut(String) + Send),

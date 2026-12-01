@@ -4,6 +4,7 @@
 //! only that password reads them, on whatever machine; they hold the password of the mail server
 
 use crate::core::keys::BackupKey;
+use crate::core::private::{self, Access};
 use rust_i18n::t;
 use sak_desktop_shared::secrets::write_checked;
 use serde::Serialize;
@@ -31,28 +32,12 @@ pub fn settings_path(name: &str) -> Result<PathBuf, String> {
 
 /// creates the directory and those above it below the home of the user, each only for the user
 pub(crate) fn create_private_dir(path: &Path) -> Result<(), String> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .create(path)
-        .map_err(|error| not_written(path, error))
+    private::dirs(path).map_err(|error| not_written(path, error))
 }
 
 /// a new file only the user reads, never one that is there already
 pub(crate) fn create_private_file(path: &Path) -> Result<File, String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path).map_err(|error| not_written(path, error))
+    private::new_file(path, Access::ReadWrite).map_err(|error| not_written(path, error))
 }
 
 fn not_written(path: &Path, error: impl std::fmt::Display) -> String {

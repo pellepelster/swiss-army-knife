@@ -4,6 +4,7 @@
 //! (`cleanup`)
 
 use crate::core::container;
+use crate::core::private::{self, Access};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -63,14 +64,7 @@ impl RunDir {
 
     /// fails when anything exists at `path`, also a link of someone else; private from the start
     fn create_at(path: PathBuf, runtime: &str, name: String) -> Result<Self, String> {
-        #[allow(unused_mut)]
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&path).map_err(|e| e.to_string())?;
+        private::new_dir(&path).map_err(|e| e.to_string())?;
         track(path.clone(), runtime, &name);
         Ok(RunDir {
             path,
@@ -80,16 +74,8 @@ impl RunDir {
 
     /// a new file only the user can read; the container reads it as the user
     pub fn write(&self, name: &str, content: &str) -> Result<(), String> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o400);
-        }
-        let mut file = options
-            .open(self.path.join(name))
-            .map_err(|e| e.to_string())?;
+        let mut file =
+            private::new_file(&self.path.join(name), Access::Read).map_err(|e| e.to_string())?;
         file.write_all(content.as_bytes())
             .map_err(|e| e.to_string())
     }
