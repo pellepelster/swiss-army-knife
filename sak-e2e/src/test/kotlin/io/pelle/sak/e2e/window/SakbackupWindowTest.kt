@@ -710,6 +710,210 @@ class SakbackupWindowTest {
         }
     }
 
+    private fun com.microsoft.playwright.Page.open(page: String) = locator("#nav button[data-page=$page]").click()
+
+    // an entry of the menu of the first row of a list, also while its menu is closed
+    private fun com.microsoft.playwright.Page.entry(
+        list: String,
+        label: String,
+    ) = locator("$list li").first().locator("[role=menuitem]", com.microsoft.playwright.Locator.LocatorOptions().setHasText(label)).first()
+
+    private fun com.microsoft.playwright.Page.choose(
+        list: String,
+        label: String,
+    ) {
+        locator("$list li [aria-haspopup=menu]").first().click()
+        entry(list, label).click()
+    }
+
+    private val changes =
+        """
+        (() => {
+          const { invoke } = window.__TAURI__.core;
+          const held = (name) => (args) => new Promise((resolve, reject) => { window[name] = { resolve, reject, args }; });
+          const snapshot = (id) => ({
+            id: id.repeat(64), shortId: id.repeat(8), time: '2026-11-23T08:00:00Z', hostname: 'annas-laptop', paths: ['/home/anna'], planId: 3, summary: null,
+          });
+          return {
+            run_backup: held('__sakBackup'),
+            delete_snapshot: held('__sakDelete'),
+            delete_repository: held('__sakDeleteRepository'),
+            snapshots: async () => ({ initialized: true, snapshots: [snapshot('a'), snapshot('b')] }),
+          };
+        })()
+        """.trimIndent()
+
+    @Test
+    fun `the rows of each page follow a run and a delete, until they end`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(changes)
+            val page = context.openWindow()
+            page.backUp()
+            page.waitForFunction("() => window.__sakBackup !== undefined")
+            page.open("repositories")
+            val deleteRepository = page.entry("#repositories-list", "Delete")
+            assertThat(deleteRepository).isDisabled()
+            assertThat(deleteRepository).hasAttribute("title", "A backup, a restore or a deletion is running.")
+            // it ends while the page shows
+            page.evaluate(
+                """
+                () => window.__sakBackup.resolve({
+                  filesNew: 0, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0, expireFailed: null,
+                })
+                """.trimIndent(),
+            )
+            assertThat(deleteRepository).isEnabled()
+            assertThat(deleteRepository).hasAttribute("title", "")
+
+            // the delete of a snapshot counts as a run
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            page.choose("#snapshots-list", "Delete")
+            page.locator("#confirm-dialog-submit").click()
+            page.waitForFunction("() => window.__sakDelete !== undefined")
+            assertThat(page.entry("#snapshots-list", "Delete")).isDisabled()
+            page.open("repositories")
+            assertThat(page.entry("#repositories-list", "Delete")).isDisabled()
+            page.open("plans")
+            val run = page.locator("#plans-list li .row-actions button").first()
+            assertThat(run).isDisabled()
+            assertThat(run).hasText("Back up now")
+            assertThat(page.locator("#plans-list .row-running")).hasCount(0)
+            page.evaluate("() => window.__sakDelete.reject({ errors: [{ code: 'app.failed', message: 'no answer' }] })")
+            assertThat(run).isEnabled()
+        }
+    }
+
+    @Test
+    fun `the error of an action of a row is in the row until its next action`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(changes)
+            val page = context.openWindow()
+            page.open("repositories")
+            assertThat(page.locator("#repositories-list .row-card")).hasCount(2)
+            val height = page.locator("#repositories-list .row-card").first().boundingBox()!!.height
+            for (message in listOf("first", "second")) {
+                page.choose("#repositories-list", "Delete")
+                page.locator("#confirm-dialog-submit").click()
+                page.waitForFunction("() => window.__sakDeleteRepository !== undefined")
+                assertThat(page.locator("#repositories-list .row-error").first()).hasText("")
+                page.evaluate("message => { window.__sakDeleteRepository.reject({ errors: [{ code: 'app.failed', message }] }); window.__sakDeleteRepository = undefined; }", message)
+                assertThat(page.locator("#repositories-list .row-error").first()).containsText(message)
+                assertThat(page.locator("#repositories-list .row-error").last()).hasText("")
+                assertThat(page.locator("#repositories-status")).hasText("")
+            }
+            // below the row, which is as high as before otherwise
+            val row = page.locator("#repositories-list .row-card").first()
+            val body = row.locator(".row-body").boundingBox()!!
+            val error = row.locator(".row-error").boundingBox()!!
+            check(error.y >= body.y + body.height - 1 && error.width > body.width) { "$body $error" }
+            check(kotlin.math.abs(page.locator("#repositories-list .row-card").last().boundingBox()!!.height - height) < 1) { "another height" }
+
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            page.choose("#snapshots-list", "Delete")
+            page.locator("#confirm-dialog-submit").click()
+            page.waitForFunction("() => window.__sakDelete !== undefined")
+            page.evaluate("() => window.__sakDelete.reject({ errors: [{ code: 'app.failed', message: 'no answer' }] })")
+            assertThat(page.locator("#snapshots-list .row-error").first()).containsText("no answer")
+            assertThat(page.locator("#snapshots-status")).hasText("")
+        }
+    }
+
+    @Test
+    fun `many skipped files are shown up to a limit with the number of the others`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                ({
+                  run_backup: ({ onEvent }) => new Promise((resolve) => {
+                    window.__sakSkip = (from, to) => { for (let n = from; n < to; n += 1) onEvent.onmessage({ kind: 'skipped', message: '/home/anna/' + n }); };
+                    window.__sakDone = () => resolve({
+                      filesNew: 0, filesChanged: 0, filesUnmodified: 0, dataAdded: 0, snapshotId: 'f7df', empty: false, removed: 0, expireFailed: null,
+                    });
+                  }),
+                  // more than a call takes as arguments
+                  restore_backup: async () => ({ skipped: Array.from({ length: 70000 }, (_, n) => '/home/anna/' + n) }),
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.backUp()
+            page.waitForFunction("() => window.__sakSkip !== undefined")
+            val lines = page.locator("#run-skipped li")
+            page.evaluate("() => window.__sakSkip(0, 1000)")
+            assertThat(lines).hasCount(1000)
+            assertThat(lines.first()).containsText("/home/anna/0")
+            assertThat(lines.last()).containsText("/home/anna/999")
+            page.evaluate("() => window.__sakSkip(1000, 1500)")
+            assertThat(lines).hasCount(1001)
+            assertThat(lines.last()).hasText("and 500 more")
+            page.evaluate("() => window.__sakSkip(1500, 1501)")
+            assertThat(lines.last()).hasText("and 501 more")
+            assertThat(lines).hasCount(1001)
+            page.evaluate("() => window.__sakDone()")
+            page.locator("#run-close").click()
+
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#run-status")).containsText("70000")
+            assertThat(lines).hasCount(1001)
+            assertThat(lines.first()).hasText("/home/anna/0")
+            assertThat(lines.last()).hasText("and 69000 more")
+        }
+    }
+
+    @Test
+    fun `how many snapshots stay is checked when a field is left, and no other field enables the save`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            val page = context.openWindow()
+            page.open("plans")
+            page.locator("#plans-list .row-body").first().click()
+            val keep = page.locator("#plan-keep-last")
+            val error = page.locator("#plan-keep-error")
+            val save = page.locator("#plan-submit")
+            keep.fill("5000")
+            assertThat(error).hasText("")
+            assertThat(save).isEnabled()
+            keep.blur()
+            assertThat(error).not().hasText("")
+            assertThat(save).isDisabled()
+            page.locator("#plan-name").fill("other")
+            page.locator("#plan-name").blur()
+            assertThat(save).isDisabled()
+            keep.fill("5")
+            assertThat(error).hasText("")
+            assertThat(save).isEnabled()
+            keep.blur()
+            assertThat(error).hasText("")
+            assertThat(save).isEnabled()
+        }
+    }
+
+    @Test
+    fun `the excludes of a plan of another computer have a disabled cancel that says why`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.answering(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  return { plans: async () => (await invoke('plans')).map((plan, at) => ({ ...plan, host: 'annas-server' })) };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("plans")
+            page.locator("#plans-list .row-body").first().click()
+            page.locator("#plan-excludes-edit").click()
+            val cancel = page.locator("#excludes-cancel")
+            assertThat(cancel).isVisible()
+            assertThat(cancel).isDisabled()
+            assertThat(cancel).hasAttribute("title", "This plan can only be changed on its own computer.")
+            page.locator("#excludes-done").click()
+            assertThat(page.locator("#excludes-dialog")).isHidden()
+        }
+    }
+
     // a sign-out that waits until the test answers it (__sakOut), the first page has an answer that
     // comes late; `answers` are more answers of rust
     private fun signOut(

@@ -5,7 +5,7 @@
 use crate::core::api::own_host;
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Choice, Chosen, Given, PasswordStore, Source, run_with};
-use crate::core::progress::{Parsed, Rate, parse};
+use crate::core::progress::{Pace, Parsed, Rate, Said, parse};
 use crate::core::repository::Repository;
 use crate::core::restic::{
     Hidden, Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
@@ -462,7 +462,7 @@ fn backup_command(restic: &Restic, plan: &Plan, exclude_file: Option<&Path>) -> 
     command
 }
 
-/// reads what restic says on its standard error, on a thread of its own: all of it, and whether
+/// reads what restic says on its standard error, on a thread of its own: its ends (`Said`), and whether
 /// something could not be read
 fn read_errors(
     stderr: ChildStderr,
@@ -470,7 +470,7 @@ fn read_errors(
     on_event: impl Fn(RunEvent) + Send + 'static,
 ) -> JoinHandle<(String, bool)> {
     std::thread::spawn(move || {
-        let (mut said, mut skipped) = (Vec::new(), false);
+        let (mut said, mut skipped) = (Said::default(), false);
         for line in lines(stderr) {
             let line = hidden.hide(&line);
             if let Some(message) = unread(&line) {
@@ -479,30 +479,33 @@ fn read_errors(
             }
             said.push(line);
         }
-        (said.join("\n"), skipped)
+        (said.text(), skipped)
     })
 }
 
-/// passes on the progress until restic closes its standard output; its summary, when it gave one
+/// passes on the progress, once a second, until restic closes its standard output; its summary, when it gave one
 fn read_output(
     stdout: ChildStdout,
     hidden: &Hidden,
     on_event: &impl Fn(RunEvent),
 ) -> Option<RunSummary> {
     let mut summary = None;
-    let mut rate = Rate::default();
+    let (mut rate, mut pace) = (Rate::default(), Pace::default());
     for line in lines(stdout) {
         match parse(&hidden.hide(&line)) {
             Some(Parsed::Progress(mut event)) => {
+                let now = Instant::now();
                 if let RunEvent::Progress {
                     bytes_done,
                     bytes_per_second,
                     ..
                 } = &mut event
                 {
-                    *bytes_per_second = rate.of(Instant::now(), *bytes_done);
+                    *bytes_per_second = rate.of(now, *bytes_done);
                 }
-                on_event(event)
+                if pace.due(now) {
+                    on_event(event)
+                }
             }
             Some(Parsed::Summary(done)) => summary = Some(done),
             None => {}

@@ -26,6 +26,57 @@ impl Rate {
     }
 }
 
+/// when the progress is told: restic says it up to 60 times a second, nobody reads more than one
+#[derive(Default)]
+pub(super) struct Pace(Option<Instant>);
+
+impl Pace {
+    const EVERY: Duration = Duration::from_secs(1);
+
+    /// whether one is told at `now`: the first one, then one each second
+    pub(super) fn due(&mut self, now: Instant) -> bool {
+        let due = self
+            .0
+            .is_none_or(|told| now.duration_since(told) >= Self::EVERY);
+        if due {
+            self.0 = Some(now);
+        }
+        due
+    }
+}
+
+/// what restic said, its first and its last lines: the reason of a failure is one of them, between
+/// them can be a line for each file it could not read
+#[derive(Default)]
+pub(super) struct Said {
+    first: Vec<String>,
+    last: VecDeque<String>,
+}
+
+impl Said {
+    /// how many lines are kept at each end
+    const LINES: usize = 100;
+
+    pub(super) fn push(&mut self, line: String) {
+        if self.first.len() < Self::LINES {
+            self.first.push(line);
+            return;
+        }
+        if self.last.len() == Self::LINES {
+            self.last.pop_front();
+        }
+        self.last.push_back(line);
+    }
+
+    pub(super) fn text(self) -> String {
+        self.first
+            .into_iter()
+            .chain(self.last)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 /// the whole percent of the part that is done, from 0 to 1. Rounded down, so nothing shows 100%
 /// before the end; a part like 0.29 is not quite 29% as a float
 fn whole_percent(done: f64) -> u8 {
@@ -71,6 +122,35 @@ pub(super) fn parse(line: &str) -> Option<Parsed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_progress_is_told_once_a_second() {
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        // 60 a second for three seconds
+        let told = (0..180u64).filter(|n| pace.due(start + Duration::from_millis(n * 1000 / 60)));
+        assert_eq!(told.collect::<Vec<_>>(), [0, 60, 120]);
+    }
+
+    #[test]
+    fn the_first_and_the_last_lines_are_kept_in_their_order() {
+        let said = |lines: usize| {
+            let mut said = Said::default();
+            (0..lines).for_each(|line| said.push(line.to_string()));
+            said.text()
+                .lines()
+                .map(|line| line.parse().unwrap())
+                .collect::<Vec<usize>>()
+        };
+        assert_eq!(said(0), Vec::<usize>::new());
+        for all in [1, 99, 100, 101, 200] {
+            assert_eq!(said(all), (0..all).collect::<Vec<_>>());
+        }
+        assert_eq!(
+            said(70_000),
+            (0..100).chain(69_900..70_000).collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn the_rate_is_the_bytes_a_second_over_the_last_seconds() {

@@ -5,16 +5,18 @@ import {
   button,
   copyEntry,
   createButton,
-  disable,
+  disableFor,
   entry,
   loadFailed,
   row,
   rowDetail,
+  rowError,
   rowName,
+  runRows,
   saveFailed,
   signedOut,
 } from './rows.js';
-import { isRunning, runFailure, size } from './run.js';
+import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { failedText } from './shared/errors.js';
 import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
@@ -30,6 +32,8 @@ const formStatus = $('repository-status');
 const submit = $('repository-submit');
 
 let shell = null;
+const runs = runRows();
+onRunsChanged(runs.update);
 
 export function initRepositories(pageShell) {
   shell = pageShell;
@@ -40,6 +44,7 @@ export async function showRepositories() {
   shell.toolbar(createButton(text('ui.repositories.create'), showCreate));
   shell.page('page-repositories');
   list.replaceChildren();
+  runs.clear();
   total.textContent = '';
   setStatus(status, text('ui.repositories.loading'));
   try {
@@ -64,13 +69,14 @@ function repositoryRow(repository) {
   );
   // a password kept in the keychain (BACKUP-3) is forgotten here; disabled while none is kept
   const forget = entry(text('ui.repositories.forget_password'), async () => {
+    rowError(item, '');
     try {
       await invoke('forget_password', { repositoryId: repository.id });
       disableForget(forget);
       setStatus(status, text('ui.repositories.forgot', { name: repository.description }));
     } catch (failure) {
       const said = runFailure(failure, shell, repository.description);
-      if (said !== null) setFailure(status, said);
+      if (said !== null) rowError(item, said);
     }
   });
   disableForget(forget);
@@ -86,10 +92,10 @@ function repositoryRow(repository) {
       }
     })
     .catch(() => {});
-  // a soft delete with its backup plans (BACKUP-9); not while a backup or restore runs, which may
-  // use it (UX-8)
-  const remove = entry(text('ui.delete'), () => deleteRepository(repository), { danger: true });
-  if (isRunning()) disable(remove, text('ui.repositories.delete_running'));
+  // a soft delete with its backup plans (BACKUP-9); not while something runs, which may use it
+  // (UX-8): rust refuses it too
+  const remove = entry(text('ui.delete'), () => deleteRepository(repository, item), { danger: true });
+  runs.add(() => disableFor(remove, isRunning() ? text('ui.repositories.delete_running') : null));
   // what its files take on the instance, encrypted as restic wrote them: big, at the right, as in the
   // web app
   const stored = document.createElement('span');
@@ -98,10 +104,11 @@ function repositoryRow(repository) {
   stored.title = text('ui.repositories.size', { size: size(repository.size) });
   stored.dataset.testid = 'size';
   // a repository has nothing to open but its address, the menu copies it
-  return row(repository.description, [rowName(repository.description), rowDetail(repository.url)], null, [copy, forget, remove], [stored]);
+  const item = row(repository.description, [rowName(repository.description), rowDetail(repository.url)], null, [copy, forget, remove], [stored]);
+  return item;
 }
 
-async function deleteRepository(repository) {
+async function deleteRepository(repository, item) {
   const confirmed = await confirmAction({
     title: text('ui.repositories.delete_title', { name: repository.description }),
     message: text('ui.repositories.delete_confirm', { name: repository.description }),
@@ -109,13 +116,14 @@ async function deleteRepository(repository) {
     danger: true,
   });
   if (!confirmed) return;
+  rowError(item, '');
   try {
-    const deleted = await invoke('delete_repository', { id: repository.id });
+    const deleted = await whileChanging(() => invoke('delete_repository', { id: repository.id }));
     await showRepositories();
     // its password is of no use any more (BACKUP-3), and the repository has no menu to forget it
     if (!deleted.passwordForgotten) showNotForgotten(repository, deleted.keychainEntry);
   } catch (error) {
-    if (!signedOut(error, shell)) setFailure(status, failedText('ui.repositories.delete_failed', error));
+    if (!signedOut(error, shell)) rowError(item, failedText('ui.repositories.delete_failed', error));
   }
 }
 

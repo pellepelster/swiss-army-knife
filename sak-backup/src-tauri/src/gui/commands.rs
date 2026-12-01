@@ -87,10 +87,13 @@ pub async fn delete_plan(
 #[tauri::command]
 pub async fn delete_repository(
     sessions: State<'_, SessionManager>,
+    runs: State<'_, Runs>,
     passwords: State<'_, PasswordStore>,
     id: u64,
 ) -> Result<DeletedRepository, ErrorResponse> {
-    Ok(passwords::delete_repository(&sessions, &passwords, id).await?)
+    // no restart of sakbackup meanwhile (restart)
+    let _busy = runs.busy();
+    Ok(passwords::delete_repository(&sessions, &runs, &passwords, id).await?)
 }
 
 /// folders or files the user picks in the dialog of the system, as absolute paths; none when the

@@ -94,21 +94,6 @@ window is asked to end.
 Fix: remove each `RESTIC_*` but a list; refuse such a path when the plan is made; an absolute target; for a
 stack trace the error before it ("failed to load snapshot …"), not its last line.
 
-#### `DA-88` The window does not follow a run everywhere (read)
-
-- `ui/snapshots.js` and `ui/repositories.js` set what a run disables when a row is built, and do not listen to
-  `onRunsChanged` as `ui/plans.js` does: Delete stays disabled after the run ended.
-- `isRunning` does not know the delete of a snapshot, and `delete_repository` does not ask `Runs`: a repository can
-  be deleted while `forget --prune` runs on it.
-- Each status line of restic goes to the page, up to 60 a second; the command line shows one a second.
-- One `<li>` for each skipped file, with a layout each time. A restore spreads all of them into one call, which can
-  throw above about 65,000, so a restore that worked in part shows as failed. core keeps each line of the errors.
-- `ui/excludes-dialog.js` hides Cancel (`UX-8`); the keep fields are checked while they are typed (`UX-6`); the
-  error of a row action goes to the status of the page (`UX-15`).
-
-Fix: rows that listen to the runs; `delete_repository` refuses while one runs; one progress a second in core; a
-limit of the skipped files with "and n more".
-
 ### Shared
 
 #### `DA-91` The update on its edges (read; windows, suspected)

@@ -5,15 +5,19 @@ import { createRepositoryButton } from './repositories.js';
 import {
   badge,
   button,
+  checkedFields,
   createButton,
   disable,
+  disableFor,
   entry,
+  invalidName,
   loadFailed,
-  nameField,
   repositoryOptions,
   row,
   rowDetail,
+  rowError,
   rowName,
+  runRows,
   saveFailed,
   signedOut,
   thisHost,
@@ -40,6 +44,8 @@ let host = null;
 // the backup plan the form changes, null while it creates one; its paths as the form has them
 let editing = null;
 let paths = [];
+const runs = runRows();
+onRunsChanged(runs.update);
 
 // how many snapshots a run keeps (BACKUP-8): the fields by the name of the api, what a new plan keeps
 const KEEP = {
@@ -76,7 +82,7 @@ export async function showPlans() {
     if (repositories.length === 0) disable(create, text('ui.plans.no_repository'));
     // a repository by its description (BACKUP-1)
     const names = new Map(repositories.map((each) => [each.id, each.description]));
-    runButtons = [];
+    runs.clear();
     list.replaceChildren(...plans.map((plan) => planRow(plan, names, repositories)));
     if (plans.length > 0) {
       setStatus(status, '');
@@ -104,8 +110,8 @@ function planRow(plan, names, repositories) {
     disabled: plan.host === host ? null : text('ui.plans.other_computer_hint', { host: plan.host }),
   });
   const restoreHere = entry(text('ui.plans.restore'), () => restore(plan, repositoryName));
-  const restoreTo = entry(text('ui.plans.restore_to'), () => restoreToFolder(plan, repositoryName));
-  const remove = entry(text('ui.delete'), () => deletePlan(plan), { danger: true });
+  const restoreTo = entry(text('ui.plans.restore_to'), () => restoreToFolder(plan, repositoryName, item));
+  const remove = entry(text('ui.delete'), () => deletePlan(plan, item), { danger: true });
   // only a backup plan of this computer runs or is restored here, one at a time, on its own page;
   // disabled, never hidden (UX-8). The row of the plan that runs opens its page again
   const start = button('btn btn-outline-secondary btn-sm', text('ui.plans.run'), (event) => {
@@ -119,39 +125,28 @@ function planRow(plan, names, repositories) {
   percent.className = 'row-percent';
   percent.hidden = true;
   const item = row(plan.name, [rowName(plan.name), percent, ...badges, detail], open, [edit, restoreHere, restoreTo, remove], [start]);
-  const enable = () => {
-    const runs = runningPlan() === plan.id;
-    const progress = runs ? runProgress() : null;
-    item.classList.toggle('row-running', runs);
+  const other = (key) => (plan.host === host ? null : text(key, { host: plan.host }));
+  runs.add(() => {
+    const own = runningPlan() === plan.id;
+    const progress = own ? runProgress() : null;
+    const busy = isRunning() ? text('ui.plans.run_busy') : null;
+    item.classList.toggle('row-running', own);
     item.style.setProperty('--run-progress', `${progress ?? 100}%`);
     percent.hidden = progress === null;
     percent.textContent = progress === null ? '' : `${progress}%`;
-    start.classList.toggle('btn-running', runs);
-    start.disabled = false;
-    start.title = '';
-    start.textContent = text(runningPlan() === plan.id ? 'ui.plans.run_show' : 'ui.plans.run');
-    if (plan.host !== host) disable(start, text('ui.plans.run_other_computer', { host: plan.host }));
-    else if (isRunning() && runningPlan() !== plan.id) disable(start, text('ui.plans.run_busy'));
-    for (const each of [restoreHere, restoreTo]) {
-      each.disabled = false;
-      each.title = '';
-      if (plan.host !== host) disable(each, text('ui.plans.restore_other_computer', { host: plan.host }));
-      else if (isRunning()) disable(each, text('ui.plans.run_busy'));
-    }
+    start.classList.toggle('btn-running', own);
+    start.textContent = text(own ? 'ui.plans.run_show' : 'ui.plans.run');
+    disableFor(start, other('ui.plans.run_other_computer') ?? (own ? null : busy));
+    for (const each of [restoreHere, restoreTo]) disableFor(each, other('ui.plans.restore_other_computer') ?? busy);
     // the app changes only the backup plans of this computer (BACKUP-5), never the one that runs
-    remove.disabled = false;
-    remove.title = '';
-    if (plan.host !== host) disable(remove, text('ui.plans.delete_other_computer', { host: plan.host }));
-    else if (runningPlan() === plan.id) disable(remove, text('ui.plans.run_busy'));
-  };
-  enable();
-  runButtons.push(enable);
+    disableFor(remove, other('ui.plans.delete_other_computer') ?? (own ? busy : null));
+  });
   return item;
 }
 
 // a backup plan goes with its paths, its repository and its snapshots stay: asked first, then the
 // list again without it
-async function deletePlan(plan) {
+async function deletePlan(plan, item) {
   const confirmed = await confirmAction({
     title: text('ui.plans.delete_title', { name: plan.name }),
     message: text('ui.plans.delete_confirm', { name: plan.name }),
@@ -159,12 +154,13 @@ async function deletePlan(plan) {
     danger: true,
   });
   if (!confirmed) return;
+  rowError(item, '');
   try {
     await invoke('delete_plan', { id: plan.id });
     await showPlans();
   } catch (error) {
     if (signedOut(error, shell)) return;
-    setFailure(status, failedText('ui.plans.delete_failed', error));
+    rowError(item, failedText('ui.plans.delete_failed', error));
   }
 }
 
@@ -179,18 +175,15 @@ async function restore(plan, repository) {
 }
 
 // a restore below a folder the user picks: each file under its whole path there
-async function restoreToFolder(plan, repository) {
+async function restoreToFolder(plan, repository, item) {
+  rowError(item, '');
   try {
     const target = await invoke('pick_folder');
     if (target) startRestore(plan, repository, target);
   } catch (error) {
-    setFailure(status, errorText(error));
+    rowError(item, errorText(error));
   }
 }
-
-// the buttons that start a run, told when one starts or ends
-let runButtons = [];
-onRunsChanged(() => runButtons.forEach((enable) => enable()));
 
 // the form: empty to create a backup plan of this computer, filled to change one; read only for one of
 // another computer (BACKUP-5)
@@ -287,8 +280,6 @@ async function pick(folders) {
 $('plan-add-folder').addEventListener('click', () => pick(true));
 $('plan-add-file').addEventListener('click', () => pick(false));
 
-const checkName = nameField(name, $('plan-name-error'), submit);
-
 // the keep setting of the form, each number from 1 to 1000 or none; null when one is not
 function keepOf() {
   const keep = {};
@@ -305,12 +296,17 @@ function keepOf() {
   return keep;
 }
 
-// checked as they are typed, not only on save (UX-6)
-for (const field of Object.values(KEEP)) {
-  field.addEventListener('input', () => {
-    $('plan-keep-error').textContent = keepOf() === null ? text('ui.plans.invalid_keep') : '';
-  });
-}
+// the plan is not saved while a field is invalid (UX-6)
+const updateSubmit = () => {
+  submit.disabled = ['plan-name-error', 'plan-keep-error'].some((id) => $(id).textContent !== '');
+};
+const checkName = checkedFields([name], $('plan-name-error'), () => invalidName(name.value), updateSubmit);
+const checkKeep = checkedFields(
+  Object.values(KEEP),
+  $('plan-keep-error'),
+  () => (keepOf() === null ? text('ui.plans.invalid_keep') : ''),
+  updateSubmit,
+);
 
 // the errors of the api by the field they belong to (UX-15), the others above the buttons
 const FIELD_OF = {
@@ -328,9 +324,9 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const named = checkName();
   if (paths.length === 0) $('plan-path-error').textContent = text('ui.plans.no_paths');
+  const kept = checkKeep();
+  if (!named || paths.length === 0 || !kept) return;
   const keep = keepOf();
-  if (keep === null) $('plan-keep-error').textContent = text('ui.plans.invalid_keep');
-  if (!named || paths.length === 0 || keep === null) return;
   setBusy(form, true);
   setStatus(formStatus, text('ui.saving'));
   const plan = {

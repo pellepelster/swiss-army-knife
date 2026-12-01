@@ -71,8 +71,41 @@ export function row(name, content, onOpen, entries, actions = []) {
   const buttons = document.createElement('div');
   buttons.className = 'row-actions';
   buttons.append(...actions);
-  item.append(body, buttons, rowMenu(name, entries));
+  // the error of an action of the row (UX-15)
+  const error = document.createElement('p');
+  error.className = 'row-error field-error';
+  error.setAttribute('aria-live', 'polite');
+  item.append(body, buttons, rowMenu(name, entries), error);
   return item;
+}
+
+// the error of an action of the row `item`; empty when the next action begins
+export function rowError(item, said) {
+  item.querySelector('.row-error').textContent = said;
+}
+
+// the rows of a list whose buttons follow the runs: `add` a function that sets the buttons of a row,
+// `clear` when the list is built again, `update` when a run starts or ends
+export function runRows() {
+  let rows = [];
+  return {
+    add(enable) {
+      enable();
+      rows.push(enable);
+    },
+    clear() {
+      rows = [];
+    },
+    update() {
+      for (const enable of rows) enable();
+    },
+  };
+}
+
+// disables the element with the reason, or enables it without one
+export function disableFor(element, reason) {
+  element.disabled = Boolean(reason);
+  element.title = reason ?? '';
 }
 
 // an entry of a row menu: its label, what it does, the reason it is disabled and whether it deletes
@@ -83,16 +116,19 @@ export function entry(label, onClick, { disabled = null, danger = false } = {}) 
   return created;
 }
 
-// the entry that copies a value, e.g. an address, and says so in status
+// the entry that copies a value, e.g. an address, and says so in status, a failure in its row
 export function copyEntry(label, value, status, copied) {
-  return entry(label, async () => {
+  const created = entry(label, async () => {
+    const item = created.closest('.row-card');
+    rowError(item, '');
     try {
       await navigator.clipboard.writeText(value);
       setStatus(status, copied);
     } catch (error) {
-      setFailure(status, errorText(error));
+      rowError(item, errorText(error));
     }
   });
+  return created;
 }
 
 // the ⋮ menu of a row (shared/menu.js), below its button at the right end of the row
@@ -140,21 +176,28 @@ export function saveFailed(error, fieldOf, fieldError, status) {
   else if (errors.length === 0) setFailure(status, failedText('ui.save_failed', error));
 }
 
-// the field of a name: checked when it is left (UX-6), typing clears the error until then; the
-// check, for the submit
-export function nameField(input, error, submit) {
+// fields with one error: checked when one is left (UX-6), typing clears the error until then.
+// `invalid` is the text of the error, empty without one; `changed` is told each time. The check, for
+// the submit
+export function checkedFields(inputs, error, invalid, changed) {
   const check = () => {
-    const said = NAME.test(input.value.trim()) ? '' : text('ui.invalid_name');
-    error.textContent = said;
-    submit.disabled = said !== '';
-    return said === '';
+    error.textContent = invalid();
+    changed();
+    return error.textContent === '';
   };
-  input.addEventListener('blur', check);
-  input.addEventListener('input', () => {
-    error.textContent = '';
-    submit.disabled = false;
-  });
+  for (const input of inputs) {
+    input.addEventListener('blur', check);
+    input.addEventListener('input', () => {
+      error.textContent = '';
+      changed();
+    });
+  }
   return check;
+}
+
+// why the name of a backup plan is refused, empty when it is not
+export function invalidName(name) {
+  return NAME.test(name.trim()) ? '' : text('ui.invalid_name');
 }
 
 // the repositories as the options of a select, the chosen one kept when it is still there

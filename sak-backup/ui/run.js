@@ -38,13 +38,61 @@ new ResizeObserver(() => {
   else status.removeAttribute('tabindex');
 }).observe(status);
 
-// another path that was skipped; the list follows it unless the user scrolled up to read
-function addSkipped(message) {
-  const atEnd = skipped.scrollHeight - skipped.scrollTop - skipped.clientHeight < 4;
+// how many skipped paths the list shows, then "and n more"; the command line says them all
+const MAX_SKIPPED = 1000;
+// how many there are, the ones the list does not have yet, and the line of the rest
+let skippedCount = 0;
+let skippedLines = [];
+let skippedMore = null;
+// the list gets them together, not with a layout for each. No animation frame: there is none while
+// the window is in the tray
+let skippedTimer = null;
+
+function clearSkipped() {
+  clearTimeout(skippedTimer);
+  skippedTimer = null;
+  skippedCount = 0;
+  skippedLines = [];
+  skippedMore = null;
+  skipped.replaceChildren();
+}
+
+function skippedLine(message) {
   const line = document.createElement('li');
   line.textContent = message;
-  skipped.append(line);
+  return line;
+}
+
+// the list follows its end unless the user scrolled up to read
+function listSkipped() {
+  skippedTimer = null;
+  const atEnd = skipped.scrollHeight - skipped.scrollTop - skipped.clientHeight < 4;
+  const lines = document.createDocumentFragment();
+  for (const message of skippedLines) lines.append(skippedLine(message));
+  skippedLines = [];
+  skipped.append(lines);
+  if (skippedCount > MAX_SKIPPED) {
+    if (!skippedMore) {
+      skippedMore = skippedLine('');
+      skipped.append(skippedMore);
+    }
+    skippedMore.textContent = text('ui.plans.run_skipped_more', { count: skippedCount - MAX_SKIPPED });
+  }
   if (atEnd) skipped.scrollTop = skipped.scrollHeight;
+}
+
+// another path that was skipped
+function addSkipped(message) {
+  skippedCount += 1;
+  if (skippedCount <= MAX_SKIPPED) skippedLines.push(message);
+  skippedTimer ??= setTimeout(listSkipped, 100);
+}
+
+function showSkipped(messages) {
+  clearSkipped();
+  for (const message of messages) addSkipped(message);
+  clearTimeout(skippedTimer);
+  listSkipped();
 }
 
 let shell = null;
@@ -53,6 +101,8 @@ let shell = null;
 // when the session ends, also while another user is signed in: the run is then nobody's on the pages
 let shown = null;
 let running = false;
+// whether a snapshot or a repository is deleted
+let changing = false;
 // the whole percent of the backup that runs, null before restic tells it and for a restore
 let percent = null;
 const listeners = new Set();
@@ -67,9 +117,22 @@ export function onRunsChanged(listener) {
   listeners.add(listener);
 }
 
-// whether restic runs, for whoever: one run at a time
+// whether something changes a repository, for whoever: a run, or a delete of a snapshot or of a
+// repository (`whileChanging`). One at a time
 export function isRunning() {
-  return running;
+  return running || changing;
+}
+
+// `work` deletes a snapshot or a repository: the rows know of it as of a run
+export async function whileChanging(work) {
+  changing = true;
+  changed();
+  try {
+    return await work();
+  } finally {
+    changing = false;
+    changed();
+  }
 }
 
 // the id of the backup plan restic runs for, null while none of this user runs: another user, also
@@ -143,7 +206,7 @@ function clearRun() {
   file.hidden = true;
   file.textContent = '';
   file.title = '';
-  skipped.replaceChildren();
+  clearSkipped();
 }
 
 // the run is over: nothing of it for another user; while nobody is signed in it stays for its user
@@ -180,7 +243,7 @@ async function asRun(button, said, work) {
   percent = null;
   changed();
   hideProgress();
-  skipped.replaceChildren();
+  clearSkipped();
   close.textContent = button;
   setStatus(status, said);
   try {
@@ -276,7 +339,7 @@ async function withRunPassword(options, call, failed) {
 // runs the backup plan on its page, asking for the password as long as it is needed; twice for a
 // new repository. `repository` is the name of its repository
 export async function startRun(plan, repository) {
-  if (running) return;
+  if (isRunning()) return;
   shown = { plan, repository, kind: 'backup', owner: shell.user() };
   showRun();
   const create = {
@@ -308,7 +371,7 @@ export async function startRun(plan, repository) {
 // restores the newest snapshot of the backup plan on its page, below target or where the files were
 // for null; asking for the password as long as it is needed
 export async function startRestore(plan, repository, target) {
-  if (running) return;
+  if (isRunning()) return;
   shown = { plan, repository, kind: 'restore', owner: shell.user() };
   showRun();
   await withRunPassword(
@@ -316,16 +379,6 @@ export async function startRestore(plan, repository, target) {
     (password, remember) =>
       asRun(text('ui.plans.run_back'), text('ui.plans.restoring', { name: plan.name }), () => restore(target, password, remember)),
     'ui.plans.restore_failed',
-  );
-}
-
-function showSkipped(files) {
-  skipped.replaceChildren(
-    ...files.map((skippedFile) => {
-      const line = document.createElement('li');
-      line.textContent = skippedFile;
-      return line;
-    }),
   );
 }
 

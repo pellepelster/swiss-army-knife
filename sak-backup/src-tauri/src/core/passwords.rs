@@ -12,7 +12,7 @@
 //! password, which the next use takes when restic takes it (`choose`)
 
 use crate::core::run::{RunError, failed};
-use sak_desktop_shared::api::ApiError;
+use crate::core::runs::Runs;
 use sak_desktop_shared::secrets::{Keychain, OnFailure, Secrets, StoreError, same};
 use sak_desktop_shared::session::SessionManager;
 use serde::Serialize;
@@ -287,16 +287,22 @@ pub struct DeletedRepository {
 }
 
 /// a soft delete of a repository of the user with its backup plans (BACKUP-9), then of what the
-/// keychain has of it: never before, a delete that fails must not cost the password
+/// keychain has of it: never before, a delete that fails must not cost the password. Refused while
+/// anything else runs, also another sakbackup on the repository, e.g. `forget --prune`
 pub async fn delete_repository(
     sessions: &SessionManager,
+    runs: &Runs,
     passwords: &PasswordStore,
     repository_id: u64,
-) -> Result<DeletedRepository, ApiError> {
+) -> Result<DeletedRepository, RunError> {
+    let run = runs.begin()?;
     // none without a session, which the delete then says
     let account = crate::core::restic::base(sessions, repository_id)
         .map(|base| base.to_string())
         .unwrap_or_default();
+    if !account.is_empty() {
+        run.lock(&account)?;
+    }
     crate::core::api::delete_repository(sessions, repository_id).await?;
     let forgotten = passwords.delete(&account).await;
     if let Err(error) = &forgotten {
@@ -905,6 +911,48 @@ mod tests {
         }
     }
 
+    /// an instance whose delete of the repository `id` answers `status`, and a session at it
+    async fn instance(id: u64, status: u16) -> (wiremock::MockServer, SessionManager) {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let known = serde_json::json!({ "api": format!("{}/api/v1", server.uri()) });
+        let user = serde_json::json!({
+            "username": "anna@example.org", "name": null, "expiresAt": null, "roles": ["user"]
+        });
+        for (verb, at, answer) in [
+            (
+                "GET",
+                "/.well-known/sak.json".to_string(),
+                ResponseTemplate::new(200).set_body_json(known),
+            ),
+            (
+                "GET",
+                "/api/v1/auth/who-am-i".to_string(),
+                ResponseTemplate::new(200).set_body_json(user),
+            ),
+            (
+                "DELETE",
+                format!("/api/v1/restic/repositories/{id}"),
+                ResponseTemplate::new(status),
+            ),
+        ] {
+            Mock::given(method(verb))
+                .and(path(at))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+        }
+        let sessions = SessionManager::default();
+        let address = sak_desktop_shared::address::Address::parse_with(&server.uri(), true);
+        sessions
+            .use_token(address.unwrap(), "token".to_string())
+            .await
+            .unwrap();
+        (server, sessions)
+    }
+
     #[tokio::test]
     async fn a_keychain_that_can_not_be_read_is_not_said_to_have_no_password() {
         let new = new_of(ACCOUNT);
@@ -1009,55 +1057,20 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn the_password_of_a_repository_goes_after_the_repository_and_what_is_left_is_said() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
         for (status, fault, forgotten, left) in [
             (204, None, Some(true), None),
             (204, Some("remove kept"), Some(false), Some("old")),
             // not deleted: its password stays
             (500, None, None, Some("old")),
         ] {
-            let server = MockServer::start().await;
-            let user = serde_json::json!({
-                "username": "anna@example.org", "name": null, "expiresAt": null, "roles": ["user"],
-            });
-            let api = serde_json::json!({ "api": format!("{}/api/v1", server.uri()) });
-            for (verb, at, answer) in [
-                (
-                    "GET",
-                    "/.well-known/sak.json",
-                    ResponseTemplate::new(200).set_body_json(api),
-                ),
-                (
-                    "GET",
-                    "/api/v1/auth/who-am-i",
-                    ResponseTemplate::new(200).set_body_json(user),
-                ),
-                (
-                    "DELETE",
-                    "/api/v1/restic/repositories/7",
-                    ResponseTemplate::new(status),
-                ),
-            ] {
-                Mock::given(method(verb))
-                    .and(path(at))
-                    .respond_with(answer)
-                    .mount(&server)
-                    .await;
-            }
-            let sessions = SessionManager::default();
-            let address = sak_desktop_shared::address::Address::parse_with(&server.uri(), true);
-            sessions
-                .use_token(address.unwrap(), "token".to_string())
-                .await
-                .unwrap();
+            let (server, sessions) = instance(7, status).await;
             let account = format!("{}/restic/7/", server.uri());
             let place = Place::with(&[(account.as_str(), "old")]);
             if let Some(fault) = fault {
                 place.fail(fault, false);
             }
 
-            let deleted = delete_repository(&sessions, &store(&place), 7).await;
+            let deleted = delete_repository(&sessions, &Runs::default(), &store(&place), 7).await;
 
             let said = deleted.as_ref().ok();
             assert_eq!(said.map(|deleted| deleted.password_forgotten), forgotten);
@@ -1068,5 +1081,43 @@ mod tests {
             }
             assert_eq!(place.entry(&account).as_deref(), left);
         }
+    }
+
+    #[tokio::test]
+    async fn a_repository_is_not_deleted_while_anything_runs_here_or_on_it_elsewhere() {
+        let (server, sessions) = instance(8, 204).await;
+        let account = format!("{}/restic/8/", server.uri());
+        let place = Place::with(&[(account.as_str(), "old")]);
+        let (runs, passwords) = (Runs::default(), store(&place));
+        let deletes = async || {
+            let requests = server.received_requests().await.unwrap();
+            let deletes = requests
+                .iter()
+                .filter(|each| each.method.as_str() == "DELETE");
+            deletes.count()
+        };
+
+        // a backup, a restore or the delete of a snapshot in this window
+        let run = runs.begin().unwrap();
+        let refused = delete_repository(&sessions, &runs, &passwords, 8).await;
+        assert_eq!(refused, Err(RunError::Running));
+        drop(run);
+        // the command line of a timer, on this repository
+        let elsewhere = Runs::default();
+        let run = elsewhere.begin().unwrap();
+        run.lock(&account).unwrap();
+        let refused = delete_repository(&sessions, &runs, &passwords, 8).await;
+        assert_eq!(refused, Err(RunError::RunningElsewhere));
+        assert!(!runs.is_running(), "a refused one runs no more");
+        assert_eq!(deletes().await, 0);
+        assert_eq!(place.entry(&account).as_deref(), Some("old"));
+
+        drop(run);
+        let deleted = delete_repository(&sessions, &runs, &passwords, 8).await;
+        assert!(deleted.unwrap().password_forgotten);
+        assert_eq!(deletes().await, 1);
+        assert!(!runs.is_running());
+        let locks = format!("sakbackup-test-{}", std::process::id());
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(locks));
     }
 }

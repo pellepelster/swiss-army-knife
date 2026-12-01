@@ -4,6 +4,7 @@
 // { excludes, excludeCaches }, or null when it is cancelled; a plan of another computer is only shown
 import { errorText } from './shared/errors.js';
 import { toggleOf } from './shared/menu.js';
+import { disableFor } from './rows.js';
 import { $, invoke, text } from './shared/views.js';
 
 const dialog = $('excludes-dialog');
@@ -116,7 +117,8 @@ export async function editExcludes({ name, excludes, excludeCaches, readOnly }) 
   caches.disabled = readOnly;
   importButton.disabled = readOnly;
   done.textContent = text(readOnly ? 'ui.excludes.close' : 'ui.excludes.done');
-  $('excludes-cancel').hidden = readOnly;
+  // there is nothing to cancel: disabled, never hidden (UX-8)
+  disableFor($('excludes-cancel'), readOnly ? text('ui.excludes.read_only') : null);
   try {
     await showPresets();
   } catch (failure) {

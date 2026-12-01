@@ -98,7 +98,7 @@
 }
 
 .row-card {
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: center;
   background: var(--sak-surface);
 }
@@ -281,6 +281,18 @@
 }
 
 /* the buttons of the actions of a row, before its menu */
+/* the error of an action of the row (UX-15), in a line of its own below it */
+.row-error {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 var(--sak-space-4) var(--sak-space-3);
+  overflow-wrap: anywhere;
+}
+
+.row-error:empty {
+  display: none;
+}
+
 .row-actions {
   display: flex;
   gap: var(--sak-space-2);

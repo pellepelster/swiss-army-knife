@@ -6,15 +6,18 @@ import { passwordFromEnvironment, withPassword } from './password-dialog.js';
 import {
   badge,
   copyEntry,
+  disableFor,
   loadFailed,
   repositoryOptions,
   row,
   rowDetail,
+  rowError,
   rowName,
+  runRows,
   entry,
   thisHost,
 } from './rows.js';
-import { isRunning, runFailure, size } from './run.js';
+import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { $, invoke, setFailure, setStatus, text } from './shared/views.js';
 
@@ -30,6 +33,8 @@ let host = null;
 let listed = null;
 // the backup plans of the user, to name a snapshot by the plan it is of
 let plans = [];
+const runs = runRows();
+onRunsChanged(runs.update);
 
 export function initSnapshots(pageShell) {
   shell = pageShell;
@@ -40,6 +45,7 @@ export async function showSnapshots() {
   shell.toolbar();
   shell.page('page-snapshots');
   list.replaceChildren();
+  runs.clear();
   setStatus(status, '');
   // not before the backup plans are loaded: the list names the snapshots by them
   submit.disabled = true;
@@ -70,11 +76,9 @@ function snapshotRow(snapshot) {
   if (plan) badges.push(badge(plan.name));
   const detail = rowDetail(snapshot.paths.join(', '), snapshot.paths.join('\n'));
   const copy = copyEntry(text('ui.snapshots.copy_id'), snapshot.id, status, text('ui.snapshots.copied', { id: snapshot.shortId }));
-  // not while a backup or a restore runs: one run of restic at a time (DA-33)
-  const remove = entry(text('ui.delete'), () => deleteSnapshot(snapshot, time, item), {
-    danger: true,
-    disabled: isRunning() ? text('ui.plans.run_busy') : null,
-  });
+  // not while something else runs: one run of restic at a time (DA-33)
+  const remove = entry(text('ui.delete'), () => deleteSnapshot(snapshot, time, item), { danger: true });
+  runs.add(() => disableFor(remove, isRunning() ? text('ui.plans.run_busy') : null));
   // the size of its files, big at the right as in the list of the repositories; none of an older restic
   const sizes = [];
   if (snapshot.summary) {
@@ -89,10 +93,10 @@ function snapshotRow(snapshot) {
   return item;
 }
 
-// the failure of a call of restic, next to the list (UX-15)
-function failed(failure, template) {
+// the failure of a call of restic, told to `show` (UX-15)
+function failed(failure, template, show) {
   const said = runFailure(failure, shell, listed?.name, template);
-  if (said !== null) setFailure(status, said);
+  if (said !== null) show(said);
 }
 
 form.addEventListener('submit', async (event) => {
@@ -101,6 +105,7 @@ form.addEventListener('submit', async (event) => {
   const name = listed.name;
   submit.disabled = true;
   list.replaceChildren();
+  runs.clear();
   setStatus(status, text('ui.snapshots.loading'));
   try {
     const done = await withPassword({ title: text('ui.snapshots.show'), hint: name }, (password, remember) =>
@@ -119,7 +124,7 @@ form.addEventListener('submit', async (event) => {
     }
   } catch (failure) {
     setStatus(status, '');
-    failed(failure, 'ui.load_failed');
+    failed(failure, 'ui.load_failed', (said) => setFailure(status, said));
   } finally {
     submit.disabled = false;
   }
@@ -134,10 +139,11 @@ async function deleteSnapshot(snapshot, time, item) {
     danger: true,
   });
   if (!confirmed) return;
+  rowError(item, '');
   setStatus(status, text('ui.snapshots.deleting', { id: snapshot.shortId }));
   try {
     const done = await withPassword({ title: text('ui.delete'), hint: listed.name }, (password, remember) =>
-      invoke('delete_snapshot', { repositoryId: listed.id, snapshotId: snapshot.id, password, remember }),
+      whileChanging(() => invoke('delete_snapshot', { repositoryId: listed.id, snapshotId: snapshot.id, password, remember })),
     );
     if (done === null) {
       setStatus(status, '');
@@ -147,6 +153,6 @@ async function deleteSnapshot(snapshot, time, item) {
     setStatus(status, text('ui.snapshots.deleted', { id: snapshot.shortId }));
   } catch (failure) {
     setStatus(status, '');
-    failed(failure, 'ui.snapshots.delete_failed');
+    failed(failure, 'ui.snapshots.delete_failed', (said) => rowError(item, said));
   }
 }

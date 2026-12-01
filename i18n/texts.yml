@@ -2405,6 +2405,9 @@ sak_backup:
     excludes:
       title: { en: "What %{name} leaves out", de: "Was %{name} auslässt" }
       title_new: { en: "What the plan leaves out", de: "Was der Plan auslässt" }
+      read_only:
+        en: "This plan can only be changed on its own computer."
+        de: "Dieser Plan lässt sich nur auf seinem eigenen Computer ändern."
       hint:
         en: "One restic pattern per line; # starts a comment, $HOME is your home folder. What is left out is missing from the next snapshots; earlier snapshots keep it."
         de: "Ein restic-Muster pro Zeile; # leitet einen Kommentar ein, $HOME ist dein Home-Ordner. Was du auslässt, fehlt in den nächsten Snapshots; frühere Snapshots behalten es."
@@ -2476,7 +2479,7 @@ sak_backup:
       delete_confirm:
         en: "Delete the repository %{name}? Its plans on every computer are deleted with it, and nothing can be backed up into it or restored from it any more."
         de: "Repository %{name} löschen? Seine Pläne auf allen Computern werden mitgelöscht, und du kannst nichts mehr hinein sichern oder daraus wiederherstellen."
-      delete_running: { en: "A backup or a restore is running.", de: "Ein Backup oder eine Wiederherstellung läuft." }
+      delete_running: { en: "A backup, a restore or a deletion is running.", de: "Ein Backup, eine Wiederherstellung oder eine Löschung läuft." }
       delete_failed: { en: "The repository was not deleted: %{error}", de: "Das Repository wurde nicht gelöscht: %{error}" }
       forget_password: { en: "Forget the password", de: "Gemerktes Passwort löschen" }
       forgot:
@@ -2543,7 +2546,10 @@ sak_backup:
       run_other_computer:
         en: "You can only run a plan of %{host} on that computer."
         de: "Einen Plan von %{host} kannst du nur dort starten."
-      run_busy: { en: "Another backup or a restore is running.", de: "Ein anderes Backup oder eine andere Wiederherstellung läuft." }
+      run_busy:
+        en: "Another backup, a restore or a deletion is running."
+        de: "Ein anderes Backup, eine Wiederherstellung oder eine Löschung läuft."
+      run_skipped_more: { en: "and %{count} more", de: "und %{count} weitere" }
       run_elsewhere:
         en: "Another sakbackup, e.g. the command line, is using this repository. Try again when it is done."
         de: "Ein anderes sakbackup arbeitet mit diesem Repository, z. B. die Kommandozeile. Versuche es erneut, wenn es fertig ist."

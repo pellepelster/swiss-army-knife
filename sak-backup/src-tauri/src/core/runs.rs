@@ -73,7 +73,12 @@ impl Run {
     /// a second window, the command line of a timer. Released when the run goes, also when the
     /// process ends (DA-33)
     pub(crate) fn lock(&self, account: &str) -> Result<(), RunError> {
-        let dir = sak_desktop_shared::cli::config_dir(crate::core::IDENTIFIER).join("locks");
+        let dir = match cfg!(test) {
+            // never among the locks of the user
+            true => std::env::temp_dir().join(format!("sakbackup-test-{}", std::process::id())),
+            false => sak_desktop_shared::cli::config_dir(crate::core::IDENTIFIER),
+        }
+        .join("locks");
         *self.lock.lock().unwrap() = Some(lock_in(&dir, account)?);
         Ok(())
     }
