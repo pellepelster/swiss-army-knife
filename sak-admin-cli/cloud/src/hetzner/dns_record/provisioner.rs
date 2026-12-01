@@ -6,10 +6,11 @@ use crate::api::{
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::api::primary_ips::PrimaryIpType;
 use crate::hetzner::api::zones::{RRSetCreate, RRSetUpdate, Record};
+use crate::hetzner::change::{Change, items, of_existing};
 use crate::hetzner::dns_record::{
     HetznerDnsRecord, HetznerDnsRecordLookup, HetznerDnsRecordRuntime, RecordValue,
 };
-use crate::hetzner::{ManagedLabels, hetzner_label_diff};
+use crate::hetzner::{ManagedLabels, hetzner_label_diff, write_labels};
 use async_trait::async_trait;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -88,6 +89,39 @@ fn same_values(a: &[String], b: &[String]) -> bool {
     a.iter().collect::<HashSet<_>>() == b.iter().collect::<HashSet<_>>()
 }
 
+fn records(values: &[String]) -> Vec<Record> {
+    values.iter().map(|value| Record::new(value)).collect()
+}
+
+/// what is changed of a record in place
+enum RecordChange {
+    Ttl(u64),
+    Values(Vec<String>),
+}
+
+/// what differs besides the labels. `values` are the declared ones; without them, while what they
+/// come from has a pending change, there is nothing to write yet
+fn changes(
+    resource: &HetznerDnsRecord,
+    runtime: &HetznerDnsRecordRuntime,
+    values: Option<Vec<String>>,
+) -> Vec<Change<RecordChange>> {
+    let mut changes = Vec::new();
+    if let Some(ttl) = resource.ttl
+        && Some(ttl) != runtime.ttl
+    {
+        let item = DiffItem::changed("ttl", ttl, "").with_actual(runtime.ttl);
+        changes.push(Change::in_place(item, RecordChange::Ttl(ttl)));
+    }
+    if let Some(values) = values
+        && !same_values(&values, &runtime.values)
+    {
+        let item = DiffItem::changed("value", values.join(", "), runtime.values.join(", "));
+        changes.push(Change::in_place(item, RecordChange::Values(values)));
+    }
+    changes
+}
+
 #[async_trait]
 impl LookupProvider<HetznerDnsRecordLookup> for HetznerDnsRecordProvisioner {
     async fn lookup(
@@ -113,13 +147,6 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
             return Ok(ResourceDiff::missing(resource));
         };
 
-        let mut changes = Vec::new();
-        if let Some(ttl) = resource.ttl
-            && Some(ttl) != runtime.ttl
-        {
-            changes.push(DiffItem::changed("ttl", ttl, "").with_actual(runtime.ttl));
-        }
-
         let pending = resource
             .values
             .iter()
@@ -129,23 +156,15 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
                 RecordValue::PrimaryIp(ip) => Some(ip.resource_ref()),
             })
             .any(|dependency| context.has_pending_change(&dependency));
+        let values = match pending {
+            true => None,
+            false => Some(self.values(resource, context).await?),
+        };
+        let mut changes = items(changes(resource, &runtime, values));
         if pending {
-            changes.push(DiffItem::changed(
-                "value",
-                "<known after apply>",
-                runtime.values.join(", "),
-            ));
-        } else {
-            let expected = self.values(resource, context).await?;
-            if !same_values(&expected, &runtime.values) {
-                changes.push(DiffItem::changed(
-                    "value",
-                    expected.join(", "),
-                    runtime.values.join(", "),
-                ));
-            }
+            let actual = runtime.values.join(", ");
+            changes.push(DiffItem::changed("value", "<known after apply>", actual));
         }
-
         changes.extend(hetzner_label_diff(resource, &runtime, &self.managed));
 
         Ok(ResourceDiff::from_changes(resource, changes))
@@ -161,28 +180,29 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
             .await?
             .ok_or_else(|| Error::NotFound(resource.zone.log_text()))?;
         let values = self.values(resource, context).await?;
-        let records: Vec<Record> = values.iter().map(|value| Record::new(value)).collect();
         let rrsets = self.api.zones().rrsets(&resource.zone.name);
         let lookup = resource.as_lookup();
 
         match self.find(&lookup).await? {
             Some(runtime) => {
-                if let Some(ttl) = resource.ttl
-                    && Some(ttl) != runtime.ttl
-                {
-                    let action = rrsets
-                        .change_ttl(&resource.name, resource.rr_type, ttl)
-                        .await?;
+                let changes = changes(resource, &runtime, Some(values));
+                for change in of_existing(resource, changes)? {
+                    let action = match change {
+                        RecordChange::Ttl(ttl) => {
+                            rrsets
+                                .change_ttl(&resource.name, resource.rr_type, ttl)
+                                .await?
+                        }
+                        RecordChange::Values(values) => {
+                            info!("setting {} to {}", resource.log_text(), values.join(", "));
+                            rrsets
+                                .set_records(&resource.name, resource.rr_type, &records(&values))
+                                .await?
+                        }
+                    };
                     rrsets.wait_for_action(&action).await?;
                 }
-                if !same_values(&values, &runtime.values) {
-                    info!("setting {} to {}", resource.log_text(), values.join(", "));
-                    let action = rrsets
-                        .set_records(&resource.name, resource.rr_type, &records)
-                        .await?;
-                    rrsets.wait_for_action(&action).await?;
-                }
-                if runtime.labels != resource.labels {
+                if write_labels(resource, &runtime) {
                     let request = RRSetUpdate {
                         labels: Some(resource.labels.clone()),
                     };
@@ -201,7 +221,7 @@ impl Provisioner<HetznerDnsRecord> for HetznerDnsRecordProvisioner {
                     name: resource.name.clone(),
                     rr_type: resource.rr_type,
                     ttl: resource.ttl,
-                    records,
+                    records: records(&values),
                     labels: Some(resource.labels.clone()),
                 };
                 let created = rrsets.create(&request).await?;
@@ -236,7 +256,7 @@ mod tests {
     use crate::hetzner::api::Backoff;
     use crate::hetzner::dns_zone::{HetznerDnsZoneLookup, HetznerDnsZoneProvisioner};
     use crate::hetzner::test_support::MANAGED;
-    use crate::hetzner::test_support::labels;
+    use crate::hetzner::test_support::{answer_writes, labels, writes};
     use serde_json::{Value, json};
     use std::time::Duration;
     use wiremock::matchers::{method, path};
@@ -376,6 +396,47 @@ mod tests {
                 DiffItem::changed("value", "203.0.113.3", "203.0.113.1, 203.0.113.2"),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn an_apply_writes_what_the_diff_shows() {
+        let records = "POST /zones/example.de/rrsets/www/A/actions/set_records";
+        let ttl = "POST /zones/example.de/rrsets/www/A/actions/change_ttl";
+        let same = || resource(&["203.0.113.1"]);
+        for (declared, shown, written) in [
+            (same(), vec![], vec![]),
+            (same().with_ttl(60), vec!["ttl"], vec![ttl]),
+            (resource(&["203.0.113.9"]), vec!["value"], vec![records]),
+            (
+                resource(&["203.0.113.9"]).with_ttl(60),
+                vec!["ttl", "value"],
+                vec![ttl, records],
+            ),
+            (
+                same().with_labels(labels(&[("app", "other")])),
+                vec!["label 'app'"],
+                vec!["PUT /zones/example.de/rrsets/www/A"],
+            ),
+        ] {
+            let live = rrset(&["203.0.113.1"], Some(300));
+            let (server, api) = mock(Some(live.clone())).await;
+            answer_writes(&server, json!({ "rrset": live })).await;
+            let provisioner = HetznerDnsRecordProvisioner::new(api.clone(), MANAGED);
+
+            let diff = provisioner.diff(&declared, &context(&api)).await.unwrap();
+            provisioner.apply(&declared, &context(&api)).await.unwrap();
+
+            let names: Vec<&str> = diff.changes.iter().map(|each| each.name.as_str()).collect();
+            assert_eq!(names, shown);
+            assert_eq!(writes(&server).await, written);
+        }
+    }
+
+    #[test]
+    fn a_value_that_is_not_known_yet_is_never_written() {
+        let live = serde_json::from_value(rrset(&["203.0.113.1"], Some(300))).unwrap();
+        let runtime = HetznerDnsRecordRuntime::from_rrset(live, "example.de");
+        assert!(changes(&resource(&["203.0.113.9"]), &runtime, None).is_empty());
     }
 
     #[test]

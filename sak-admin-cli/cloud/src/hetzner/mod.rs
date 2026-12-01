@@ -1,6 +1,7 @@
 //! the resources of the Hetzner Cloud
 
 pub mod api;
+pub mod change;
 pub mod dns_record;
 pub mod dns_zone;
 pub mod firewall;
@@ -49,6 +50,12 @@ pub(crate) fn hetzner_label_diff(
     label_diff(resource.labels(), runtime.labels(), |key| {
         managed.contains(key) || info.contains_key(key)
     })
+}
+
+/// whether the labels are written: every one is compared, also an info label, whose difference alone
+/// is no change of the plan but goes with one
+pub(crate) fn write_labels(resource: &impl Labeled, runtime: &impl Labeled) -> bool {
+    resource.labels() != runtime.labels()
 }
 
 impl From<api::ApiError> for crate::api::Error {

@@ -1,7 +1,8 @@
-use crate::api::{DiffItem, Labeled, Resource, Result};
+use crate::api::{DiffItem, Resource, Result};
 use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::api::primary_ips::{PrimaryIpCreate, PrimaryIpUpdate};
+use crate::hetzner::change::Change;
 use crate::hetzner::kind::HetznerKind;
 use crate::hetzner::primary_ip::{HetznerPrimaryIp, HetznerPrimaryIpRuntime};
 use async_trait::async_trait;
@@ -19,10 +20,17 @@ impl HetznerPrimaryIpProvisioner {
     }
 }
 
+/// what is changed of a primary ip in place
+pub enum PrimaryIpChange {
+    Protection,
+    AutoDelete,
+}
+
 #[async_trait]
 impl HetznerKind for HetznerPrimaryIpProvisioner {
     type Resource = HetznerPrimaryIp;
     type Runtime = HetznerPrimaryIpRuntime;
+    type Change = PrimaryIpChange;
 
     fn managed_labels(&self) -> &ManagedLabels {
         &self.managed
@@ -37,35 +45,33 @@ impl HetznerKind for HetznerPrimaryIpProvisioner {
             .map(Into::into))
     }
 
-    fn compare(
+    fn changes(
         &self,
         resource: &HetznerPrimaryIp,
         runtime: &HetznerPrimaryIpRuntime,
-    ) -> Result<Vec<DiffItem>> {
+    ) -> Result<Vec<Change<Self::Change>>> {
         let mut changes = Vec::new();
         if resource.ip_type != runtime.ip_type {
-            changes.push(DiffItem::recreate(
-                "type",
-                resource.ip_type,
-                runtime.ip_type,
-            ));
+            changes.push(Change::recreate("type", resource.ip_type, runtime.ip_type));
         }
         if resource.location != runtime.location {
-            changes.push(DiffItem::recreate(
+            changes.push(Change::recreate(
                 "location",
                 resource.location,
                 runtime.location,
             ));
         }
         if resource.protected != runtime.delete_protected {
-            changes.push(DiffItem::changed(
+            let item = DiffItem::changed(
                 "delete protection",
                 resource.protected,
                 runtime.delete_protected,
-            ));
+            );
+            changes.push(Change::in_place(item, PrimaryIpChange::Protection));
         }
         if runtime.auto_delete {
-            changes.push(DiffItem::changed("auto delete", false, true));
+            let item = DiffItem::changed("auto delete", false, true);
+            changes.push(Change::in_place(item, PrimaryIpChange::AutoDelete));
         }
         Ok(changes)
     }
@@ -95,29 +101,31 @@ impl HetznerKind for HetznerPrimaryIpProvisioner {
             .into())
     }
 
-    /// the delete protection, which a create cannot set
-    async fn update(
+    /// the delete protection, which a create cannot set, and the auto delete
+    async fn change(
         &self,
         resource: &HetznerPrimaryIp,
         runtime: &HetznerPrimaryIpRuntime,
+        change: Self::Change,
     ) -> Result<()> {
-        if runtime.delete_protected != resource.protected {
-            let ips = self.api.primary_ips();
-            let action = ips
-                .change_protection(runtime.id, resource.protected)
-                .await?;
-            ips.wait_for_action(&action).await?;
+        let ips = self.api.primary_ips();
+        match change {
+            PrimaryIpChange::Protection => {
+                let action = ips
+                    .change_protection(runtime.id, resource.protected)
+                    .await?;
+                ips.wait_for_action(&action).await?;
+            }
+            PrimaryIpChange::AutoDelete => {
+                let request = PrimaryIpUpdate {
+                    name: None,
+                    labels: None,
+                    auto_delete: Some(false),
+                };
+                ips.update(runtime.id, &request).await?;
+            }
         }
         Ok(())
-    }
-
-    /// the auto delete is written with the labels
-    fn labels_differ(
-        &self,
-        resource: &HetznerPrimaryIp,
-        runtime: &HetznerPrimaryIpRuntime,
-    ) -> bool {
-        resource.labels() != runtime.labels() || runtime.auto_delete
     }
 
     async fn update_labels(
@@ -128,7 +136,7 @@ impl HetznerKind for HetznerPrimaryIpProvisioner {
         let request = PrimaryIpUpdate {
             name: Some(resource.name.clone()),
             labels: Some(resource.labels.clone()),
-            auto_delete: Some(false),
+            auto_delete: None,
         };
         self.api.primary_ips().update(runtime.id, &request).await?;
         Ok(())
@@ -245,8 +253,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_apply_writes_the_auto_delete_with_the_labels_and_nothing_when_both_are_as_declared()
-    {
+    async fn an_apply_writes_the_auto_delete_once_and_nothing_when_all_is_as_declared() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, ResponseTemplate};
 

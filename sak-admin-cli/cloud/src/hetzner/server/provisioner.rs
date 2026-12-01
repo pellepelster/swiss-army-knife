@@ -7,6 +7,7 @@ use crate::hetzner::api::primary_ips::PrimaryIpType;
 use crate::hetzner::api::servers::{PublicNetCreate, ServerCreate, ServerStatus, ServerUpdate};
 use crate::hetzner::api::volumes::VolumeStatus;
 use crate::hetzner::api::{ApiError, ErrorCode, HetznerApi, ListQuery, Location, ServerType};
+use crate::hetzner::change::{Change, items, of_created, of_existing};
 use crate::hetzner::labels::HetznerLabels;
 use crate::hetzner::primary_ip::{HetznerPrimaryIpLookup, HetznerPrimaryIpRuntime};
 use crate::hetzner::server::{HetznerServer, HetznerServerLookup, HetznerServerRuntime, UserData};
@@ -29,6 +30,12 @@ struct Dependencies {
     volumes: Vec<HetznerVolumeRuntime>,
     ipv4: Option<HetznerPrimaryIpRuntime>,
     ipv6: Option<HetznerPrimaryIpRuntime>,
+}
+
+/// what is changed of a server in place
+enum ServerChange {
+    PrimaryIp(HetznerPrimaryIpRuntime),
+    PowerOn,
 }
 
 impl Dependencies {
@@ -298,39 +305,11 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             return Ok(ResourceDiff::missing(resource));
         };
         let dependencies = self.dependencies(resource, context).await?;
-        let labels = HetznerLabels::from_raw(runtime.labels.clone());
-
-        let mut changes = Vec::new();
-
-        changes.extend(self.ssh_keys_change(resource, &dependencies, &labels, context));
-
-        let user_data = labels.matches_hash(self.managed.user_data, &resource.user_data.hash());
-        if !user_data.matches {
-            changes.push(
-                DiffItem::recreate("user data checksum", &user_data.expected, "")
-                    .with_actual(user_data.actual.as_deref()),
-            );
-        }
-
-        changes.extend(machine_changes(resource, &runtime));
-        changes.extend(volumes_change(&dependencies, &runtime));
-
-        for (name, ip, assigned) in [
-            ("ipv4", &dependencies.ipv4, runtime.ipv4_id),
-            ("ipv6", &dependencies.ipv6, runtime.ipv6_id),
-        ] {
-            if let Some(ip) = ip
-                && assigned != Some(ip.id)
-            {
-                changes.push(DiffItem::changed(name, &ip.name, "").with_actual(assigned));
-            }
-        }
-
-        // `apply` starts it; the registry applies only what has a change
-        if runtime.status == ServerStatus::Off {
-            changes.push(DiffItem::changed("power", "running", "off"));
-        }
-
+        let keys_pending = resource
+            .ssh_keys
+            .iter()
+            .any(|key| context.has_pending_change(&key.resource_ref()));
+        let mut changes = items(self.changes(resource, &dependencies, &runtime, keys_pending));
         changes.extend(hetzner_label_diff(resource, &runtime, &self.managed));
 
         Ok(ResourceDiff::from_changes(resource, changes))
@@ -345,9 +324,18 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
         let labels = self.labels(resource, &dependencies)?;
         let servers = self.api.servers();
 
-        let runtime = match self.find(&resource.as_lookup()).await? {
-            Some(runtime) => runtime,
-            None => self.create(resource, &dependencies, &labels).await?,
+        let found = self.find(&resource.as_lookup()).await?;
+        let (runtime, changes) = match found {
+            // refused before anything is written: the labels say what the server was created with
+            Some(runtime) => {
+                let changes = self.changes(resource, &dependencies, &runtime, false);
+                (runtime, of_existing(resource, changes)?)
+            }
+            None => {
+                let runtime = self.create(resource, &dependencies, &labels).await?;
+                let changes = self.changes(resource, &dependencies, &runtime, false);
+                (runtime, of_created(changes))
+            }
         };
 
         // only when they differ: a created server has them already
@@ -359,19 +347,25 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
             servers.update(runtime.id, &request).await?;
         }
 
-        let unassigned: Vec<&HetznerPrimaryIpRuntime> = [
-            (&dependencies.ipv4, runtime.ipv4_id),
-            (&dependencies.ipv6, runtime.ipv6_id),
-        ]
-        .into_iter()
-        .filter_map(|(ip, assigned)| ip.as_ref().filter(|ip| assigned != Some(ip.id)))
-        .collect();
+        // together: each time the server is stopped and started
+        let unassigned: Vec<&HetznerPrimaryIpRuntime> = changes
+            .iter()
+            .filter_map(|change| match change {
+                ServerChange::PrimaryIp(ip) => Some(ip),
+                ServerChange::PowerOn => None,
+            })
+            .collect();
         self.assign(&unassigned, &runtime).await?;
 
         let runtime = self.find(&resource.as_lookup()).await?.ok_or_else(|| {
             Error::message(format!("{} is gone after apply", resource.log_text()))
         })?;
-        if runtime.status == ServerStatus::Off {
+        // looked at again: an assign starts it too
+        let changes = self.changes(resource, &dependencies, &runtime, false);
+        if of_created(changes)
+            .iter()
+            .any(|change| matches!(change, ServerChange::PowerOn))
+        {
             info!("starting {}", resource.log_text());
             servers
                 .wait_for_action(&servers.power_on(runtime.id).await?)
@@ -403,28 +397,54 @@ impl Provisioner<HetznerServer> for HetznerServerProvisioner {
 }
 
 impl HetznerServerProvisioner {
-    /// an ssh key that is not up to date can get a new fingerprint on apply; the server created
-    /// with the old key must be recreated
-    fn ssh_keys_change(
+    /// what differs besides the labels. `keys_pending` is whether an ssh key has a pending change: it
+    /// can get a new fingerprint on apply, and the server created with the old key must be recreated
+    fn changes(
         &self,
         resource: &HetznerServer,
         dependencies: &Dependencies,
-        labels: &HetznerLabels,
-        context: &dyn DiffContext,
-    ) -> Option<DiffItem> {
+        runtime: &HetznerServerRuntime,
+        keys_pending: bool,
+    ) -> Vec<Change<ServerChange>> {
+        let labels = HetznerLabels::from_raw(runtime.labels.clone());
+        let mut changes = Vec::new();
+
         let ssh_keys = labels.hash_matches(self.managed.ssh_keys, &dependencies.fingerprints());
-        let pending = resource
-            .ssh_keys
-            .iter()
-            .any(|key| context.has_pending_change(&key.resource_ref()));
-        let expected = if pending {
-            "<known after apply>"
-        } else if !ssh_keys.matches {
-            &ssh_keys.expected
-        } else {
-            return None;
-        };
-        Some(DiffItem::recreate("ssh keys", expected, "").with_actual(ssh_keys.actual.as_deref()))
+        if keys_pending || !ssh_keys.matches {
+            let expected = match keys_pending {
+                true => "<known after apply>",
+                false => &ssh_keys.expected,
+            };
+            changes.push(
+                Change::recreate("ssh keys", expected, "").with_actual(ssh_keys.actual.as_deref()),
+            );
+        }
+        let user_data = labels.matches_hash(self.managed.user_data, &resource.user_data.hash());
+        if !user_data.matches {
+            changes.push(
+                Change::recreate("user data checksum", &user_data.expected, "")
+                    .with_actual(user_data.actual.as_deref()),
+            );
+        }
+        changes.extend(machine_changes(resource, runtime));
+        changes.extend(volumes_change(dependencies, runtime));
+
+        for (name, ip, assigned) in [
+            ("ipv4", &dependencies.ipv4, runtime.ipv4_id),
+            ("ipv6", &dependencies.ipv6, runtime.ipv6_id),
+        ] {
+            if let Some(ip) = ip
+                && assigned != Some(ip.id)
+            {
+                let item = DiffItem::changed(name, &ip.name, "").with_actual(assigned);
+                changes.push(Change::in_place(item, ServerChange::PrimaryIp(ip.clone())));
+            }
+        }
+        if runtime.status == ServerStatus::Off {
+            let item = DiffItem::changed("power", "running", "off");
+            changes.push(Change::in_place(item, ServerChange::PowerOn));
+        }
+        changes
     }
 
     /// creates the server, once nothing of a deleted one is in its way
@@ -546,17 +566,20 @@ impl HetznerServerProvisioner {
 
 /// a location, type or image this crate does not know is no reason to recreate the server;
 /// Hetzner forgets the image of a server once the image is deleted
-fn machine_changes(resource: &HetznerServer, runtime: &HetznerServerRuntime) -> Vec<DiffItem> {
+fn machine_changes(
+    resource: &HetznerServer,
+    runtime: &HetznerServerRuntime,
+) -> Vec<Change<ServerChange>> {
     let mut changes = Vec::new();
     if resource.location != runtime.location && runtime.location != Location::unknown {
-        changes.push(DiffItem::recreate(
+        changes.push(Change::recreate(
             "location",
             resource.location,
             runtime.location,
         ));
     }
     if resource.server_type != runtime.server_type && runtime.server_type != ServerType::unknown {
-        changes.push(DiffItem::recreate(
+        changes.push(Change::recreate(
             "type",
             resource.server_type,
             runtime.server_type,
@@ -565,13 +588,16 @@ fn machine_changes(resource: &HetznerServer, runtime: &HetznerServerRuntime) -> 
     if let Some(image) = &runtime.image
         && *image != resource.image
     {
-        changes.push(DiffItem::recreate("image", &resource.image, image));
+        changes.push(Change::recreate("image", &resource.image, image));
     }
     changes
 }
 
 /// the volumes of a server are attached when it is created
-fn volumes_change(dependencies: &Dependencies, runtime: &HetznerServerRuntime) -> Option<DiffItem> {
+fn volumes_change(
+    dependencies: &Dependencies,
+    runtime: &HetznerServerRuntime,
+) -> Option<Change<ServerChange>> {
     let declared: HashSet<u64> = dependencies
         .volumes
         .iter()
@@ -591,7 +617,7 @@ fn volumes_change(dependencies: &Dependencies, runtime: &HetznerServerRuntime) -
         .iter()
         .map(|volume| volume.name.as_str())
         .collect();
-    Some(DiffItem::recreate(
+    Some(Change::recreate(
         "volumes",
         expected.join(", "),
         names(&attached),
@@ -608,6 +634,7 @@ mod tests {
     use crate::hetzner::primary_ip::HetznerPrimaryIpProvisioner;
     use crate::hetzner::ssh_key::{HetznerSshKeyLookup, HetznerSshKeyProvisioner};
     use crate::hetzner::test_support::MANAGED;
+    use crate::hetzner::test_support::{answer_writes, writes};
     use crate::hetzner::test_support::{labels, page};
     use crate::hetzner::volume::{HetznerVolumeLookup, HetznerVolumeProvisioner};
     use serde_json::{Value, json};
@@ -934,6 +961,43 @@ mod tests {
                 ("backend", DiffStatus::UpToDate)
             ]
         );
+    }
+
+    /// the hash labels say what the server was created with: written on the old one, every plan after
+    /// it would find the old server up to date
+    #[tokio::test]
+    async fn an_apply_never_writes_the_labels_of_another_server_on_the_one_that_is_there() {
+        let live = server("backend", "debian-13", vec![3], None, created_labels(&[]));
+        for (declared, why) in [
+            (
+                HetznerServer {
+                    user_data: UserData::Text("#cloud-config\nother: true\n".to_string()),
+                    ..resource()
+                },
+                "user data checksum",
+            ),
+            (
+                HetznerServer {
+                    image: "debian-14".to_string(),
+                    ..resource()
+                },
+                "image should be 'debian-14' but was 'debian-13'",
+            ),
+        ] {
+            let (mock_server, api) = mock(vec![live.clone()]).await;
+            answer_writes(&mock_server, json!({ "server": live })).await;
+            // the label alone would be written
+            let declared = declared.with_labels(labels(&[("app", "other")]));
+            let applied = HetznerServerProvisioner::new(api.clone(), MANAGED)
+                .apply(&declared, &context(&api))
+                .await;
+            assert!(
+                matches!(&applied, Err(Error::RecreateRefused { resource, changes })
+                    if resource == "server 'backend'" && changes.contains(why)),
+                "{applied:?}"
+            );
+            assert_eq!(writes(&mock_server).await, Vec::<String>::new());
+        }
     }
 
     #[tokio::test]

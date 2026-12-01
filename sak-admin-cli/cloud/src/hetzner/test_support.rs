@@ -8,7 +8,7 @@ use crate::hetzner::api::{Backoff, HetznerApi};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 /// the managed labels of the tests of the provisioners
@@ -111,4 +111,36 @@ pub async fn mock_zones(zones: &[(Value, Vec<Value>)]) -> (MockServer, Arc<Hetzn
         Duration::ZERO,
     ));
     (server, Arc::new(api))
+}
+
+/// answers each write with `body` and an action that is done, so an apply ends
+pub async fn answer_writes(server: &MockServer, mut body: Value) {
+    let action = json!({
+        "id": 99, "command": "test", "status": "success", "progress": 100,
+        "started": "2026-01-01T00:00:00+00:00", "finished": "2026-01-01T00:00:01+00:00",
+        "error": null, "resources": []
+    });
+    body["action"] = action.clone();
+    body["actions"] = json!([action.clone()]);
+    Mock::given(method("GET"))
+        .and(path_regex("/actions/99$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "action": action })))
+        .mount(server)
+        .await;
+    for verb in ["POST", "PUT", "DELETE"] {
+        Mock::given(method(verb))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body.clone()))
+            .mount(server)
+            .await;
+    }
+}
+
+/// every write the api got, `<method> <path>`, in order
+pub async fn writes(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap_or_default();
+    requests
+        .iter()
+        .filter(|request| request.method.as_str() != "GET")
+        .map(|request| format!("{} {}", request.method, request.url.path()))
+        .collect()
 }

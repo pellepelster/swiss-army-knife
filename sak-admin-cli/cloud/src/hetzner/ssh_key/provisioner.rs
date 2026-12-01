@@ -1,13 +1,15 @@
-use crate::api::{DiffItem, Error, Resource, Result};
+use crate::api::{Error, Resource, Result};
 use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::ssh_keys::{SshKeyCreate, SshKeyUpdate};
 use crate::hetzner::api::{HetznerApi, ListQuery};
+use crate::hetzner::change::Change;
 use crate::hetzner::kind::HetznerKind;
 use crate::hetzner::ssh_key::{HetznerSshKey, HetznerSshKeyRuntime};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use md5::{Digest, Md5};
+use std::convert::Infallible;
 use std::sync::Arc;
 use tracing::info;
 
@@ -54,6 +56,7 @@ impl HetznerSshKeyProvisioner {
 impl HetznerKind for HetznerSshKeyProvisioner {
     type Resource = HetznerSshKey;
     type Runtime = HetznerSshKeyRuntime;
+    type Change = Infallible;
 
     fn managed_labels(&self) -> &ManagedLabels {
         &self.managed
@@ -63,16 +66,16 @@ impl HetznerKind for HetznerSshKeyProvisioner {
         Ok(self.api.ssh_keys().get_by_name(name).await?.map(Into::into))
     }
 
-    fn compare(
+    fn changes(
         &self,
         resource: &HetznerSshKey,
         runtime: &HetznerSshKeyRuntime,
-    ) -> Result<Vec<DiffItem>> {
+    ) -> Result<Vec<Change<Self::Change>>> {
         let mut changes = Vec::new();
         if let Some(expected) = expected_fingerprint(resource)?
             && runtime.fingerprint != expected
         {
-            changes.push(DiffItem::recreate(
+            changes.push(Change::recreate(
                 "fingerprint",
                 &expected,
                 &runtime.fingerprint,
@@ -111,6 +114,18 @@ impl HetznerKind for HetznerSshKeyProvisioner {
         Ok(self.api.ssh_keys().create(&request).await?.into())
     }
 
+    /// a key has nothing that is changed in place
+    // async_trait adds a statement after the match, which never ends
+    #[allow(unreachable_code)]
+    async fn change(
+        &self,
+        _: &HetznerSshKey,
+        _: &HetznerSshKeyRuntime,
+        change: Self::Change,
+    ) -> Result<()> {
+        match change {}
+    }
+
     async fn update_labels(
         &self,
         resource: &HetznerSshKey,
@@ -133,6 +148,7 @@ impl HetznerKind for HetznerSshKeyProvisioner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::DiffItem;
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::test_support::MANAGED;
     use crate::hetzner::test_support::{labels, mock_api};

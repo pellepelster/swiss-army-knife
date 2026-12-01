@@ -112,15 +112,6 @@ first, the old one moved away and put back on a failure.
 
 ### Architecture
 
-#### `DA-93` `apply` of a provisioner decides again what the diff decided (read)
-
-The registry chooses create, update or recreate by the diff. `apply` looks the resource up again and compares again:
-the rules and selectors of the firewall, the protection, the ttl, the values and labels of a record are compared in
-two places. They can differ, and each new attribute has two places. A direct `apply` of a server writes the
-new hash labels on the old server.
-
-Fix: one `changes(resource, runtime)` for each kind, which the diff shows and the apply does.
-
 #### `DA-95` Half of the shared crate is for sakbackup only (read)
 
 Only sakbackup uses `session`, `loopback`, `window`, `api`, `instances`, the keychain and `cli::session`. sakadmin

@@ -1,14 +1,15 @@
 //! the one provisioner of the kinds found by their name and without dependencies: a kind tells
-//! how to fetch, compare, create, update and delete its resource, the impls here do the rest. The
+//! how to fetch, compare, create, change and delete its resource, the impls here do the rest. The
 //! server and the dns record have provisioners of their own
 
 use crate::api::identity;
 use crate::api::{
-    ApplyContext, DestroyContext, DiffContext, DiffItem, Error, Labeled, LookupContext,
-    LookupProvider, Provisioner, Resource, ResourceDiff, Result,
+    ApplyContext, DestroyContext, DiffContext, Error, Labeled, LookupContext, LookupProvider,
+    Provisioner, Resource, ResourceDiff, Result,
 };
+use crate::hetzner::change::{Change, items, of_created, of_existing};
 use crate::hetzner::lookup::{NamedLookup, NamedRuntime};
-use crate::hetzner::{ManagedLabels, hetzner_label_diff};
+use crate::hetzner::{ManagedLabels, hetzner_label_diff, write_labels};
 use async_trait::async_trait;
 
 /// implemented by the provisioner of the kind; the blanket impl of `Provisioner` finds the resource
@@ -18,6 +19,8 @@ use async_trait::async_trait;
 pub trait HetznerKind: Send + Sync + 'static {
     type Resource: Resource<Runtime = Self::Runtime, Lookup = NamedLookup<Self::Runtime>> + Labeled;
     type Runtime: NamedRuntime;
+    /// what is changed in place
+    type Change: Send;
 
     /// the labels that are never compared (`hetzner_label_diff`)
     fn managed_labels(&self) -> &ManagedLabels;
@@ -25,8 +28,12 @@ pub trait HetznerKind: Send + Sync + 'static {
     /// the resource of the name as the api has it, before the identity check
     async fn fetch(&self, name: &str) -> Result<Option<Self::Runtime>>;
 
-    /// what differs besides the labels; the blanket impl adds the label diff
-    fn compare(&self, resource: &Self::Resource, runtime: &Self::Runtime) -> Result<Vec<DiffItem>>;
+    /// what differs besides the labels, with what changes it: the plan shows it, the apply does it
+    fn changes(
+        &self,
+        resource: &Self::Resource,
+        runtime: &Self::Runtime,
+    ) -> Result<Vec<Change<Self::Change>>>;
 
     /// for a missing resource: the message that names another resource the create would collide
     /// with
@@ -37,16 +44,13 @@ pub trait HetznerKind: Send + Sync + 'static {
     /// creates the resource with its labels and waits for what the create started
     async fn create(&self, resource: &Self::Resource) -> Result<Self::Runtime>;
 
-    /// changes in place what differs besides the name and the labels, also right after a create
-    /// for what the create cannot set; changes nothing that is as declared
-    async fn update(&self, _resource: &Self::Resource, _runtime: &Self::Runtime) -> Result<()> {
-        Ok(())
-    }
-
-    /// the info labels included; a kind may add what it writes with them
-    fn labels_differ(&self, resource: &Self::Resource, runtime: &Self::Runtime) -> bool {
-        resource.labels() != runtime.labels()
-    }
+    /// does one of the `changes`, also right after a create for what the create cannot set
+    async fn change(
+        &self,
+        resource: &Self::Resource,
+        runtime: &Self::Runtime,
+        change: Self::Change,
+    ) -> Result<()>;
 
     /// writes the name and the labels of the resource
     async fn update_labels(&self, resource: &Self::Resource, runtime: &Self::Runtime)
@@ -88,7 +92,7 @@ impl<K: HetznerKind> Provisioner<K::Resource> for K {
                 None => ResourceDiff::missing(resource),
             });
         };
-        let mut changes = self.compare(resource, &runtime)?;
+        let mut changes = items(self.changes(resource, &runtime)?);
         changes.extend(hetzner_label_diff(
             resource,
             &runtime,
@@ -97,20 +101,24 @@ impl<K: HetznerKind> Provisioner<K::Resource> for K {
         Ok(ResourceDiff::from_changes(resource, changes))
     }
 
-    /// creates a missing resource, else writes the name and the labels only when they differ
+    /// creates a missing resource, else does its changes and writes the name and the labels only when they differ
     async fn apply(&self, resource: &K::Resource, _: &dyn ApplyContext) -> Result<K::Runtime> {
         let lookup = resource.as_lookup();
         match find(self, &lookup).await? {
             Some(runtime) => {
-                self.update(resource, &runtime).await?;
-                if self.labels_differ(resource, &runtime) {
+                for change in of_existing(resource, self.changes(resource, &runtime)?)? {
+                    self.change(resource, &runtime, change).await?;
+                }
+                if write_labels(resource, &runtime) {
                     self.update_labels(resource, &runtime).await?;
                 }
             }
             // the create wrote the name and the labels
             None => {
                 let runtime = self.create(resource).await?;
-                self.update(resource, &runtime).await?;
+                for change in of_created(self.changes(resource, &runtime)?) {
+                    self.change(resource, &runtime, change).await?;
+                }
             }
         }
         find(self, &lookup)

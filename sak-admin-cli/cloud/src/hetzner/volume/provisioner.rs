@@ -2,6 +2,7 @@ use crate::api::{DiffItem, Resource, Result};
 use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::HetznerApi;
 use crate::hetzner::api::volumes::{VolumeCreate, VolumeUpdate};
+use crate::hetzner::change::Change;
 use crate::hetzner::kind::HetznerKind;
 use crate::hetzner::volume::{HetznerVolume, HetznerVolumeRuntime};
 use async_trait::async_trait;
@@ -19,10 +20,16 @@ impl HetznerVolumeProvisioner {
     }
 }
 
+/// what is changed of a volume in place
+pub enum VolumeChange {
+    Protection,
+}
+
 #[async_trait]
 impl HetznerKind for HetznerVolumeProvisioner {
     type Resource = HetznerVolume;
     type Runtime = HetznerVolumeRuntime;
+    type Change = VolumeChange;
 
     fn managed_labels(&self) -> &ManagedLabels {
         &self.managed
@@ -32,14 +39,14 @@ impl HetznerKind for HetznerVolumeProvisioner {
         Ok(self.api.volumes().get_by_name(name).await?.map(Into::into))
     }
 
-    fn compare(
+    fn changes(
         &self,
         resource: &HetznerVolume,
         runtime: &HetznerVolumeRuntime,
-    ) -> Result<Vec<DiffItem>> {
+    ) -> Result<Vec<Change<Self::Change>>> {
         let mut changes = Vec::new();
         if resource.location != runtime.location {
-            changes.push(DiffItem::recreate(
+            changes.push(Change::recreate(
                 "location",
                 resource.location,
                 runtime.location,
@@ -48,18 +55,15 @@ impl HetznerKind for HetznerVolumeProvisioner {
         // a volume only grows: a volume larger than declared (e.g. grown in the console) is up
         // to date, a smaller volume needs a recreate
         if resource.size_gb > runtime.size_gb {
-            changes.push(DiffItem::recreate(
-                "size",
-                resource.size_gb,
-                runtime.size_gb,
-            ));
+            changes.push(Change::recreate("size", resource.size_gb, runtime.size_gb));
         }
         if resource.protected != runtime.delete_protected {
-            changes.push(DiffItem::changed(
+            let item = DiffItem::changed(
                 "delete protection",
                 resource.protected,
                 runtime.delete_protected,
-            ));
+            );
+            changes.push(Change::in_place(item, VolumeChange::Protection));
         }
         Ok(changes)
     }
@@ -89,13 +93,20 @@ impl HetznerKind for HetznerVolumeProvisioner {
     }
 
     /// the delete protection, which a create cannot set
-    async fn update(&self, resource: &HetznerVolume, runtime: &HetznerVolumeRuntime) -> Result<()> {
-        if runtime.delete_protected != resource.protected {
-            let volumes = self.api.volumes();
-            let action = volumes
-                .change_protection(runtime.id, resource.protected)
-                .await?;
-            volumes.wait_for_action(&action).await?;
+    async fn change(
+        &self,
+        resource: &HetznerVolume,
+        runtime: &HetznerVolumeRuntime,
+        change: Self::Change,
+    ) -> Result<()> {
+        match change {
+            VolumeChange::Protection => {
+                let volumes = self.api.volumes();
+                let action = volumes
+                    .change_protection(runtime.id, resource.protected)
+                    .await?;
+                volumes.wait_for_action(&action).await?;
+            }
         }
         Ok(())
     }
@@ -139,7 +150,7 @@ mod tests {
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::api::Location;
     use crate::hetzner::test_support::MANAGED;
-    use crate::hetzner::test_support::{labels, mock_api, page};
+    use crate::hetzner::test_support::{answer_writes, labels, mock_api, page, writes};
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, ResponseTemplate};
@@ -267,6 +278,44 @@ mod tests {
                 DiffItem::missing("label 'app'").of_label(),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn an_apply_writes_what_the_diff_shows_and_nothing_when_it_needs_a_recreate() {
+        let same = || HetznerVolume::new("data", Location::nbg1, 16);
+        let protection = "POST /volumes/3/actions/change_protection";
+        for (declared, written) in [
+            (same(), Ok(vec![])),
+            (same().with_protected(false), Ok(vec![protection])),
+            // what could be changed in place is not either
+            (
+                HetznerVolume::new("data", Location::nbg1, 32)
+                    .with_protected(false)
+                    .with_labels(labels(&[("app", "sak")])),
+                Err("size should be '32' but was '16'"),
+            ),
+        ] {
+            let live = volume("data", 16, true, json!({}));
+            let (server, provisioner) = provisioner_with(vec![live.clone()]).await;
+            answer_writes(&server, json!({ "volume": live })).await;
+
+            let applied = provisioner.apply(&declared, &LookupProviders::new()).await;
+
+            match written {
+                Ok(written) => {
+                    applied.unwrap();
+                    assert_eq!(writes(&server).await, written);
+                }
+                Err(why) => {
+                    assert!(
+                        matches!(&applied, Err(crate::api::Error::RecreateRefused { resource, changes })
+                            if resource == "volume 'data'" && changes == why),
+                        "{applied:?}"
+                    );
+                    assert_eq!(writes(&server).await, Vec::<String>::new());
+                }
+            }
+        }
     }
 
     /// a mock of the update of volume 3, expected `times` times

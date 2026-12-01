@@ -2,6 +2,7 @@ use crate::api::{DiffItem, Resource, Result};
 use crate::hetzner::ManagedLabels;
 use crate::hetzner::api::zones::{RRSet, ZoneCreate, ZoneMode, ZoneUpdate};
 use crate::hetzner::api::{HetznerApi, ListQuery};
+use crate::hetzner::change::Change;
 use crate::hetzner::dns_zone::{HetznerDnsZone, HetznerDnsZoneRuntime};
 use crate::hetzner::kind::HetznerKind;
 use async_trait::async_trait;
@@ -42,11 +43,15 @@ impl HetznerDnsZoneProvisioner {
     }
 }
 
+/// the declared ttl of a zone
+pub struct ZoneTtl(u64);
+
 /// a zone lookup has no identity labels, so any zone of the name is the zone
 #[async_trait]
 impl HetznerKind for HetznerDnsZoneProvisioner {
     type Resource = HetznerDnsZone;
     type Runtime = HetznerDnsZoneRuntime;
+    type Change = ZoneTtl;
 
     fn managed_labels(&self) -> &ManagedLabels {
         &self.managed
@@ -56,16 +61,17 @@ impl HetznerKind for HetznerDnsZoneProvisioner {
         Ok(self.api.zones().get(name).await?.map(Into::into))
     }
 
-    fn compare(
+    fn changes(
         &self,
         resource: &HetznerDnsZone,
         runtime: &HetznerDnsZoneRuntime,
-    ) -> Result<Vec<DiffItem>> {
+    ) -> Result<Vec<Change<Self::Change>>> {
         let mut changes = Vec::new();
         if let Some(ttl) = resource.ttl
             && ttl != runtime.ttl
         {
-            changes.push(DiffItem::changed("ttl", ttl, runtime.ttl));
+            let item = DiffItem::changed("ttl", ttl, runtime.ttl);
+            changes.push(Change::in_place(item, ZoneTtl(ttl)));
         }
         Ok(changes)
     }
@@ -86,19 +92,16 @@ impl HetznerKind for HetznerDnsZoneProvisioner {
         Ok(created.zone.into())
     }
 
-    /// the default ttl, when one is declared
-    async fn update(
+    /// the default ttl
+    async fn change(
         &self,
         resource: &HetznerDnsZone,
-        runtime: &HetznerDnsZoneRuntime,
+        _: &HetznerDnsZoneRuntime,
+        change: Self::Change,
     ) -> Result<()> {
-        if let Some(ttl) = resource.ttl
-            && ttl != runtime.ttl
-        {
-            let zones = self.api.zones();
-            let action = zones.change_ttl(&resource.name, ttl).await?;
-            zones.wait_for_action(&action).await?;
-        }
+        let zones = self.api.zones();
+        let action = zones.change_ttl(&resource.name, change.0).await?;
+        zones.wait_for_action(&action).await?;
         Ok(())
     }
 

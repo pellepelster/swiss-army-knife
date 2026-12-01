@@ -4,6 +4,7 @@ use crate::hetzner::api::firewalls::{
     FirewallCreate, FirewallResource, FirewallRule, FirewallUpdate,
 };
 use crate::hetzner::api::{ErrorCode, HetznerApi};
+use crate::hetzner::change::Change;
 use crate::hetzner::firewall::runtime::selector;
 use crate::hetzner::firewall::{HetznerFirewall, HetznerFirewallRuntime};
 use crate::hetzner::kind::HetznerKind;
@@ -49,10 +50,17 @@ fn selectors_text(selectors: &BTreeSet<String>) -> String {
     selectors.iter().cloned().collect::<Vec<_>>().join("; ")
 }
 
+/// what is changed of a firewall in place
+pub enum FirewallChange {
+    Rules,
+    Selectors,
+}
+
 #[async_trait]
 impl HetznerKind for HetznerFirewallProvisioner {
     type Resource = HetznerFirewall;
     type Runtime = HetznerFirewallRuntime;
+    type Change = FirewallChange;
 
     fn managed_labels(&self) -> &ManagedLabels {
         &self.managed
@@ -65,26 +73,28 @@ impl HetznerKind for HetznerFirewallProvisioner {
         }
     }
 
-    fn compare(
+    fn changes(
         &self,
         resource: &HetznerFirewall,
         runtime: &HetznerFirewallRuntime,
-    ) -> Result<Vec<DiffItem>> {
+    ) -> Result<Vec<Change<Self::Change>>> {
         let mut changes = Vec::new();
         if !same_rules(&resource.rules, &runtime.rules) {
-            changes.push(DiffItem::changed(
+            let item = DiffItem::changed(
                 "rules",
                 rules_text(&resource.rules),
                 rules_text(&runtime.rules),
-            ));
+            );
+            changes.push(Change::in_place(item, FirewallChange::Rules));
         }
         let declared = declared_selectors(&resource.applied_to_labels);
         if declared != runtime.selectors {
-            changes.push(DiffItem::changed(
+            let item = DiffItem::changed(
                 "label selectors",
                 selectors_text(&declared),
                 selectors_text(&runtime.selectors),
-            ));
+            );
+            changes.push(Change::in_place(item, FirewallChange::Selectors));
         }
         Ok(changes)
     }
@@ -104,35 +114,38 @@ impl HetznerKind for HetznerFirewallProvisioner {
     }
 
     /// the rules, and the label selectors, which a create does not set
-    async fn update(
+    async fn change(
         &self,
         resource: &HetznerFirewall,
         runtime: &HetznerFirewallRuntime,
+        change: Self::Change,
     ) -> Result<()> {
         let firewalls = self.api.firewalls();
-        if !same_rules(&resource.rules, &runtime.rules) {
-            let actions = firewalls.set_rules(runtime.id, &resource.rules).await?;
-            firewalls.wait_for_actions(&actions).await?;
-        }
-        if runtime.selectors != declared_selectors(&resource.applied_to_labels) {
-            if !runtime.selectors.is_empty() {
-                let selectors: Vec<FirewallResource> = runtime
-                    .applied_to
-                    .iter()
-                    .filter(|applied| applied.label_selector.is_some())
-                    .cloned()
-                    .collect();
-                let actions = firewalls
-                    .remove_from_resources(runtime.id, &selectors)
-                    .await?;
+        match change {
+            FirewallChange::Rules => {
+                let actions = firewalls.set_rules(runtime.id, &resource.rules).await?;
                 firewalls.wait_for_actions(&actions).await?;
             }
-            if !resource.applied_to_labels.is_empty() {
-                let selector = FirewallResource::label_selector(&resource.applied_to_labels);
-                match firewalls.apply_to_resources(runtime.id, &[selector]).await {
-                    Ok(actions) => firewalls.wait_for_actions(&actions).await?,
-                    Err(error) if error.code() == Some(ErrorCode::FirewallAlreadyApplied) => {}
-                    Err(error) => return Err(error.into()),
+            FirewallChange::Selectors => {
+                if !runtime.selectors.is_empty() {
+                    let selectors: Vec<FirewallResource> = runtime
+                        .applied_to
+                        .iter()
+                        .filter(|applied| applied.label_selector.is_some())
+                        .cloned()
+                        .collect();
+                    let actions = firewalls
+                        .remove_from_resources(runtime.id, &selectors)
+                        .await?;
+                    firewalls.wait_for_actions(&actions).await?;
+                }
+                if !resource.applied_to_labels.is_empty() {
+                    let selector = FirewallResource::label_selector(&resource.applied_to_labels);
+                    match firewalls.apply_to_resources(runtime.id, &[selector]).await {
+                        Ok(actions) => firewalls.wait_for_actions(&actions).await?,
+                        Err(error) if error.code() == Some(ErrorCode::FirewallAlreadyApplied) => {}
+                        Err(error) => return Err(error.into()),
+                    }
                 }
             }
         }
@@ -177,7 +190,7 @@ mod tests {
     use crate::api::{DiffStatus, LookupProviders, Provisioner};
     use crate::hetzner::firewall::resource::{inbound_icmp, inbound_tcp};
     use crate::hetzner::test_support::MANAGED;
-    use crate::hetzner::test_support::{labels, mock_api};
+    use crate::hetzner::test_support::{answer_writes, labels, mock_api, writes};
     use serde_json::{Value, json};
 
     fn firewall(name: &str, rules: Vec<Value>, selector: Option<&str>, labels: Value) -> Value {
@@ -267,6 +280,51 @@ mod tests {
                 DiffItem::changed("label selectors", "app=sak", "app=old"),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn an_apply_writes_what_the_diff_shows() {
+        let rules = "POST /firewalls/5/actions/set_rules";
+        let removed = "POST /firewalls/5/actions/remove_from_resources";
+        let applied = "POST /firewalls/5/actions/apply_to_resources";
+        let of =
+            |rule, app| HetznerFirewall::new("web", vec![rule]).applied_to(labels(&[("app", app)]));
+        for (declared, shown, written) in [
+            (of(inbound_tcp("80"), "sak"), vec![], vec![]),
+            (of(inbound_icmp(), "sak"), vec!["rules"], vec![rules]),
+            (
+                of(inbound_tcp("80"), "new"),
+                vec!["label selectors"],
+                vec![removed, applied],
+            ),
+            (
+                of(inbound_icmp(), "new"),
+                vec!["rules", "label selectors"],
+                vec![rules, removed, applied],
+            ),
+            (
+                of(inbound_tcp("80"), "sak").with_labels(labels(&[("a", "b")])),
+                vec!["label 'a'"],
+                vec!["PUT /firewalls/5"],
+            ),
+        ] {
+            let live = firewall("web", vec![http()], Some("app=sak"), json!({}));
+            let (server, provisioner) = provisioner_with(vec![live.clone()]).await;
+            answer_writes(&server, json!({ "firewall": live })).await;
+
+            let diff = provisioner
+                .diff(&declared, &LookupProviders::new())
+                .await
+                .unwrap();
+            provisioner
+                .apply(&declared, &LookupProviders::new())
+                .await
+                .unwrap();
+
+            let names: Vec<&str> = diff.changes.iter().map(|each| each.name.as_str()).collect();
+            assert_eq!(names, shown);
+            assert_eq!(writes(&server).await, written);
+        }
     }
 
     /// the runtime of a firewall with these label selectors
