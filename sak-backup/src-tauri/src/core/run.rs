@@ -423,7 +423,7 @@ fn run_restic_now(
     // nothing restic says goes on with the token of the repository
     let hidden = restic.hidden();
     let errors = read_errors(stderr, hidden.clone(), on_event.clone());
-    let summary = read_output(stdout, &hidden, &on_event);
+    let summary = read_output(stdout, &hidden, Pace::of_run(), &on_event);
     let status = loop {
         if let Some(status) = child.lock().unwrap().try_wait().map_err(failed)? {
             break status;
@@ -483,14 +483,15 @@ fn read_errors(
     })
 }
 
-/// passes on the progress, once a second, until restic closes its standard output; its summary, when it gave one
+/// passes on the progress at its `pace` until restic closes its standard output; its summary, when it gave one
 fn read_output(
     stdout: ChildStdout,
     hidden: &Hidden,
+    mut pace: Pace,
     on_event: &impl Fn(RunEvent),
 ) -> Option<RunSummary> {
     let mut summary = None;
-    let (mut rate, mut pace) = (Rate::default(), Pace::default());
+    let mut rate = Rate::default();
     for line in lines(stdout) {
         match parse(&hidden.hide(&line)) {
             Some(Parsed::Progress(mut event)) => {

@@ -27,19 +27,38 @@ impl Rate {
 }
 
 /// when the progress is told: restic says it up to 60 times a second, nobody reads more than one
-#[derive(Default)]
-pub(super) struct Pace(Option<Instant>);
+pub(super) struct Pace {
+    every: Duration,
+    told: Option<Instant>,
+}
 
 impl Pace {
-    const EVERY: Duration = Duration::from_secs(1);
+    pub(super) fn once_a_second() -> Self {
+        Pace {
+            every: Duration::from_secs(1),
+            told: None,
+        }
+    }
 
-    /// whether one is told at `now`: the first one, then one each second
+    /// the one of a run. A test gets each progress: one that stops a backup while restic reads must
+    /// not depend on how fast the computer is
+    pub(super) fn of_run() -> Self {
+        match cfg!(test) {
+            true => Pace {
+                every: Duration::ZERO,
+                told: None,
+            },
+            false => Pace::once_a_second(),
+        }
+    }
+
+    /// whether one is told at `now`: the first one, then one each `every`
     pub(super) fn due(&mut self, now: Instant) -> bool {
         let due = self
-            .0
-            .is_none_or(|told| now.duration_since(told) >= Self::EVERY);
+            .told
+            .is_none_or(|told| now.duration_since(told) >= self.every);
         if due {
-            self.0 = Some(now);
+            self.told = Some(now);
         }
         due
     }
@@ -126,7 +145,7 @@ mod tests {
     #[test]
     fn the_progress_is_told_once_a_second() {
         let start = Instant::now();
-        let mut pace = Pace::default();
+        let mut pace = Pace::once_a_second();
         // 60 a second for three seconds
         let told = (0..180u64).filter(|n| pace.due(start + Duration::from_millis(n * 1000 / 60)));
         assert_eq!(told.collect::<Vec<_>>(), [0, 60, 120]);

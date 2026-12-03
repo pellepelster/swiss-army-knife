@@ -645,6 +645,34 @@ fn a_cancel_after_restic_made_its_snapshot_is_no_cancelled_backup_and_stops_the_
 
 #[cfg(unix)]
 #[test]
+fn the_output_of_restic_is_told_at_its_pace_and_its_summary_always() {
+    let status = r#"{"message_type":"status","percent_done":0.5,"bytes_done":2048}"#;
+    let summary = r#"{"message_type":"summary","snapshot_id":"abcd"}"#;
+    // all at once, as restic says it up to 60 times a second
+    let script = format!("for _ in $(seq 100); do echo '{status}'; done; echo '{summary}'");
+    for (pace, expected) in [(Pace::once_a_second(), 1), (Pace::of_run(), 100)] {
+        let mut child = Command::new("sh")
+            .args(["-c", &script])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let told = std::cell::Cell::new(0);
+        let stdout = child.stdout.take().unwrap();
+        let restic = Restic {
+            program: std::path::Path::new("restic"),
+            repository: "unused",
+            password: "unused",
+        };
+        let hidden = restic.hidden();
+        let read = read_output(stdout, &hidden, pace, &|_| told.set(told.get() + 1));
+        child.wait().unwrap();
+        assert_eq!(read.unwrap().snapshot_id, "abcd");
+        assert_eq!(told.get(), expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn a_cancel_stops_a_command_of_the_expiry() {
     let runs = Runs::default();
     let run = runs.begin().unwrap();
