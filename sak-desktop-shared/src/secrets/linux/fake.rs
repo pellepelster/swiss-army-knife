@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 const SERVICE: &str = "/org/freedesktop/secrets";
 const ITEM: &str = "/org/freedesktop/secrets/collection/login/1";
@@ -24,9 +24,13 @@ struct Service;
 
 #[zbus::interface(name = "org.freedesktop.Secret.Service")]
 impl Service {
-    fn open_session(&self, _algorithm: &str, _input: Value<'_>) -> (OwnedValue, OwnedObjectPath) {
+    fn open_session(
+        &self,
+        _algorithm: &str,
+        _input: Variant<'_>,
+    ) -> (OwnedVariant, OwnedObjectPath) {
         // a public key: nothing here reads a secret
-        let key = Value::from(vec![2u8; 128]).try_to_owned().unwrap();
+        let key = Variant::from(vec![2u8; 128]).try_to_owned().unwrap();
         (key, path("/org/freedesktop/secrets/session/1"))
     }
 
@@ -57,7 +61,7 @@ impl Prompt {
     async fn completed(
         emitter: &SignalEmitter<'_>,
         dismissed: bool,
-        result: Value<'_>,
+        result: Variant<'_>,
     ) -> zbus::Result<()>;
 }
 
@@ -89,21 +93,16 @@ async fn fake_a_prompt_that_is_answered_too_late_writes_nothing() {
 
     let (prompts, secrets_given) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let service = zbus::connection::Builder::session()
-        .unwrap()
         .serve_at(SERVICE, Service)
-        .unwrap()
         .serve_at(PROMPT, Prompt(prompts.clone()))
-        .unwrap()
         .serve_at(ITEM, Entry(secrets_given.clone()))
-        .unwrap()
         .name("org.freedesktop.secrets")
-        .unwrap()
         .build()
         .await
         .unwrap();
     let answer = async || {
         let emitter = SignalEmitter::new(&service, PROMPT).unwrap();
-        Prompt::completed(&emitter, false, Value::from(""))
+        Prompt::completed(&emitter, false, Variant::from(""))
             .await
             .unwrap();
     };
