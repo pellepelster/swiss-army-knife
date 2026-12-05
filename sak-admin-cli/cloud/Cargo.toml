@@ -3,7 +3,7 @@ name = "sak-cloud"
 version = "0.1.0"
 description = "Declares cloud resources in code and reconciles them against the running state"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 publish = false
 
 [features]

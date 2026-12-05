@@ -3,7 +3,7 @@ name = "sakadmin"
 version = "0.1.0"
 description = "The Swiss Army Knife desktop app"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 publish = false
 
 [build-dependencies]
