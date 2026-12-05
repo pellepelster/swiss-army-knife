@@ -1,7 +1,7 @@
 # the tools sakadmin runs in a container instead of on the user's machine: ansible (its ansible-core
 # the minor version of the root mise.toml) and the pelle_io.sak collection of ../ansible. The build
 # context is the repository (mise run tools:image:build), Dockerfile.dockerignore lets only ansible/ in
-FROM debian:13.7-slim
+FROM debian:13.8-slim
 
 # renovate: datasource=pypi depName=ansible
 ARG ANSIBLE_VERSION=14.6.0
