@@ -3,7 +3,7 @@ name = "sakbackup"
 version = "0.1.0"
 description = "The backups of a SAK instance"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 publish = false
 
 [features]

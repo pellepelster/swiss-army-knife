@@ -3,7 +3,7 @@ name = "sak-desktop-shared"
 version = "0.1.0"
 description = "What the desktop apps of SAK share: the sign-in through the browser, the texts, the desktop entry, the update"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 publish = false
 
 [features]
