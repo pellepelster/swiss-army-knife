@@ -596,7 +596,9 @@ echo "tagged $version, the workflow builds and releases it"
 # the image IMAGE as buildx pushed it (its --metadata-file METADATA) signed with cosign, keyless:
 # a short-lived certificate of sigstore for the workflow run (its id token, permission
 # id-token: write), the signature next to the digest in the registry. Verified for the identity
-# sakadmin checks before it pulls the image, against the trusted root sakadmin embeds. Outside of the
+# sakadmin checks before it pulls the image, against the trusted root sakadmin embeds. The annotation
+# image=IMAGE (ghcr.io/<owner>/<name>, no tag) names the image in the signed statement, so sakadmin
+# refuses the signed digest of one image under the name of another (SC-7). Outside of the
 # workflow nothing is signed: a push from a machine of a developer has no id token of the workflow
 [tasks."image:sign"]
 description = "Sign a pushed image with cosign, in the workflow only"
@@ -607,8 +609,8 @@ if [ -z "${GITHUB_ACTIONS:-}" ]; then
   exit 0
 fi
 digest=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$METADATA")
-cosign sign --yes "$IMAGE@$digest"
-cosign verify --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/swiss-army-knife.yml@${GITHUB_REF}" \
+cosign sign --yes -a "image=$IMAGE" "$IMAGE@$digest"
+cosign verify -a "image=$IMAGE" --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/swiss-army-knife.yml@${GITHUB_REF}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --trusted-root {{config_root}}/sak-admin-cli/src-tauri/trusted_root.json "$IMAGE@$digest" >/dev/null
 echo "signed $IMAGE@$digest"

@@ -5,6 +5,8 @@
 //! is next to the digest in the registry (cosign 3: an index tagged `sha256-<hex>`, ghcr.io has no
 //! referrers api), checked offline against the trusted root built into sakadmin, as the zip of an
 //! update is (`sak_desktop_shared::sigstore`, which has the signer, the check and the client).
+//! The signed statement names the image (`ghcr.io/pellepelster/<name>`, its annotation `image`),
+//! so the signed digest of one image under the tag of another is refused (SC-7).
 //! A tag no workflow pushes (set with SAK_DOCKER_IMAGE_TAG) has no signer: pulled by tag, unchecked
 
 use crate::core::config::with_causes;
@@ -133,13 +135,17 @@ impl Registry {
         if bundles.is_empty() {
             return Err(t!("common.images.not_signed", image = image).to_string());
         }
-        // one signature by the signer is enough, others may be there: each bundle signs the digest
-        // (an in-toto statement whose subject is the digest)
+        // one signature by the signer of this image is enough, others may be there: each bundle
+        // signs the digest (an in-toto statement whose subject is the digest, with the annotation of
+        // the image)
+        let named = format!("{REGISTRY}/{repository}");
         let mut errors = Vec::new();
         for bundle in &bundles {
             let identity = Identity::Uri(signer.to_string());
-            match sigstore::verify(Signed::Sha256(&digest), bundle, identity, SIGNER_ISSUER) {
-                Ok(()) => return Ok(format!("{REGISTRY}/{repository}@{digest}")),
+            match sigstore::verify(Signed::Sha256(&digest), bundle, identity, SIGNER_ISSUER)
+                .and_then(|()| annotated(bundle, &digest, &named))
+            {
+                Ok(()) => return Ok(format!("{named}@{digest}")),
                 Err(error) => errors.push(error),
             }
         }
@@ -240,6 +246,38 @@ impl Registry {
             }
         }
         Ok(bundles)
+    }
+}
+
+/// the statement `bundle` signs names `image` for `digest`: its subject of the digest has the
+/// annotation `image` (`cosign sign -a image=<image>`, `mise run image:sign`). Only for a bundle
+/// `sigstore::verify` accepted, so the payload read here is the one that is signed. An image signed
+/// without the annotation is refused: sakadmin pulls only the images of its own release (or of main
+/// for `latest`), all signed by a workflow that adds it
+fn annotated(bundle: &[u8], digest: &str, image: &str) -> Result<(), String> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    let unreadable =
+        |error: &dyn std::fmt::Display| format!("the signed statement is unreadable: {error}");
+    let bundle: serde_json::Value = serde_json::from_slice(bundle).map_err(|e| unreadable(&e))?;
+    let payload = bundle["dsseEnvelope"]["payload"]
+        .as_str()
+        .ok_or_else(|| unreadable(&"no payload"))?;
+    let statement: serde_json::Value = STANDARD
+        .decode(payload)
+        .map_err(|e| unreadable(&e))
+        .and_then(|json| serde_json::from_slice(&json).map_err(|e| unreadable(&e)))?;
+    let hex = digest.strip_prefix("sha256:").unwrap_or(digest);
+    let named = statement["subject"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|subject| subject["digest"]["sha256"].as_str() == Some(hex))
+        .find_map(|subject| subject["annotations"]["image"].as_str());
+    match named {
+        Some(named) if named == image => Ok(()),
+        Some(named) => Err(format!("the signature is for {named}, not for {image}")),
+        None => Err(format!("the signature does not name the image {image}")),
     }
 }
 
@@ -465,12 +503,83 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_signed_image_is_pulled_by_its_digest() {
-        let server = registry(Some(BUNDLE_JSON)).await;
+    /// a bundle whose signed statement has the subject `digest` with `annotations`; its signature
+    /// is not checked by `annotated`
+    fn statement(digest: &str, annotations: serde_json::Value) -> Vec<u8> {
+        use base64::Engine;
+        let statement = serde_json::json!({
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{
+                "digest": { "sha256": digest.strip_prefix("sha256:").unwrap() },
+                "annotations": annotations,
+            }],
+            "predicateType": "https://sigstore.dev/cosign/sign/v1",
+            "predicate": {},
+        });
+        serde_json::json!({ "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64::engine::general_purpose::STANDARD.encode(statement.to_string()),
+        }})
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_signature_names_its_image() {
+        let backend = "ghcr.io/pellepelster/sak-backend";
+        let signed = |annotations| statement(SIGNED, annotations);
         assert_eq!(
-            mock(&server).verified(BACKEND, "1.2.3", SIGNER).await,
-            Ok(format!("ghcr.io/pellepelster/sak-backend@{SIGNED}"))
+            annotated(
+                &signed(serde_json::json!({ "image": backend })),
+                SIGNED,
+                backend
+            ),
+            Ok(())
+        );
+        // the signed digest of another image under this name
+        let tools = "ghcr.io/pellepelster/sak-admin-cli-tools";
+        assert_eq!(
+            annotated(
+                &signed(serde_json::json!({ "image": backend })),
+                SIGNED,
+                tools
+            ),
+            Err(format!("the signature is for {backend}, not for {tools}"))
+        );
+        // signed without the annotation (before SC-7), or with it for another digest
+        let unnamed = Err(format!("the signature does not name the image {backend}"));
+        assert_eq!(
+            annotated(&signed(serde_json::json!({})), SIGNED, backend),
+            unnamed
+        );
+        assert_eq!(annotated(BUNDLE_JSON, SIGNED, backend), unnamed);
+        let other = format!("sha256:{}", "0".repeat(64));
+        assert_eq!(
+            annotated(
+                &statement(&other, serde_json::json!({ "image": backend })),
+                SIGNED,
+                backend
+            ),
+            unnamed
+        );
+        assert!(annotated(b"{}", SIGNED, backend).is_err());
+        assert!(annotated(b"not json", SIGNED, backend).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_signature_that_does_not_name_the_image_is_refused() {
+        // signed validly by the signer, but without the annotation of the image
+        let server = registry(Some(BUNDLE_JSON)).await;
+        let error = mock(&server)
+            .verified(BACKEND, "1.2.3", SIGNER)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "ghcr.io/pellepelster/sak-backend:1.2.3 is not signed by {SIGNER}, sakadmin does \
+                 not pull it: the signature does not name the image ghcr.io/pellepelster/sak-backend"
+            )
         );
     }
 

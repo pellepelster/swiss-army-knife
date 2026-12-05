@@ -9,7 +9,7 @@ weight: 6
 
 **Created:** 2026-11-04
 
-**Checked again:** 2026-12-05, at commit `b5316c3e`: `SC-6` and `SC-7` are still open. The apps check against the
+**Checked again:** 2026-12-05, at commit `b5316c3e`: `SC-6` is still open; `SC-7` is fixed since. The apps check against the
 trusted root of the crate `sigstore-verify`; `sak-admin-cli/src-tauri/trusted_root.json` is the copy for cosign in
 the workflow, and a test keeps both the same. The settings of the repository on GitHub were not checked again.
 
@@ -51,11 +51,3 @@ have this problem.
 
 Fix, if the builds of the developers should be protected: check the commit in the certificate
 (`1.3.6.1.4.1.57264.1.3`) against the commit of the sakadmin, or refuse an image of main older than the sakadmin.
-
-### `SC-7` The signature names the digest, not the image
-
-cosign signs the digest; its statement names no image. A registry writer could point `sak-admin-cli-tools:1.2.3` at the
-signed digest of `sak-backend:1.2.3`, and sakadmin would accept it. It fails rather than runs foreign code (nobody but
-the workflow can make a signed image), but it would fail in a confusing place.
-
-Fix: sign with an annotation of the name (`cosign sign -a image=<name>`) and check it in sakadmin.
