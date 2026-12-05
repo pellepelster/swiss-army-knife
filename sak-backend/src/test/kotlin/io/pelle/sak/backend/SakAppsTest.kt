@@ -1889,8 +1889,28 @@ class SakAppsTest {
                 it.statusCode() shouldBe 200
                 it.headers().firstValue("Content-Type").get() shouldContain "application/json"
                 it.headers().firstValue("Cache-Control").get() shouldContain "max-age=3600"
-                // not sak.<base domain>: the api of the same origin
-                it.json() shouldBe JsonObject(mapOf("api" to JsonPrimitive("http://localhost:$port/api/v1")))
+                // not sak.<base domain>: the api and the SAK address of the same origin
+                it.json() shouldBe
+                    JsonObject(
+                        mapOf(
+                            "api" to JsonPrimitive("http://localhost:$port/api/v1"),
+                            "sak" to JsonPrimitive("http://localhost:$port"),
+                            "name" to JsonPrimitive("alpha"),
+                        ),
+                    )
+            }
+            // the SAK address and the api address, as caddy passes them on, tell the hosts of the deployment
+            listOf("sak.example.org", "api.example.org").forEach { host ->
+                val answer = getWithHost(port, host, "/.well-known/sak.json")
+                answer shouldStartWith "HTTP/1.1 200"
+                Json.parseToJsonElement(answer.substringAfter("\r\n\r\n")) shouldBe
+                    JsonObject(
+                        mapOf(
+                            "api" to JsonPrimitive("https://api.example.org/v1"),
+                            "sak" to JsonPrimitive("https://sak.example.org"),
+                            "name" to JsonPrimitive("alpha"),
+                        ),
+                    )
             }
         }
     }

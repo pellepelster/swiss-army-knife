@@ -18,6 +18,7 @@ import io.pelle.sak.s3.storage.LocalStorageS3Backend
 import io.pelle.sak.s3.storage.S3BucketPathResolver
 import io.pelle.sak.api.storage.LocalStorage
 import io.pelle.sak.storage.WriteGuard
+import io.pelle.sak.backend.info.WELL_KNOWN_PATH
 import io.pelle.sak.backend.restic.RESTIC_PATH_PREFIX
 import io.pelle.sak.backend.restic.ResticStore
 import io.pelle.sak.storage.FilesystemLocalStorage
@@ -92,6 +93,18 @@ fun caddyConfig(
                     responseHeader(HSTS_HEADER, HSTS_ONE_YEAR)
                     maxRequestBodySize(APPS_MAX_BODY_SIZE)
                     rewrite("$API_PATH_PREFIX{http.request.uri}")
+                    reverseProxy("localhost:$port")
+                    terminal()
+                }
+
+                // what the api address tells about the deployment (SERVER-6), as it is, at the same
+                // path as at the SAK address; before the s3 api, no bucket is named .well-known,
+                // bucket names begin with a letter or a digit
+                route {
+                    host(config.apiHost)
+                    path(WELL_KNOWN_PATH)
+                    logField(SITE_LOG_FIELD, API_SITE)
+                    responseHeader(HSTS_HEADER, HSTS_ONE_YEAR)
                     reverseProxy("localhost:$port")
                     terminal()
                 }
