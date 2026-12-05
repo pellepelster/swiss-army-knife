@@ -23,21 +23,6 @@ The delete of the old records asks first (`WillDestroy`, `cli/deploy.rs`, `confi
 Fix: the dns mode and the root domain from the labels, an answer of the server that differs is an error; from the
 server only the user mode and the mail server.
 
-### `SEC-51` The size of a gif is the size of its first frame only
-
-`ImageMetadata.imageIoSize` takes `reader.getWidth(0)` and `getHeight(0)`; for a gif the JDK gives the frame 0 there,
-not the logical screen (up to 65535 × 65535) and not the other frames. `FileService.check` then lets through a gif
-larger than 2048 px. The server stays safe: it decodes frame 0 only. A client gets the original for a size above
-1024 or for no size; the Android app (`RemoteImage` in `android/core/.../ui/Photos.kt`) decodes it with
-`BitmapFactory.decodeByteArray` without `inSampleSize`.
-
-Attack: a user puts such a gif as the photo of an item of a list that another user shares with them (`LIST-2`). The
-other user opens the photo, and the Android app most likely ends with an `OutOfMemoryError`. What Android and the
-browsers do with such a gif was not tried.
-
-Fix: the logical screen and every frame checked, or a gif of more than one frame refused; the clients decode with a
-limit.
-
 ### Small items
 
 - `SEC-26` The host filters nothing that comes in: the table of nftables has rules for the metadata service only,
