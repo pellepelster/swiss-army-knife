@@ -2596,7 +2596,7 @@ sak_backup:
       run_back: { en: "Back", de: "Zurück" }
       run_initializing: { en: "Creating the repository…", de: "Das Repository wird erstellt…" }
       run_starting: { en: "Starting restic…", de: "restic wird gestartet…" }
-      run_skipped_label: { en: "What was skipped", de: "Was übersprungen wurde" }
+      run_log_label: { en: "What restic does", de: "Was restic macht" }
       run_progress_label: { en: "Progress of the backup", de: "Fortschritt des Backups" }
       run_progress:
         en: "%{files} of %{total} files, %{done} of %{size}"

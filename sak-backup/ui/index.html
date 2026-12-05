@@ -105,9 +105,9 @@
             <p class="hint" id="run-status" aria-live="polite"></p>
             <!-- how far the run is, changed each second: not read out, the bar says it (run-status says the start and the end) -->
             <p class="hint" id="run-numbers" hidden></p>
-            <p class="hint run-file" id="run-file" hidden></p>
-            <!-- it scrolls on its own, also with the keyboard: the button below stays in sight -->
-            <ul class="run-skipped" id="run-skipped" tabindex="0"></ul>
+            <!-- what restic does as in a terminal: the files it reads, what it skipped in red. It takes the
+                 height that is left and scrolls on its own, also with the keyboard: the button below stays in sight -->
+            <ol class="run-log" id="run-log" tabindex="0" hidden></ol>
             <div class="form-buttons">
               <button type="button" class="btn btn-outline-secondary" id="run-close"></button>
             </div>

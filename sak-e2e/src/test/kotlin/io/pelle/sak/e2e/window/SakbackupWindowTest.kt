@@ -69,25 +69,33 @@ class SakbackupWindowTest {
     }
 
     @Test
-    fun `a running backup with a path wider than the window keeps its page and its cancel button in the window`() {
+    fun `a running backup logs its files as in a terminal, a path wider than the window wraps, and the log fills the page`() {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
             val page = context.openWindow()
             // the run stays at its first event, a file with a very long path
             page.evaluate("() => { window.__sakHold = { run_backup: 1 }; }")
             page.locator("#nav button[data-page=plans]").click()
             page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
-            val file = page.locator("#run-file")
+            val log = page.locator("#run-log")
+            val file = log.locator(".run-log-file").last()
             assertThat(file).isVisible()
             assertThat(file).containsText("a-file-with-a-long-name.sqlite")
+            // a terminal: no marks before the lines, dark in light mode too
+            assertThat(log).hasCSS("list-style-type", "none")
+            assertThat(log).not().hasCSS("background-color", "rgba(0, 0, 0, 0)")
             assertThat(page.locator("#run-numbers")).containsText("40387 of 490015 files")
             // the numbers are not read out; the line of the start is gone once the backup runs
             assertThat(page.locator("#run-status")).hasText("")
-            // the path is cut within the page, the page and its button stay in the window
+            // the path wraps within the page, the page and its button stay in the window
             val width = page.evaluate("() => window.innerWidth").toString().toDouble()
             val run = page.locator(".run-page").boundingBox()!!
             check(run.x + run.width <= width) { "the run page ends at ${run.x + run.width} of $width" }
-            check(page.evaluate("() => { const f = document.getElementById('run-file'); return f.scrollWidth > f.clientWidth; }") == true) { "the path is not cut" }
+            check(log.evaluate("(l) => l.scrollWidth <= l.clientWidth") == true) { "the path does not wrap" }
             assertThat(page.locator("#run-close")).isInViewport()
+            // the log takes the height that is left, down to the button
+            val close = page.locator("#run-close").boundingBox()!!
+            val box = log.boundingBox()!!
+            check(close.y - (box.y + box.height) < 80) { "the log ends at ${box.y + box.height}, the button starts at ${close.y}" }
             page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("build/sakbackup-run-long-path.png")))
         }
     }
@@ -110,11 +118,15 @@ class SakbackupWindowTest {
             val page = context.openWindow()
             page.backUp()
             page.waitForFunction("() => window.__sakRun")
-            val list = page.locator("#run-skipped")
-            assertThat(list).isHidden()
+            val list = page.locator("#run-log")
+            // the log is there while the run goes on, also before its first line
+            assertThat(list).isVisible()
+            assertThat(list.locator("li")).hasCount(0)
             page.evaluate("() => { for (let i = 1; i <= 200; i++) window.__sakRun.skips('/home/anna/folder/' + i + '.key could not be read'); }")
             assertThat(list.locator("li")).hasCount(200)
-            assertThat(list).hasAttribute("aria-label", "What was skipped")
+            assertThat(list).hasAttribute("aria-label", "What restic does")
+            // what was skipped is red
+            assertThat(list.locator(".run-log-skipped")).hasCount(200)
 
             fun fits(what: String) {
                 assertThat(page.locator("#run-close")).isInViewport(LocatorAssertions.IsInViewportOptions().setRatio(1.0))
@@ -130,7 +142,7 @@ class SakbackupWindowTest {
             // with the keyboard to the first one, where another one does not move it
             list.focus()
             page.keyboard().press("Home")
-            page.waitForFunction("() => document.getElementById('run-skipped').scrollTop === 0")
+            page.waitForFunction("() => document.getElementById('run-log').scrollTop === 0")
             page.evaluate("() => window.__sakRun.skips('/home/anna/one more.key')")
             assertThat(list.locator("li")).hasCount(201)
             check(list.evaluate("(l) => l.scrollTop") == 0) { "the list moved away from what is read" }
@@ -170,7 +182,7 @@ class SakbackupWindowTest {
             val plans = page.locator("#nav button[data-page=plans]")
             plans.click()
             page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
-            assertThat(page.locator("#run-file")).isVisible()
+            assertThat(page.locator("#run-log .run-log-file").last()).isVisible()
             // back on the list while the run is held at 9%
             plans.click()
             val row = page.locator("#plans-list li").first()
@@ -665,7 +677,7 @@ class SakbackupWindowTest {
             assertThat(page.locator("#page-run")).isVisible()
             assertThat(page.locator("#run-status"))
                 .hasText("The restore failed, but some files may already have been restored. no space left")
-            assertThat(page.locator("#run-skipped li")).hasText("/home/anna/private.key: permission denied")
+            assertThat(page.locator("#run-log li")).hasText("/home/anna/private.key: permission denied")
             assertThat(page.locator("#run-close")).hasText("Back")
         }
     }
@@ -840,7 +852,7 @@ class SakbackupWindowTest {
             val page = context.openWindow()
             page.backUp()
             page.waitForFunction("() => window.__sakSkip !== undefined")
-            val lines = page.locator("#run-skipped li")
+            val lines = page.locator("#run-log li")
             page.evaluate("() => window.__sakSkip(0, 1000)")
             assertThat(lines).hasCount(1000)
             assertThat(lines.first()).containsText("/home/anna/0")
@@ -1145,8 +1157,8 @@ class SakbackupWindowTest {
         val page = context.openWindow()
         page.backUp()
         page.evaluate("() => { window.__sakRun.reads('/home/anna/private.txt'); window.__sakRun.skips('/home/anna/private.key'); }")
-        assertThat(page.locator("#run-file")).containsText("private.txt")
-        assertThat(page.locator("#run-skipped")).containsText("private.key")
+        assertThat(page.locator("#run-log .run-log-file").last()).containsText("private.txt")
+        assertThat(page.locator("#run-log .run-log-skipped")).containsText("private.key")
         // no sign-out while it runs
         assertThat(page.locator("#sign-out")).isDisabled()
         assertThat(page.locator("#sign-out")).hasAttribute("title", "You can sign out when the backup or the restore is done.")
@@ -1176,7 +1188,7 @@ class SakbackupWindowTest {
                     start.click()
                     assertThat(page.locator("#page-run")).isVisible()
                     page.evaluate("() => window.__sakRun.reads('/home/anna/next.txt')")
-                    assertThat(page.locator("#run-file")).containsText("next.txt")
+                    assertThat(page.locator("#run-log .run-log-file").last()).containsText("next.txt")
                     page.evaluate("() => window.__sakRun.done()")
                     assertThat(page.locator("#run-status")).containsText("Backed up")
                     assertThat(page.locator("#sign-out")).isEnabled()

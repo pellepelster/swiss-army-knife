@@ -209,7 +209,7 @@ ui:
     run_back: "Zurück"
     run_initializing: "Das Repository wird erstellt…"
     run_starting: "restic wird gestartet…"
-    run_skipped_label: "Was übersprungen wurde"
+    run_log_label: "Was restic macht"
     run_progress_label: "Fortschritt des Backups"
     run_progress: "%{files} von %{total} Dateien, %{done} von %{size}"
     run_done: "Gesichert: %{new} neue und %{changed} geänderte Dateien, %{added} hinzugefügt."
