@@ -21,9 +21,13 @@ class SakAndroidLibraryPlugin : Plugin<Project> {
                 sourceCompatibility = JavaVersion.VERSION_17
                 targetCompatibility = JavaVersion.VERSION_17
             }
-            // the texts the tests read (english()): of core and, by its R class, of the module
+            // the texts the tests read (english()): of core and, by its R class, of the module; the
+            // api the fake backend answers
             testOptions {
-                unitTests.all { it.systemProperty("sak.app.package", namespace ?: "") }
+                unitTests.all {
+                    it.systemProperty("sak.app.package", namespace ?: "")
+                    it.apiSpec(target)
+                }
             }
         }
         // android:test runs testGithubDebugUnitTest of every module; a library has no flavors

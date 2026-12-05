@@ -1595,7 +1595,7 @@ class SakAppsTest {
     }
 
     @Test
-    fun `answers every endpoint of the api without a session with 401, only the login is public`() {
+    fun `answers every endpoint of the api without a session with 401, only the login and the well-known path are public`() {
         withServer { port ->
             val paths = get(port, "/swagger/openapi.json").json().getValue("paths").jsonObject
             val methods = setOf("get", "put", "post", "delete", "patch", "head")
@@ -1621,6 +1621,8 @@ class SakAppsTest {
                     "post" to "/api/v1/auth/login/password",
                     // the token of the QR code of a session is all an app has (SECURITY-3)
                     "post" to "/api/v1/auth/login/connect",
+                    // where a client finds the api, outside it (SERVER-6)
+                    "get" to "/.well-known/sak.json",
                 )
         }
     }
@@ -1676,6 +1678,7 @@ class SakAppsTest {
             val paths = doc.getValue("paths").jsonObject
             paths.keys shouldBe
                 setOf(
+                    "/.well-known/sak.json",
                     "/api/v1/auth/login/link",
                     "/api/v1/auth/login/exchange",
                     "/api/v1/auth/login/password",

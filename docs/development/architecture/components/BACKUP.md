@@ -67,7 +67,9 @@ The sign-in is `DESKTOP-1` to `DESKTOP-3` in [UI-UX-DESKTOP.md](../../ui-ux/UI-U
 
 ## Privacy
 
-The app connects to the deployment of the user only, and opens the browser of the user. Nothing goes to a third
+The app connects to the deployment of the user, and opens the browser of the user. Only when the user asks for an
+update (the button in the footer, or the command `update`), the app connects to GitHub (`api.github.com`, `github.com`
+and the downloads of its releases); GitHub then sees the IP address of the computer. Nothing else goes to a third
 party.
 
 ## Run and test

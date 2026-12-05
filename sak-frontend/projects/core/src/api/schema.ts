@@ -5444,6 +5444,45 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/.well-known/sak.json': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where the api of the deployment is
+     * @description At the SAK address and at the api address, outside the api: the address of the api, the SAK address and the name of the deployment. A client that knows only the SAK address finds the api here. Needs no session; a client may keep the answer for 3600 seconds.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The address of the api, the SAK address and the name of the deployment */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['WellKnownResponse'];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6063,6 +6102,12 @@ export interface components {
       adminEmail?: string | null;
       smtp?: components['schemas']['SmtpConfigResponse'];
       acmeCa?: string | null;
+    };
+    /** WellKnownResponse */
+    WellKnownResponse: {
+      api: string;
+      sak: string;
+      name: string;
     };
   };
   responses: never;

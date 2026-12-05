@@ -45,7 +45,8 @@ private class ThingsApi(
     token: String?,
     languages: String? = "en",
 ) : SakApi(client, url, token, languages, LoginRequest.Client.GROCERY_ANDROID) {
-    suspend fun things(): List<JsonObject> = all("$url/things", R.string.error_user_not_read)
+    // a list of the api, any one: the fake backend answers only what the api has
+    suspend fun things(): List<JsonObject> = all("$url/labels", R.string.error_user_not_read)
 }
 
 // the screen of the app: the things loaded
@@ -193,7 +194,7 @@ class SakModelTest {
     @Test
     fun `the answer of a session that went changes nothing, also when it worked (AA-1)`() =
         runTest {
-            backend.answers["GET /things"] = HttpStatusCode.OK to page(thing(1))
+            backend.answers["GET /labels"] = HttpStatusCode.OK to page(thing(1))
             val model = model(signedIn()).also { it.start() }
             advanceUntilIdle()
 
@@ -215,38 +216,38 @@ class SakModelTest {
     @Test
     fun `every page of a list is asked for, a short page or the total ends it`() =
         runTest {
-            backend.answersByQuery["GET /things?offset=0&limit=100"] = HttpStatusCode.OK to page(0, 250, (0 until 100).map(::thing))
-            backend.answersByQuery["GET /things?offset=100&limit=100"] = HttpStatusCode.OK to page(100, 250, (100 until 200).map(::thing))
-            backend.answersByQuery["GET /things?offset=200&limit=100"] = HttpStatusCode.OK to page(200, 250, (200 until 250).map(::thing))
+            backend.answersByQuery["GET /labels?offset=0&limit=100"] = HttpStatusCode.OK to page(0, 250, (0 until 100).map(::thing))
+            backend.answersByQuery["GET /labels?offset=100&limit=100"] = HttpStatusCode.OK to page(100, 250, (100 until 200).map(::thing))
+            backend.answersByQuery["GET /labels?offset=200&limit=100"] = HttpStatusCode.OK to page(200, 250, (200 until 250).map(::thing))
             val model = model(signedIn()).also { it.start() }
             advanceUntilIdle()
             model.load()
             advanceUntilIdle()
             assertEquals(250, model.app().things)
-            assertEquals(3, backend.queries.count { it.startsWith("GET /things") })
+            assertEquals(3, backend.queries.count { it.startsWith("GET /labels") })
 
             // a server that claims more than it gives ends with its short page, no endless paging
             backend.queries.clear()
-            backend.answersByQuery["GET /things?offset=0&limit=100"] = HttpStatusCode.OK to page(0, 1_000_000, (0 until 100).map(::thing))
-            backend.answersByQuery["GET /things?offset=100&limit=100"] = HttpStatusCode.OK to page(100, 1_000_000, (0 until 7).map(::thing))
+            backend.answersByQuery["GET /labels?offset=0&limit=100"] = HttpStatusCode.OK to page(0, 1_000_000, (0 until 100).map(::thing))
+            backend.answersByQuery["GET /labels?offset=100&limit=100"] = HttpStatusCode.OK to page(100, 1_000_000, (0 until 7).map(::thing))
             model.load()
             advanceUntilIdle()
             assertEquals(107, model.app().things)
-            assertEquals(2, backend.queries.count { it.startsWith("GET /things") })
+            assertEquals(2, backend.queries.count { it.startsWith("GET /labels") })
         }
 
     @Test
     fun `an error that is no json shows the text of the app, too many requests says so`() =
         runTest {
-            backend.answers["GET /things"] = HttpStatusCode.InternalServerError to "<html>oops</html>"
-            backend.contentTypes["GET /things"] = "text/html"
+            backend.answers["GET /labels"] = HttpStatusCode.InternalServerError to "<html>oops</html>"
+            backend.contentTypes["GET /labels"] = "text/html"
             val model = model(signedIn()).also { it.start() }
             advanceUntilIdle()
             model.load()
             advanceUntilIdle()
             assertEquals("The user could not be loaded.", model.app().error.english())
 
-            backend.answers["GET /things"] = HttpStatusCode.TooManyRequests to ""
+            backend.answers["GET /labels"] = HttpStatusCode.TooManyRequests to ""
             model.load()
             advanceUntilIdle()
             assertEquals("Too many attempts, please try again later.", model.app().error.english())
@@ -331,7 +332,7 @@ class SakModelTest {
     @Test
     fun `a request of an older session that ends with 401 leaves the newer session`() =
         runTest {
-            backend.answers["GET /things"] = HttpStatusCode.Unauthorized to ""
+            backend.answers["GET /labels"] = HttpStatusCode.Unauthorized to ""
             val memory = signedIn(token = "old")
             // the user signs in again right after the request read the old session
             var switch = false
@@ -653,7 +654,7 @@ class SakModelTest {
             advanceUntilIdle()
             assertEquals("This is not a SAK address.", (model.screen.value as Screen.Deployment).error.english())
 
-            backend.answers["GET /.well-known/sak.json"] = HttpStatusCode.OK to """{"api":"http://api.example.org/v1"}"""
+            backend.answers["GET /.well-known/sak.json"] = HttpStatusCode.OK to wellKnown("http://api.example.org/v1")
             model.connect("sak.example.org")
             advanceUntilIdle()
             assertEquals("This is not a SAK address.", (model.screen.value as Screen.Deployment).error.english())
@@ -710,7 +711,7 @@ class SakModelTest {
     @Test
     fun `a session that ended leads to the sign-in, the deployment stays`() =
         runTest {
-            backend.answers["GET /things"] = HttpStatusCode.Unauthorized to ""
+            backend.answers["GET /labels"] = HttpStatusCode.Unauthorized to ""
             val store = signedIn()
             val model = model(store).also { it.start() }
             advanceUntilIdle()
@@ -901,7 +902,7 @@ class SakModelTest {
             advanceUntilIdle()
             debug.updates.check()
             advanceUntilIdle()
-            assertEquals("This build of the app is no release, it is not updated.", debug.notice())
+            assertEquals("This version of the app is not a release, it gets no updates.", debug.notice())
         }
 
     @Test

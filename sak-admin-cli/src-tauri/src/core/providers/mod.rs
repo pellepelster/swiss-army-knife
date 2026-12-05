@@ -63,7 +63,7 @@ impl ProviderType {
     }
 }
 
-/// the tokens of the providers, each wiped when its copy goes (SEC-24)
+/// the tokens of the providers, each wiped when its copy goes
 pub type Tokens = Vec<(ProviderType, Zeroizing<String>)>;
 
 struct ProviderToken {

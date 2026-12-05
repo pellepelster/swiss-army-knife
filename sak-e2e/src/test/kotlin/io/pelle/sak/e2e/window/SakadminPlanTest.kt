@@ -199,7 +199,7 @@ class SakadminPlanTest {
     fun `an old dns record alone can be deployed`() {
         checked("oldRecordPlan") { page ->
             assertThat(page.locator("#deployment-deploy")).isEnabled()
-            assertThat(page.locator("#view-deployment")).containsText("1 of its resources have changes.")
+            assertThat(page.locator("#view-deployment")).containsText("Resources with changes: 1")
             assertThat(page.locator("#view-deployment")).not().containsText("Everything is up-to-date.")
         }
     }

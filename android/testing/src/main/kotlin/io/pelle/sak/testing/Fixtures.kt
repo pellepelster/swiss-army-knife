@@ -8,6 +8,7 @@ import io.pelle.sak.api.model.InfoResponse
 import io.pelle.sak.api.model.UserSettingResponse
 import io.pelle.sak.api.model.UserSettingScopeResponse
 import io.pelle.sak.api.model.UserSettingsResponse
+import io.pelle.sak.api.model.WellKnownResponse
 import io.pelle.sak.api.model.WhoAmIResponse
 import io.pelle.sak.core.api.ApiJson
 import io.pelle.sak.core.session.Stored
@@ -32,6 +33,9 @@ fun signedIn(
 
 // a body of the api as json
 inline fun <reified T> json(value: T): String = ApiJson.encodeToString(value)
+
+// what GET /.well-known/sak.json answers: the api of the deployment, URL by default (SERVER-6)
+fun wellKnown(api: String = URL) = json(WellKnownResponse(api = api, sak = ADDRESS, name = "family"))
 
 // what GET /info answers: a deployment of many users, of a version or of none
 fun info(

@@ -77,6 +77,7 @@ class SakAndroidAppPlugin : Plugin<Project> {
                 val screenshots = target.findProperty("sak.screenshots") as String?
                 unitTests.all {
                     it.systemProperty("sak.app.package", namespace ?: "")
+                    it.apiSpec(target)
                     // robolectric reaches into the file descriptors of the jdk
                     it.jvmArgs("--add-exports", "java.base/jdk.internal.access=ALL-UNNAMED")
                     if (screenshots == null) {

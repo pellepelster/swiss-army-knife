@@ -55,9 +55,9 @@
     <string name="update">Aktualisieren</string>
     <string name="update_check">Nach Updates suchen</string>
     <string name="update_later">Später</string>
-    <string name="update_checking">Suche nach Updates…</string>
+    <string name="update_checking">Es wird nach Updates gesucht…</string>
     <string name="update_current">Die App ist aktuell, Version %1$s.</string>
-    <string name="update_app_no_release">Dieser Build der App ist kein Release, er wird nicht aktualisiert.</string>
+    <string name="update_app_no_release">Diese Version der App ist kein Release, sie bekommt keine Updates.</string>
     <string name="update_deployment_no_release">Auf deiner SAK-Instanz läuft kein Release, es gibt kein Update für die App.</string>
     <string name="sign_in_password_hint">Mit dem Passwort bei einer SAK-Instanz mit nur einem Benutzer anmelden.</string>
     <string name="sign_in_email_hint">Per E-Mail bei einer SAK-Instanz mit mehreren Benutzern anmelden.</string>

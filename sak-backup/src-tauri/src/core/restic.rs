@@ -20,15 +20,22 @@ use zeroize::Zeroizing;
 
 /// restic of this computer: on the path, or where the packages of linux and macOS put it
 pub(crate) fn program() -> Option<PathBuf> {
+    find_program(std::env::var_os("PATH"))
+}
+
+/// restic in an absolute directory of `path` or of the packages. An empty or relative entry of the
+/// path is a directory of the moment, e.g. the current one: a `./restic` there would get the token
+/// and the password (BK-22)
+fn find_program(path: Option<std::ffi::OsString>) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "restic.exe"
     } else {
         "restic"
     };
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+    path.map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
+        .filter(|dir| dir.is_absolute())
         .chain(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from))
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
@@ -68,6 +75,9 @@ pub(crate) async fn supported_program() -> Result<PathBuf, RunError> {
         _ => Ok(program),
     }
 }
+
+/// how often restic tells its progress, a second
+const PROGRESS_FPS: &str = "4";
 
 /// whether restic starts in a process group of its own
 static OWN_GROUP: AtomicBool = AtomicBool::new(false);
@@ -190,6 +200,9 @@ impl Restic<'_> {
         command
             .env("RESTIC_REPOSITORY", self.repository)
             .env("RESTIC_PASSWORD", self.password)
+            // restic tells its progress up to 60 times a second, a run passes on one a second
+            // (`Pace`); more than one a second, so that one is ready each time
+            .env("RESTIC_PROGRESS_FPS", PROGRESS_FPS)
             .stdin(Stdio::null());
         let own_group = OWN_GROUP.load(Ordering::SeqCst);
         #[cfg(unix)]
@@ -676,6 +689,52 @@ mod tests {
                 "{variable} is passed on"
             );
         }
+    }
+
+    #[test]
+    fn restic_tells_its_progress_a_few_times_a_second() {
+        let restic = Restic {
+            program: Path::new("restic"),
+            repository: "rest:https://7:t@api.example.org/restic/7/",
+            password: "t",
+        };
+        let command = restic.command();
+        let fps = command
+            .get_envs()
+            .find(|(name, _)| *name == "RESTIC_PROGRESS_FPS")
+            .and_then(|(_, value)| value);
+        assert_eq!(fps, Some(std::ffi::OsStr::new(PROGRESS_FPS)));
+    }
+
+    // the relative path is built for unix, a path of windows has a drive of its own
+    #[cfg(unix)]
+    #[test]
+    fn restic_is_found_in_an_absolute_directory_of_the_path_only() {
+        let name = "restic";
+        let dir = std::env::temp_dir().join(format!("sakbackup-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join(name);
+        std::fs::write(&program, "").unwrap();
+        // the same directory, relative to the current one
+        let current = std::env::current_dir().unwrap();
+        let up = current.components().count() - 1;
+        let relative: PathBuf =
+            std::iter::repeat_n(std::path::Component::ParentDir.as_os_str(), up)
+                .chain(dir.components().skip(1).map(|part| part.as_os_str()))
+                .collect();
+        assert!(relative.is_relative() && current.join(&relative).join(name).is_file());
+
+        let found = find_program(Some(std::env::join_paths([&dir]).unwrap()));
+        let relative_found = find_program(Some(std::env::join_paths([&relative]).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(program));
+        // at most the one of a package
+        assert!(
+            relative_found
+                .as_deref()
+                .is_none_or(|found| found.is_absolute() && !found.starts_with(&dir)),
+            "{relative_found:?}"
+        );
     }
 
     #[test]

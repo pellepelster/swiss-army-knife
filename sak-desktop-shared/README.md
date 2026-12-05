@@ -30,6 +30,13 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 - `sigstore`: who signs what a release has (the workflow of the repository at a tag or a branch), the check of a
   cosign signature against the trusted root of sigstore built into the app, and the http client that follows a
   redirect only to the hosts its caller allows. The update checks the zip of a release with it, sakadmin its images.
+- `api`: a call of the api of the SAK instance with the session of the app, for the pages of a desktop app: the body
+  and the answer as json, the errors as the api gives them (API-1).
+- `cli`: what the command lines of the desktop apps share: when the arguments ask for the command line, where the app
+  keeps its files, the session of a command (from two variables, else the sign-in of the window in the keychain,
+  DESKTOP-1), and the texts of what failed.
+- `exit`: the exit codes that both desktop apps have.
+- `process`: how the apps start other programs on windows, without a console window for each.
 - `command_tests`: the test that every `invoke` of the page of an app names a command of its `generate_handler!`
   with the arguments the command takes, and that every command that fails does so with an `ErrorResponse`; an app
   calls the macro `command_tests!` in its tests.

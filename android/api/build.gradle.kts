@@ -6,57 +6,46 @@ plugins {
     alias(libs.plugins.openapi.generator)
 }
 
-// the schemas the apps read and send; the others (e.g. the pages, which a generic PageResponse of
-// core reads) are not generated
-val models =
-    listOf(
-        "InfoResponse",
-        "LoginRequest",
-        "ExchangeRequest",
-        "PasswordLoginRequest",
-        "ExchangeResponse",
-        "ConnectExchangeRequest",
-        "WhoAmIResponse",
-        "PaginationResponse",
-        "FileResponse",
-        "ApiErrorMessage",
-        "ApiErrorResponse",
-        "GroceryListResponse",
-        "GroceryListRequest",
-        "GroceryItemResponse",
-        "GroceryNewItemRequest",
-        "GroceryItemRequest",
-        "GroceryPhotoRequest",
-        "GroceryCategoryResponse",
-        "GroceryCategoryRequest",
-        "GroceryCategoryOrderRequest",
-        "GroceryItemCategoryRequest",
-        "GrocerySuggestionResponse",
-        "GrocerySettingsResponse",
-        "GroceryDiscoveredResponse",
-        "GroceryDiscoveredItemResponse",
-        "LabelResponse",
-        "PhotoResponse",
-        "RecordingResponse",
-        "NoteResponse",
-        "NoteRequest",
-        "DiscoverTextResponse",
-        "NotesSettingsResponse",
-        "UserSettingsResponse",
-        "UserSettingScopeResponse",
-        "UserSettingResponse",
-        "TodoListResponse",
-        "TodoListRequest",
-        "TodoItemResponse",
-        "TodoNewItemRequest",
-        "TodoItemRequest",
-        "TodoDoneRequest",
-        "TodoPriorityRequest",
-        "TodoDueDateRequest",
-        "TodoPurgeRequest",
-    )
-
 val spec = rootProject.layout.projectDirectory.file("../openapi.json")
+
+// the tags of the operations the apps call; every schema these operations read or send, and every
+// schema those refer to, is generated. The pages are inline in each list, a generic PageResponse of
+// core reads them
+val tags = setOf("info", "auth", "user settings", "files", "labels", "grocery", "notes", "todo")
+
+// schemas of these tags no app reads or sends: the value of a setting is a JsonObject the api builds,
+// the connect of an app by its QR code is the web app's (its link carries the connect token)
+val excluded = setOf("JsonElement", "ConnectRequest", "ConnectResponse", "ConnectStatusResponse")
+
+// the names of the schemas every $ref below the json refers to
+fun refs(json: Any?): Set<String> =
+    when (json) {
+        is Map<*, *> -> json.flatMap { (key, value) -> if (key == "\$ref") setOf((value as String).substringAfterLast('/')) else refs(value) }.toSet()
+        is List<*> -> json.flatMap(::refs).toSet()
+        else -> emptySet()
+    }
+
+@Suppress("UNCHECKED_CAST")
+val models: List<String> =
+    run {
+        val document = groovy.json.JsonSlurper().parse(spec.asFile) as Map<String, Any?>
+        val schemas = (document["components"] as Map<String, Any?>)["schemas"] as Map<String, Any?>
+        val operations =
+            (document["paths"] as Map<String, Map<String, Any?>>)
+                .values
+                .flatMap { it.values }
+                .filterIsInstance<Map<String, Any?>>()
+                .filter { operation -> (operation["tags"] as? List<*>).orEmpty().any { it in tags } }
+        val found = refs(operations).minus(excluded).toMutableSet()
+        var added: Set<String> = found.toSet()
+        while (added.isNotEmpty()) {
+            added = added.flatMap { refs(schemas[it]) }.toSet() - excluded - found
+            found += added
+        }
+        check(found.all { it in schemas }) { "openApiGenerate: no schema ${found - schemas.keys}" }
+        found.sorted()
+    }
+
 val generated = layout.buildDirectory.dir("generated/openapi")
 
 openApiGenerate {
@@ -105,6 +94,10 @@ val hidden =
         "WhoAmIResponse" to listOf("username", "name"),
     )
 
+// the words of a field name (camelCase) that tell it is a secret or names the user: a generated field
+// with one of them fails the build until it is in hidden, so no new schema shows one by accident
+val secretWords = setOf("token", "password", "secret", "key", "email", "nonce", "verifier", "challenge", "username", "link")
+
 // the spec is a path to the plugin; its content is the input, so a new openapi.json generates the models again
 val generate =
     tasks.named("openApiGenerate") {
@@ -113,6 +106,19 @@ val generate =
         outputs.dir(generated)
         val models = generated.map { it.dir("src/main/kotlin/io/pelle/sak/api/model") }
         doLast {
+            val unhidden =
+                models.get().asFile.listFiles().orEmpty().filter { it.extension == "kt" }.flatMap { file ->
+                    Regex("data class (\\w+) \\((.*?)\\n\\)", RegexOption.DOT_MATCHES_ALL).findAll(file.readText()).flatMap { head ->
+                        val model = head.groupValues[1]
+                        Regex("val (\\w+):")
+                            .findAll(head.groupValues[2])
+                            .map { it.groupValues[1] }
+                            .filter { field -> field.split(Regex("(?=[A-Z])")).any { it.lowercase() in secretWords } }
+                            .filterNot { field -> hidden[model].orEmpty().contains(field) }
+                            .map { "$model.$it" }
+                    }
+                }
+            check(unhidden.isEmpty()) { "openApiGenerate: $unhidden may be a secret, add it to hidden" }
             hidden.forEach { (model, fields) ->
                 val file = models.get().file("$model.kt").asFile
                 val text = file.readText()

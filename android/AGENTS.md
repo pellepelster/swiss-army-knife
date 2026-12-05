@@ -7,8 +7,9 @@ The android apps of SAK, one gradle build with a module for each app on top of `
 
 - **Modules.**
   - `api` (kotlin library, no android, `io.pelle.sak.api.model`): the bodies of the api, generated at build time
-    from `openapi.json` at the root of the repository (openapi-generator, kotlinx.serialization data classes), the
-    schemas the apps use listed in `api/build.gradle.kts`. `core` passes it on to every app.
+    from `openapi.json` at the root of the repository (openapi-generator, kotlinx.serialization data classes): the
+    schemas of the operations of the tags the apps use (`tags` in `api/build.gradle.kts`, less `excluded`).
+    `core` passes it on to every app.
   - `core` (library, `io.pelle.sak.core`): what every app needs. The deployment and the sign-in by link or password
     (`SakModel`, the screens `Screen.Deployment` and `Screen.SignIn`, the composables `DeploymentScreen` and
     `SignInScreen`), the session kept encrypted (`session/`), what every model takes besides its api
@@ -35,7 +36,8 @@ The android apps of SAK, one gradle build with a module for each app on top of `
     list calls each app's api implements), and the screens of the lists. An app makes its screen of the lists
     (`appScreen`), resets it for the list shown (`opened`) and loads the entries of the list open (`loaded`).
   - `testing` (library): what the tests of every app share, a fake backend (`FakeBackend`, `page()`,
-    `answerOn()`, the answer of `/info` of many users by default), the english texts (`english()`), the
+    `answerOn()`, the answer of `/info` of many users by default, which fails the test of a request whose method
+    and path are not in `openapi.json`, `ApiSpec`), the english texts (`english()`), the
     `SakSetup` of a model in a test (`sakSetup()`, with an updater that fails when it is called), the fixtures
     (`Fixtures.kt`: the address `ADDRESS`, `signedIn()` and `signedOut()`, the answers of core built of the
     generated classes and encoded with `ApiJson`) and, on robolectric, the activities, `shows()`, `settle()` and
@@ -99,9 +101,10 @@ The android apps of SAK, one gradle build with a module for each app on top of `
 - **The api.** The request and response classes are generated from `openapi.json` (module `api`), never written or
   copied by hand; only the generic page (`PageResponse`, whose schema is inline for each list) is in
   `core/api/ApiModels.kt`. After a change of the api, `mise run api:generate` writes `openapi.json` from the routes
-  of `sak-backend` (a test of the backend fails while it is not current); a schema an app starts to use is added to
-  the list in `api/build.gradle.kts`. A nullable field without a value is left out of a request, the backend takes
-  a missing nullable field as null; the fake backends of the tests answer every field the schema requires.
+  of `sak-backend` (a test of the backend fails while it is not current); the schemas of a tag an app starts to use
+  come with its tag in `tags` of `api/build.gradle.kts`. A generated field whose name has a word of a secret
+  (`secretWords`, e.g. `token`, `email`) fails the build until it is in `hidden`, which leaves it out of `toString`.
+  A nullable field without a value is left out of a request, the backend takes a missing nullable field as null; the fake backends of the tests answer every field the schema requires.
 - **The logic** is in the model of each app (and `SakModel`), without android, tested on the jvm against the fake
   backend.
 - **Icons.** The icons are in `sak-theme/images/android/`, not in a module: `icons/` (Font Awesome as vector

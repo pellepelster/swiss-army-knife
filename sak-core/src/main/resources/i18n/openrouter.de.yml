@@ -2,7 +2,7 @@
 settings:
   enabled:
     label: "KI-Funktionen"
-    description: "Lässt die Apps Daten an KI-Anbieter senden, zum Beispiel ein Foto oder eine Aufnahme, um ihren Text zu erkennen. Anbieter, die die Daten sammeln, werden nicht genutzt."
+    description: "Lässt die Apps Daten an KI-Anbieter senden, zum Beispiel ein Foto oder eine Aufnahme, um ihren Text zu erkennen. Anbieter, die die Daten speichern oder damit trainieren, werden nicht genutzt."
   api_key:
     label: "API-Schlüssel"
     description: "Der Schlüssel des OpenRouter-Kontos für die KI-Funktionen."

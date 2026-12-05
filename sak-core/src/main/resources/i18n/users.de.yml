@@ -11,9 +11,9 @@ app_link_body: |
 
   installiere die Apps von %{app} mit den folgenden Links auf deinem Android-Handy:
 
-  Einkaufslisten: %{grocery}
-  Notizen: %{notes}
-  Aufgabenlisten: %{todo}
+  SAK Grocery List: %{grocery}
+  SAK Notes: %{notes}
+  SAK Todo: %{todo}
 
   Melde dich dort dann mit dieser E-Mail-Adresse an.
 is_admin: "Diese Adresse gehört einem Admin, sie kann nicht als Benutzer hinzugefügt werden."

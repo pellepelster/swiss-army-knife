@@ -158,7 +158,7 @@ pub async fn deployment_settings(
     tokens: State<'_, ProviderTokens>,
     loaded: State<'_, LoadedSettings>,
     name: String,
-    // wiped when the command ends (SEC-24)
+    // wiped when the command ends
     password: Zeroizing<String>,
 ) -> Result<Detected, ErrorResponse> {
     let detected = manager.detected(tokens.tokens(), &name, &password).await?;
@@ -200,7 +200,7 @@ pub async fn check_deployment(
     checked: State<'_, CheckedDeployment>,
     loaded: State<'_, LoadedSettings>,
     name: String,
-    // wiped when the command ends (SEC-24)
+    // wiped when the command ends
     password: Zeroizing<String>,
     location: Option<sak_cloud::hetzner::api::Location>,
 ) -> Result<CheckResponse, ErrorResponse> {
@@ -304,7 +304,7 @@ pub async fn check_deployment_password(
     manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     name: String,
-    // wiped when the command ends (SEC-24)
+    // wiped when the command ends
     password: Zeroizing<String>,
 ) -> Result<(), ErrorResponse> {
     manager

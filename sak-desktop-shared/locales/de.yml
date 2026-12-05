@@ -4,12 +4,12 @@ common:
     not_finished: "Eine Prüfung wurde nicht abgeschlossen: %{error}"
     splash_not_updated: "Der Startbildschirm konnte nicht aktualisiert werden: %{error}"
   update:
-    checking: "Frage %{receiver} nach dem neuesten Release von %{app}…"
+    checking: "%{receiver} wird nach dem neuesten Release von %{app} gefragt…"
     no_release: "Dieses %{app} (%{version}) ist kein Release, es gibt keine Version zum Vergleichen."
     up_to_date: "%{app} %{version} ist aktuell."
     newer: "%{app} %{newest} ist verfügbar (installiert: %{current})."
     newer_package: "%{app} %{newest} ist verfügbar (installiert: %{current}). Es wurde mit einem Paket installiert: Lade das neue .deb oder .rpm von der Release-Seite herunter und installiere es."
-    installing: "Lade %{app} %{version} von %{receiver} herunter…"
+    installing: "%{app} %{version} wird von %{receiver} heruntergeladen…"
     installed: "%{app} wurde von %{current} auf %{newest} aktualisiert. Starte %{app} erneut, um die neue Version zu verwenden."
     unreachable: "%{url} ist nicht erreichbar: %{error}"
     failed: "%{url} hat %{status} geantwortet."
@@ -35,7 +35,7 @@ ui:
     restart: "Neu starten"
     restart_hint: "Starte neu, um %{app} %{version} zu verwenden."
   login:
-    signing_out: "Abmeldung läuft…"
+    signing_out: "Wird abgemeldet…"
     sign_out_title: "Die Anmeldung ist vielleicht noch im Schlüsselbund"
     sign_out_failed: "Du bist abgemeldet, aber die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden. Die App meldet sich beim nächsten Start vielleicht wieder an. Fehler: %{error}"
     remove: "Anmeldung entfernen"
@@ -74,4 +74,4 @@ ui:
     restore:
       expired: "Die Sitzung ist abgelaufen. Melde dich erneut an."
       unreachable: "Die SAK-Instanz hat nicht geantwortet. Melde dich erneut an oder versuche es später."
-      changed: "Die SAK-Adresse verweist auf eine andere API als bei deiner letzten Anmeldung. Melde dich erneut an."
+      changed: "Die SAK-Adresse führt zu einer anderen SAK-Instanz als bei deiner letzten Anmeldung. Melde dich erneut an."

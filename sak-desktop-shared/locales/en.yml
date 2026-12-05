@@ -74,4 +74,4 @@ ui:
     restore:
       expired: "The session expired. Sign in again."
       unreachable: "The SAK instance did not answer. Sign in again, or try later."
-      changed: "The SAK address points to a different API than at your last sign-in. Sign in again."
+      changed: "The SAK address leads to another SAK instance than at your last sign-in. Sign in again."

@@ -27,7 +27,7 @@ class FakeBackend {
     // (SERVER-6), whatever its host, the deployment has many users
     val answers =
         mutableMapOf(
-            "GET /.well-known/sak.json" to (HttpStatusCode.OK to """{"api":"$URL"}"""),
+            "GET /.well-known/sak.json" to (HttpStatusCode.OK to wellKnown()),
             "GET /info" to (HttpStatusCode.OK to info()),
         )
 
@@ -74,6 +74,8 @@ class FakeBackend {
             tokens[path] = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
             languages += request.headers[HttpHeaders.AcceptLanguage]
             queries += "$key?${request.url.encodedQuery}"
+            // only what the api has, whatever the test answers
+            ApiSpec.check(request.method.value, request.url.encodedPath)
             if (key in unreachable) throw IOException("$key can not be reached")
             val (status, body) =
                 answersOnce[key]?.removeFirstOrNull()

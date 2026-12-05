@@ -2,6 +2,8 @@ package io.pelle.sak.backend.info
 
 import io.ktor.server.routing.route
 import io.ktor.http.CacheControl
+import io.ktor.http.HttpStatusCode
+import io.ktor.openapi.jsonSchema
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.host
 import io.ktor.server.request.port
@@ -9,6 +11,8 @@ import io.ktor.server.response.cacheControl
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.openapi.describe
+import io.ktor.utils.io.ExperimentalKtorApi
 import io.pelle.sak.api.installApi
 import io.pelle.sak.api.API_PATH_PREFIX
 import io.pelle.sak.api.API_VERSION
@@ -26,7 +30,9 @@ private const val WELL_KNOWN_MAX_AGE_SECONDS = 3600
 // apps ask the user for the SAK address and find the api here. At sak.<base domain> and
 // api.<base domain> these are the hosts of the deployment; at any other address, the dev server of
 // local:run or the backend itself, the api is /api/v1 of the same origin and the SAK address the
-// origin itself
+// origin itself. It is not below the api, as a client finds the api here, but it is in the openapi
+// document, so the clients generate its answer
+@OptIn(ExperimentalKtorApi::class)
 fun Route.wellKnown(config: SakConfig) {
     route(WELL_KNOWN_PATH) {
         // json for this path only, not for the pages of the web app around it
@@ -36,6 +42,19 @@ fun Route.wellKnown(config: SakConfig) {
             val addresses = addresses(config, call.request.origin.scheme, call.request.host(), call.request.port())
             call.response.cacheControl(CacheControl.MaxAge(WELL_KNOWN_MAX_AGE_SECONDS))
             call.respond(WellKnownResponse(api = addresses.api, sak = addresses.sak, name = config.name))
+        }.describe {
+            tag(INFO_TAG)
+            summary = "Where the api of the deployment is"
+            description =
+                "At the SAK address and at the api address, outside the api: the address of the api, the SAK address and the name " +
+                "of the deployment. A client that knows only the SAK address finds the api here. Needs no session; a client may keep " +
+                "the answer for $WELL_KNOWN_MAX_AGE_SECONDS seconds."
+            responses {
+                HttpStatusCode.OK {
+                    description = "The address of the api, the SAK address and the name of the deployment"
+                    schema = jsonSchema<WellKnownResponse>()
+                }
+            }
         }
     }
 }

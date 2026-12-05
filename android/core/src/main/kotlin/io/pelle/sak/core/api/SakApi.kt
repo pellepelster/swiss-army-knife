@@ -10,6 +10,7 @@ import io.pelle.sak.api.model.LoginRequest
 import io.pelle.sak.api.model.PasswordLoginRequest
 import io.pelle.sak.api.model.UserSettingScopeResponse
 import io.pelle.sak.api.model.UserSettingsResponse
+import io.pelle.sak.api.model.WellKnownResponse
 import io.pelle.sak.api.model.WhoAmIResponse
 import androidx.annotation.StringRes
 import io.ktor.client.HttpClient

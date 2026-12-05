@@ -60,7 +60,7 @@ describe('DownloadPage', () => {
         it.textContent?.trim(),
       ),
     ).toEqual([
-      'Post-its from text, images or audio',
+      'Notes from text, photos or recordings',
       'Shopping lists, sharable or private',
       'Tasks to accomplish, together or alone',
       'Backs up your computer with restic',

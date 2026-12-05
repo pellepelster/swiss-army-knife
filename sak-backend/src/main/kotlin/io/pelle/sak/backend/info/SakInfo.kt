@@ -12,7 +12,7 @@ import io.ktor.utils.io.ExperimentalKtorApi
 import io.pelle.sak.backend.info.model.api.InfoResponse
 import io.pelle.sak.config.DnsMode
 
-private const val INFO_TAG = "info"
+internal const val INFO_TAG = "info"
 
 // without a session: tells which deployment answers at a domain, e.g. after its dns records were
 // set up, and nothing more. The user mode follows from the mail server: with one the users sign in
