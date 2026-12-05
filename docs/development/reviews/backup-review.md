@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once.
+once, and `BK-10`.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -62,13 +62,6 @@ later.
 
 Fix: a limit of bytes per repository or user, checked with the usage and the length of an upload.
 
-### `BK-10` A restore from the command line overwrites in place without asking (read)
-
-`sakbackup restore <plan>` without `--target` restores in place (on windows one restore for each drive) and asks
-nothing; the window asks first.
-
-Fix: the command line needs `--target` or `--in-place`.
-
 ### `BK-12` The computer is told by its host name only (suspected for the locks)
 
 Two computers of one name show, change and run each other's plans (`BACKUP-5`); each plan keeps and restores only
@@ -94,8 +87,8 @@ the skipped paths up to the limit of the page and then a count.
 
 ### `BK-22` Small things of sakbackup (read)
 
-- the other `RESTIC_*` variables of the user and the proxies reach restic (`RESTIC_CACHE_DIR`, `RESTIC_CACERT`, …):
-  an environment of known variables only (see also `DA-87`)
+- the proxies of the user and the variables of restic that tune it (`RESTIC_CACHE_DIR`, `RESTIC_COMPRESSION`, …)
+  reach restic, the other `RESTIC_*` no longer do: an environment of known variables only
 - the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
   `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go

@@ -2337,6 +2337,10 @@ sak_backup:
         de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
       file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
       file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
+    # a path of a plan that restic cannot get as it is (core/plans.rs)
+    path_unusable:
+      en: "%{path} cannot be in a plan: its name is not valid text or has a line break."
+      de: "%{path} kann nicht in einem Plan sein: Sein Name ist kein gültiger Text oder hat einen Zeilenumbruch."
     checks:
       restic:
         name: { en: "Find restic", de: "restic suchen" }

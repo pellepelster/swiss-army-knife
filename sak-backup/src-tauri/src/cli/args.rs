@@ -62,14 +62,20 @@ pub enum InstanceCommand {
         #[arg(long)]
         init: bool,
     },
-    /// Restore the newest snapshot of a plan of this computer, by default where its paths were
+    /// Restore the newest snapshot of a plan of this computer, below a folder or where its paths were
+    ///
+    /// Needs --target or --in-place: a restore in place writes over the files that are there (BK-10).
     #[command(after_help = EXIT_CODES)]
+    #[command(group(clap::ArgGroup::new("into").required(true).args(["target", "in_place"])))]
     Restore {
         /// The name of the plan
         plan: String,
-        /// The directory the paths are restored below; without it or with / they are put back where they were
+        /// The directory the paths are restored below; / puts them back where they were, as --in-place
         #[arg(long)]
         target: Option<PathBuf>,
+        /// Put the paths back where they were, over the files that are there
+        #[arg(long)]
+        in_place: bool,
     },
 }
 

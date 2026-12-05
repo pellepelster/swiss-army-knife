@@ -26,6 +26,7 @@ mod codes {
         NO_RESTIC = "app.no_restic" => Show,
         OLD_RESTIC = "app.old_restic" => Show,
         OTHER_COMPUTER = "app.other_computer" => Show,
+        PATH_UNUSABLE = "app.path_unusable" => Show,
         RUNNING = "app.running" => Show,
         RUNNING_ELSEWHERE = "app.running_elsewhere" => Show,
         LOCKED = "app.locked" => Show,
@@ -125,6 +126,10 @@ fn plan_error(error: PlanError, other_computer: &str) -> ErrorResponse {
         PlanError::OtherComputer { host } => {
             ErrorResponse::new(codes::OTHER_COMPUTER, t!(other_computer, host = host))
         }
+        PlanError::PathUnusable { path } => ErrorResponse::new(
+            codes::PATH_UNUSABLE,
+            t!("common.path_unusable", path = path),
+        ),
         PlanError::Api(error) => error.into(),
     }
 }

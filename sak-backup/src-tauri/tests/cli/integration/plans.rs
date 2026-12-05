@@ -207,7 +207,10 @@ fn a_plan_of_another_computer_does_not_run_here() {
     assert_eq!(status, 201, "{body}");
     let listed = instance.run(&["plan", "list"]);
     assert!(listed.contains("another-computer"), "{listed}");
-    for args in [&["run", "elsewhere"][..], &["restore", "elsewhere"][..]] {
+    for args in [
+        &["run", "elsewhere"][..],
+        &["restore", "elsewhere", "--in-place"][..],
+    ] {
         let said = instance.fail(args);
         assert!(said.contains("another-computer"), "{said}");
     }

@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected. Since then, `DA-105` is fixed.
+moved since are corrected. Since then, `DA-105` and `DA-87` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -84,20 +84,6 @@ text says to run `restic unlock`, for which the user has no token.
 
 Fix: on `Locked`, one `unlock` (it removes only locks that are not in use) and one more try; stop the run when the
 window is asked to end.
-
-#### `DA-87` What changes a run of restic without a word (read; the variables, suspected)
-
-- `Restic::command` removes three `RESTIC_*` variables. A `RESTIC_HOST` of the user filters the snapshots: the
-  expiry removes nothing and a restore finds none, without an error.
-- A path that is not UTF-8 is kept with a replacement character (`to_string_lossy` in `cli/mod.rs` and
-  `gui/commands.rs`), so each run skips it. A path with a line break is two paths for `--files-from-verbatim`.
-- `sakbackup restore <plan> --target <relative>` ends with `It failed: <path>` and 1: the command line does not
-  make the target absolute, as `plan create` does.
-- `error_of` takes the last line when no line starts with `Fatal: `: a stack trace of restic 0.16.4 shows as
-  "It failed: runtime/asm_amd64.s:1695".
-
-Fix: remove each `RESTIC_*` but a list; refuse such a path when the plan is made; an absolute target; for a
-stack trace the error before it ("failed to load snapshot …"), not its last line.
 
 ### Shared
 

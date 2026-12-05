@@ -10,6 +10,7 @@ common:
     file_too_large: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
     file_not_text: "Die Datei ist keine Textdatei."
     file_unreadable: "%{file} kann nicht gelesen werden: %{error}"
+  path_unusable: "%{path} kann nicht in einem Plan sein: Sein Name ist kein gültiger Text oder hat einen Zeilenumbruch."
   checks:
     restic:
       name: "restic suchen"

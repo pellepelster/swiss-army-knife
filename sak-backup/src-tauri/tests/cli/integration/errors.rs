@@ -19,7 +19,7 @@ fn the_command_line_says_why_it_failed() {
     // no password and no terminal to type it
     for args in [
         &["run", "documents"][..],
-        &["restore", "documents"],
+        &["restore", "documents", "--in-place"],
         &["snapshot", "list", "--repo", "my-backups"],
     ] {
         let said = instance.end_with(2, "", args);
@@ -129,7 +129,7 @@ fn a_restic_that_is_too_old_is_refused_before_it_does_anything() {
     let port = instance.backend.as_ref().unwrap().port;
     for args in [
         &["run", "documents"][..],
-        &["restore", "documents"],
+        &["restore", "documents", "--in-place"],
         &["snapshot", "list", "--repo", "my-backups"],
         &["snapshot", "delete", id, "--repo", "my-backups"],
     ] {

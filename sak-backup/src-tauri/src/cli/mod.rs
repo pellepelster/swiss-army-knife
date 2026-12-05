@@ -139,9 +139,12 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
         InstanceCommand::Snapshot(SnapshotCommand::Delete { id, repo }) => {
             delete_snapshot(&sessions, &passwords, id, repo).await
         }
-        InstanceCommand::Restore { plan, target } => {
-            restore_plan(&sessions, &passwords, plan, target).await
-        }
+        // clap takes either of them, never both: without a target the paths go where they were
+        InstanceCommand::Restore {
+            plan,
+            target,
+            in_place: _,
+        } => restore_plan(&sessions, &passwords, plan, target).await,
     }
 }
 
@@ -462,6 +465,12 @@ async fn restore_plan(
     target: Option<PathBuf>,
 ) -> Result<(), Failure> {
     let id = id_of(sessions, PLANS, &plan, "cli.unknown_plan").await?;
+    // restic takes a relative target below its own folder of the moment: below the current one,
+    // as the paths of `plan create` (DA-87)
+    let target = target
+        .map(|target| std::path::absolute(&target).map(|target| normalized(&target)))
+        .transpose()
+        .map_err(|error| error.to_string())?;
     let shown = match &target {
         Some(target) => target.display().to_string(),
         None => "/".to_string(),

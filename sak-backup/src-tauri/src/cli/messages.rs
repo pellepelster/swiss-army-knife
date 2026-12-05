@@ -9,6 +9,7 @@ use sak_desktop_shared::api::ApiError;
 pub(super) fn plan_message(error: &PlanError) -> String {
     match error {
         PlanError::OtherComputer { host } => t!("cli.plan_other_computer", host = host).to_string(),
+        PlanError::PathUnusable { path } => t!("common.path_unusable", path = path).to_string(),
         PlanError::Api(error) => api_message(error),
     }
 }

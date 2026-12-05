@@ -59,6 +59,12 @@ pub enum PlanError {
     OtherComputer {
         host: String,
     },
+    /// a path restic cannot be given as it is (DA-87): one that is not text, which comes here with
+    /// the replacement character of a lossy conversion, or one with a line break, which
+    /// --files-from-verbatim reads as two paths. Each run would skip it without a word
+    PathUnusable {
+        path: String,
+    },
     Api(ApiError),
 }
 
@@ -68,7 +74,22 @@ impl From<ApiError> for PlanError {
     }
 }
 
+/// the first path of `values` that restic cannot be given as it is
+fn usable(values: &PlanValues) -> Result<(), PlanError> {
+    match values
+        .paths
+        .iter()
+        .find(|path| path.contains(['\n', '\r', char::REPLACEMENT_CHARACTER]))
+    {
+        Some(path) => Err(PlanError::PathUnusable {
+            path: path.escape_debug().to_string(),
+        }),
+        None => Ok(()),
+    }
+}
+
 pub async fn create(sessions: &SessionManager, values: &PlanValues) -> Result<Value, PlanError> {
+    usable(values)?;
     Ok(api::send(sessions, reqwest::Method::POST, PLANS, &json!(values)).await?)
 }
 
@@ -79,6 +100,7 @@ pub async fn update(
     id: u64,
     values: &PlanValues,
 ) -> Result<Value, PlanError> {
+    usable(values)?;
     let before = api::plan(sessions, id).await?;
     let host = api::own_host(&before).map_err(|host| PlanError::OtherComputer { host })?;
     let values = PlanValues {
@@ -111,6 +133,39 @@ mod tests {
             "id": 3, "name": "home", "repositoryId": 1, "host": "pc", "paths": ["/home"],
             "keepDaily": 7, "excludes": "", "excludeCaches": false,
         })
+    }
+
+    #[test]
+    fn a_path_that_is_not_text_or_has_a_line_break_is_refused() {
+        let with = |path: &str| PlanValues {
+            paths: vec!["/home".to_string(), path.to_string()],
+            ..PlanValues::of(&plan()).unwrap()
+        };
+        assert_eq!(usable(&with("/home/anna/Bilder Ü")), Ok(()));
+        for path in ["/home/a\nb", "/home/a\rb", "/home/\u{FFFD}.txt"] {
+            assert_eq!(
+                usable(&with(path)),
+                Err(PlanError::PathUnusable {
+                    path: path.escape_debug().to_string()
+                }),
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plan_with_such_a_path_is_neither_created_nor_saved() {
+        // nothing is sent
+        let (sessions, server) = instance("pc").await;
+        let values = PlanValues {
+            paths: vec!["/home/a\nb".to_string()],
+            ..PlanValues::of(&plan()).unwrap()
+        };
+        let refused = |result: Result<Value, PlanError>| {
+            matches!(result, Err(PlanError::PathUnusable { .. }))
+        };
+        assert!(refused(create(&sessions, &values).await));
+        assert!(refused(update(&sessions, 3, &values).await));
+        assert_eq!(writes(&server).await, []);
     }
 
     #[test]

@@ -160,6 +160,8 @@ fn sakbackup_command(
         .env("HOME", work)
         .env("XDG_CONFIG_HOME", work.join("config"))
         .env("XDG_CACHE_HOME", work.join("cache"))
+        // a relative path of the arguments is below the work of the test
+        .current_dir(work)
         .stdin(Stdio::null());
     command
 }

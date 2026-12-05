@@ -76,6 +76,27 @@ pub(crate) async fn supported_program() -> Result<PathBuf, RunError> {
     }
 }
 
+/// the variables of restic of the user that restic still gets: they tune it, and change neither
+/// what it backs up, restores or deletes nor where it connects to
+const KEPT_VARIABLES: [&str; 4] = [
+    "RESTIC_CACHE_DIR",
+    "RESTIC_COMPRESSION",
+    "RESTIC_PACK_SIZE",
+    "RESTIC_READ_CONCURRENCY",
+];
+
+/// every `RESTIC_*` of `names` but `KEPT_VARIABLES` (DA-87): e.g. `RESTIC_HOST` filters the
+/// snapshots, an expiry then removes nothing and a restore finds none; `RESTIC_PASSWORD_FILE` would
+/// win over the password. Case is ignored, as windows does
+fn removed_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    names
+        .filter(|name| {
+            let name = name.to_string_lossy().to_ascii_uppercase();
+            name.starts_with("RESTIC_") && !KEPT_VARIABLES.contains(&name.as_str())
+        })
+        .collect()
+}
+
 /// how often restic tells its progress, a second
 const PROGRESS_FPS: &str = "4";
 
@@ -190,11 +211,7 @@ impl Restic<'_> {
     /// to give them, which would win over them; without the session of the command line
     pub fn command(&self) -> Command {
         let mut command = without_session(Command::new(self.program));
-        for variable in [
-            "RESTIC_REPOSITORY_FILE",
-            "RESTIC_PASSWORD_FILE",
-            "RESTIC_PASSWORD_COMMAND",
-        ] {
+        for variable in removed_variables(std::env::vars_os().map(|(name, _)| name)) {
             command.env_remove(variable);
         }
         command
@@ -498,13 +515,31 @@ pub(crate) fn error_of(stderr: &str) -> RunError {
     if let Some(by) = stderr.lines().find_map(locked_by) {
         return RunError::Locked { by };
     }
+    // a crash of restic ends with the stack trace of go, whose last line is a file of its runtime:
+    // the reason is before it, else the line of the panic (DA-87)
+    let (before, trace) = match stderr.lines().position(starts_trace) {
+        Some(at) => (
+            stderr.lines().take(at).collect::<Vec<_>>(),
+            stderr.lines().nth(at),
+        ),
+        None => (stderr.lines().collect(), None),
+    };
     // a hint may follow the reason
-    let lines = || stderr.lines().rev().map(str::trim);
+    let lines = || before.iter().rev().map(|line| line.trim());
     let reason = lines()
         .find(|line| line.starts_with("Fatal: ") || line.starts_with("unable to "))
         .or_else(|| lines().find(|line| !line.is_empty()))
+        .or(trace.map(str::trim))
         .unwrap_or("restic failed");
     failed(reason.trim_start_matches("Fatal: "))
+}
+
+/// whether the line starts the report of a crash of go: `panic: …`, `fatal error: …` or the
+/// first goroutine
+fn starts_trace(line: &str) -> bool {
+    line.starts_with("panic: ")
+        || line.starts_with("fatal error: ")
+        || (line.starts_with("goroutine ") && line.trim_end().ends_with(':'))
 }
 
 /// the process that has the lock restic could not get, `PID 7 on laptop`, from the line that says
@@ -689,6 +724,36 @@ mod tests {
                 "{variable} is passed on"
             );
         }
+    }
+
+    #[test]
+    fn restic_gets_no_variable_of_restic_of_the_user_but_those_that_tune_it() {
+        let names = [
+            "RESTIC_HOST",
+            "RESTIC_PASSWORD_FILE",
+            "RESTIC_REPOSITORY_FILE",
+            "RESTIC_PASSWORD_COMMAND",
+            "RESTIC_REST_USERNAME",
+            "restic_cacert",
+            "RESTIC_CACHE_DIR",
+            "RESTIC_COMPRESSION",
+            "RESTIC_PACK_SIZE",
+            "RESTIC_READ_CONCURRENCY",
+            "HOME",
+            "HTTPS_PROXY",
+        ];
+        let removed = removed_variables(names.iter().map(std::ffi::OsString::from));
+        assert_eq!(
+            removed,
+            [
+                "RESTIC_HOST",
+                "RESTIC_PASSWORD_FILE",
+                "RESTIC_REPOSITORY_FILE",
+                "RESTIC_PASSWORD_COMMAND",
+                "RESTIC_REST_USERNAME",
+                "restic_cacert",
+            ]
+        );
     }
 
     #[test]
@@ -965,6 +1030,20 @@ exit 1
             // none of them: the last line
             ("one\n  two  \n\n", "two"),
             ("\n", "restic failed"),
+            // a crash: the error before the stack trace, not its last line (DA-87)
+            (
+                "failed to load snapshot 1a2b3c4d: ciphertext verification failed\npanic: runtime error: invalid memory address or nil pointer dereference\n[signal SIGSEGV: segmentation violation]\n\ngoroutine 1 [running]:\nmain.runRestore()\n\t/restic/cmd/restic/cmd_restore.go:180 +0x1d\nruntime.goexit()\n\truntime/asm_amd64.s:1695 +0x1\n",
+                "failed to load snapshot 1a2b3c4d: ciphertext verification failed",
+            ),
+            // a crash with nothing before it: the panic
+            (
+                "panic: runtime error: index out of range [3] with length 3\n\ngoroutine 7 [running]:\nruntime.goexit()\n\truntime/asm_amd64.s:1695 +0x1\n",
+                "panic: runtime error: index out of range [3] with length 3",
+            ),
+            (
+                "Fatal: unable to load index: broken\nfatal error: concurrent map writes\n\ngoroutine 9 [running]:\n\truntime/asm_amd64.s:1695\n",
+                "unable to load index: broken",
+            ),
         ] {
             assert_eq!(
                 error_of(stderr),
