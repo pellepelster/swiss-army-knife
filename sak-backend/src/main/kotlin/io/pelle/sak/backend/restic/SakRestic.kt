@@ -474,7 +474,7 @@ private class ResticRequest(
             }
         call.respond(
             when (result) {
-                ResticFileSaveResult.Saved -> HttpStatusCode.OK
+                ResticFileSaveResult.Saved, ResticFileSaveResult.Repeated -> HttpStatusCode.OK
                 ResticFileSaveResult.Exists, ResticFileSaveResult.NotEmpty -> HttpStatusCode.Forbidden
                 ResticFileSaveResult.Damaged -> HttpStatusCode.BadRequest
             },

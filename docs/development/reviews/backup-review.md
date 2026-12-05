@@ -14,7 +14,8 @@ and `BK-22` that are no longer listed; the fixed ones are in the history of git.
 volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or the blob store of S3): what is said of
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
-empty entry of `PATH` and the rate of the progress of restic in `BK-22`.
+empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
+once.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -91,12 +92,6 @@ the skipped paths up to the limit of the page and then a count.
 
 ## Could fix
 
-### `BK-20` An upload restic repeats is refused (read; that restic fails then is suspected)
-
-restic sends a file again when the answer was lost and gets 403 for the file that is there.
-
-Fix: for a file named by its hash, 200 when the one there has the size.
-
 ### `BK-22` Small things of sakbackup (read)
 
 - the other `RESTIC_*` variables of the user and the proxies reach restic (`RESTIC_CACHE_DIR`, `RESTIC_CACERT`, …):
@@ -110,9 +105,8 @@ Fix: for a file named by its hash, 200 when the one there has the size.
 
 By risk; each names what to assert and where.
 
-1. two `POST config` at once leave one config, the second one is refused (backend)
-2. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
-3. the command line when it fails: an ambiguous snapshot, no restic (restic is also looked for in `/usr/bin`, so a
+1. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
+2. the command line when it fails: an ambiguous snapshot, no restic (restic is also looked for in `/usr/bin`, so a
    test needs a machine without it) (sakbackup e2e)
-4. the window of sakbackup (`SakbackupWindowTest`): the password dialogs of a restore and of the snapshots; the
+3. the window of sakbackup (`SakbackupWindowTest`): the password dialogs of a restore and of the snapshots; the
    messages of the confirmations of a restore and a delete, and that a cancel there stops the action

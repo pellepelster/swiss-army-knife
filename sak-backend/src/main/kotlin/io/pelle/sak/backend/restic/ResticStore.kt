@@ -18,7 +18,11 @@ private val logger = KotlinLogging.logger {}
 sealed interface ResticFileSaveResult {
     data object Saved : ResticFileSaveResult
 
-    // a file of the name is there already: restic never writes one twice, a file is not replaced
+    // a file named by its hash that is there already with the content's size: restic sends a file again
+    // when the answer to it was lost (BK-20). Its content has the hash, so it is the same; nothing is written
+    data object Repeated : ResticFileSaveResult
+
+    // a config, or a file of another size, is there already under the name: a file is not replaced
     data object Exists : ResticFileSaveResult
 
     // the content is not the one its name is the sha-256 of: an upload that broke on its way
@@ -117,16 +121,24 @@ class ResticStore(
         content: InputStream,
     ): ResticFileSaveResult {
         val storage = storage()
-        if (storage.size(repository, file) != null) return ResticFileSaveResult.Exists
-        if (file.type == null && storage.hasFiles(repository, DATA_TYPES)) return ResticFileSaveResult.NotEmpty
         // every file but the config is named by the sha-256 of its content
-        val staged = storage.stage(repository, file, content, file.name.takeIf { file.type != null }, MAX_FILE_BYTES) ?: return ResticFileSaveResult.Damaged
+        val hashed = file.type != null
+        if (!hashed && storage.size(repository, file) != null) return ResticFileSaveResult.Exists
+        if (!hashed && storage.hasFiles(repository, DATA_TYPES)) return ResticFileSaveResult.NotEmpty
+        // a file named by its hash is taken also when it is there, a repeat is known by its size only after
+        val staged = storage.stage(repository, file, content, file.name.takeIf { hashed }, MAX_FILE_BYTES) ?: return ResticFileSaveResult.Damaged
         try {
             return locked(repository) {
-                if (storage.size(repository, file) != null) return@locked ResticFileSaveResult.Exists
-                staged.commit()
-                changed(storage, repository, staged.size)
-                ResticFileSaveResult.Saved
+                val size = storage.size(repository, file)
+                when {
+                    size == null -> {
+                        staged.commit()
+                        changed(storage, repository, staged.size)
+                        ResticFileSaveResult.Saved
+                    }
+                    hashed && size == staged.size -> ResticFileSaveResult.Repeated
+                    else -> ResticFileSaveResult.Exists
+                }
             }
         } finally {
             staged.discard()

@@ -7,10 +7,14 @@ import io.pelle.sak.storage.LocalBlobStore
 import io.pelle.sak.storage.WriteGuard
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // the store with two storages and a switch between them, as the data volume and the bucket of the S3
 // storage are; ResticRestTest has the store on the data volume through the REST protocol
@@ -60,7 +64,7 @@ class ResticStoreTest {
         store.save(repository, ResticFile.config, "the config".byteInputStream()) shouldBe ResticFileSaveResult.Saved
         save("in the bucket") shouldBe ResticFileSaveResult.Saved
         save("in the bucket, too") shouldBe ResticFileSaveResult.Saved
-        save("in the bucket") shouldBe ResticFileSaveResult.Exists
+        save("in the bucket") shouldBe ResticFileSaveResult.Repeated
         store.usage(repository) shouldBe 10 + 13 + 18
         names().size shouldBe 2
 
@@ -74,6 +78,57 @@ class ResticStoreTest {
 
         s3 = true
         store.usage(repository) shouldBe 10 + 13 + 18
+    }
+
+    @Test
+    fun `a file named by its hash sent again is not written again, one of another size there is not replaced in either storage (BK-20)`() {
+        listOf(false, true).forEach {
+            s3 = it
+            val storage = if (s3) bucket else volume
+            save("sent twice") shouldBe ResticFileSaveResult.Saved
+            save("sent twice") shouldBe ResticFileSaveResult.Repeated
+            store.usage(repository) shouldBe 10
+            // a file the store did not write, of another size than its content
+            storage.stage(repository, file("damaged"), "other".byteInputStream(), null, 100)!!.commit()
+            save("damaged") shouldBe ResticFileSaveResult.Exists
+            store.open(repository, file("damaged"), 0, 5, 5)!!.use { it.readAllBytes().decodeToString() } shouldBe "other"
+            store.save(repository, ResticFile.config, "the config".byteInputStream()) shouldBe ResticFileSaveResult.NotEmpty
+        }
+    }
+
+    @Test
+    fun `of two configs at once the one taken first is kept, the other is refused`() {
+        // both are past the first look for a config before either is taken
+        val barrier = CyclicBarrier(2)
+        val held =
+            ResticStore(
+                object : ResticFileStorage by volume {
+                    override fun stage(
+                        repository: ResourceId,
+                        file: ResticFile,
+                        content: InputStream,
+                        sha256: String?,
+                        maxBytes: Long,
+                    ): ResticStagedFile? {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        return volume.stage(repository, file, content, sha256, maxBytes)
+                    }
+                },
+            )
+        val configs = listOf("first", "second")
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val results =
+                configs
+                    .map { config -> pool.submit<ResticFileSaveResult> { held.save(repository, ResticFile.config, config.byteInputStream()) } }
+                    .map { it.get(30, TimeUnit.SECONDS) }
+            results.toSet() shouldBe setOf(ResticFileSaveResult.Saved, ResticFileSaveResult.Exists)
+            val kept = configs[results.indexOf(ResticFileSaveResult.Saved)]
+            store.open(repository, ResticFile.config, 0, kept.length.toLong(), kept.length.toLong())!!.use { it.readAllBytes().decodeToString() } shouldBe kept
+            store.usage(repository) shouldBe kept.length
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test
