@@ -70,7 +70,15 @@ pub async fn run_maintenance(
     );
     // the view has no cancel; this keeps a restart from stopping it halfway
     let answer = running.run(work).await?;
-    Ok(answer.lines(name, &crate::gui::hint_text))
+    let mut lines = answer.lines(name, &crate::gui::hint_text);
+    // what the update did stays in the view (DA-76)
+    if let Some(failed) = answer.failed() {
+        lines.push(maintenance::Line {
+            warn: true,
+            text: failed.text(crate::gui::hint_text),
+        });
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]

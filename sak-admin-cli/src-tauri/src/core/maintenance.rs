@@ -171,10 +171,12 @@ pub enum Action {
 #[derive(Clone, Debug)]
 pub enum Answer {
     Status(RebootStatus),
-    /// `then`: the restart of the services or the reboot that followed the update
+    /// `then`: the restart of the services or the reboot that followed the update; `failed`: why
+    /// that failed, the update itself is done and stays told (DA-76)
     Update {
         update: UpdateResult,
         then: Option<Box<Answer>>,
+        failed: Option<SakadminError>,
     },
     RestartServices(RestartResult),
     /// `back`: the deployment answered again after the reboot
@@ -185,6 +187,14 @@ pub enum Answer {
 }
 
 impl Answer {
+    /// why the step after an update failed
+    pub fn failed(&self) -> Option<&SakadminError> {
+        match self {
+            Answer::Update { failed, .. } => failed.as_ref(),
+            _ => None,
+        }
+    }
+
     /// the answer as lines; a hint follows an update after which a reboot is pending, `hint_text`
     /// says it the way of the command line or of the window
     pub fn lines(&self, name: &str, hint_text: &dyn Fn(&Hint) -> String) -> Vec<Line> {
@@ -195,7 +205,7 @@ impl Answer {
         };
         match self {
             Answer::Status(status) => status_lines(name, status),
-            Answer::Update { update, then } => {
+            Answer::Update { update, then, .. } => {
                 let mut lines = update_lines(name, update);
                 match then {
                     // what followed says itself whether a reboot is still pending
@@ -262,15 +272,22 @@ pub async fn perform(
         } => {
             let update = server.run(UPDATE_TIMEOUT, on_line.clone(), update).await?;
             let then = if reboot_server && update.reboot_pending {
-                Some(server.reboot(true, true, on_line).await?)
+                Some(server.reboot(true, true, on_line).await)
             } else if restart_services {
-                Some(server.restart(on_line).await?)
+                Some(server.restart(on_line).await)
             } else {
                 None
             };
+            // the packages are updated whatever follows: a failure of the step after it keeps them told
+            let (then, failed) = match then {
+                Some(Ok(then)) => (Some(Box::new(then)), None),
+                Some(Err(error)) => (None, Some(error)),
+                None => (None, None),
+            };
             Ok(Answer::Update {
                 update,
-                then: then.map(Box::new),
+                then,
+                failed,
             })
         }
         Action::RestartServices => server.restart(on_line).await,
@@ -620,6 +637,7 @@ mod tests {
         let lines: Vec<String> = Answer::Update {
             update: update.clone(),
             then: None,
+            failed: None,
         }
         .lines("alpha", &|_| "HINT".to_string())
         .into_iter()
@@ -643,7 +661,8 @@ mod tests {
         assert_eq!(
             Answer::Update {
                 update: nothing,
-                then: None
+                then: None,
+                failed: None,
             }
             .lines("alpha", &|_| "HINT".to_string())[0]
                 .text,
@@ -659,9 +678,38 @@ mod tests {
             reboot_pending: true,
             reasons: vec![Reason::Kernel],
         };
+        // a reboot after the update that failed: the update is told, and that the reboot is pending
+        // still (DA-76)
+        let rebooted = Answer::Update {
+            update: update.clone(),
+            then: None,
+            failed: Some(SakadminError::from("the reboot failed".to_string())),
+        };
+        let texts: Vec<String> = rebooted
+            .lines("alpha", &|_| "HINT".to_string())
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        assert_eq!(texts[0], "openssl 3.5.1-1 → 3.5.4-1");
+        assert_eq!(texts.last().unwrap(), "HINT");
+        assert_eq!(
+            rebooted.failed().map(|error| error.message.as_str()),
+            Some("the reboot failed")
+        );
+        assert_eq!(
+            Answer::Update {
+                update: update.clone(),
+                then: None,
+                failed: None
+            }
+            .failed(),
+            None
+        );
+
         let lines: Vec<Line> = Answer::Update {
             update,
             then: Some(Box::new(Answer::RestartServices(restart))),
+            failed: None,
         }
         .lines("alpha", &|_| "HINT".to_string());
         let texts: Vec<&str> = lines[3..].iter().map(|line| line.text.as_str()).collect();

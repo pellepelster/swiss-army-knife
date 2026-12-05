@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected. Since then, `DA-105` and `DA-87` are fixed.
+moved since are corrected. Since then, `DA-105`, `DA-87` and `DA-76` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -34,14 +34,6 @@ no limit: the server may say nothing while it loads the data, and what a restore
 checked.
 
 Fix: find out what a stopped restore leaves, then a limit that can not stop one that works.
-
-#### `DA-76` An update whose reboot fails loses what the update did (read)
-
-`perform` (`core/maintenance.rs`) ends with the error of `Server::reboot` with `wait_after_reboot`, or of
-`Server::restart`. The packages are updated,
-but the answer of the update is gone: `--json` prints nothing, and no line says what changed.
-
-Fix: the answer keeps the update, with why the step after it failed.
 
 ### sak-cloud
 
