@@ -5,7 +5,7 @@ description: "The documentation of Swiss Army Knife (SAK): what it does, how to 
 
 {{< readme >}}
 
-{{% button href="features.md" style="primary" icon="arrow-right" iconposition="right" %}}See all features{{% /button %}}
+{{% button href="features.md" style="primary" icon="arrow-right" %}}See all features{{% /button %}}
 
 ## Documentation
 

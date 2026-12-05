@@ -28,21 +28,21 @@ serde_json = "1"
 tiny_http = "0.12.0"
 getrandom = "0.4.3"
 base64 = "0.23.1"
-sha2 = "0.11.0"
+sha2 = "0.11.1"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 # the session token wiped when it goes, the state and the secret of a sign-in compared in constant
 # time (SEC-36); both are in the lockfile already
 zeroize = "1.8"
 subtle = "2.6"
-url = "2.5.8"
+url = "2.5.9"
 # the update of an app (update.rs): the versions of the releases, the zip of a release, the app
 # replaced by the binary of the zip
 semver = "1.0.28"
 self-replace = "1.5.1"
-zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 # the cosign signature of an update and of an image (sigstore.rs), offline against the trusted root
 # of sigstore
-sigstore-verify = { version = "0.16.0", default-features = false, features = ["aws-lc-rs"] }
+sigstore-verify = { version = "0.17.0", default-features = false, features = ["aws-lc-rs"] }
 
 # the session tokens in the keychain of the system (secrets.rs): Keychain, Credential Manager
 [target.'cfg(not(target_os = "linux"))'.dependencies]
@@ -51,7 +51,7 @@ keyring = "4.2.0"
 # and the Secret Service of linux (secrets/linux.rs), itself: keyring names the attributes of an
 # entry, always `username`
 [target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "5.2.0", features = ["rt-async-io-crypto-rust"] }
+secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
@@ -60,4 +60,4 @@ wiremock = "0.6.5"
 # the Secret Service of a test whose prompt nobody answers (secrets/linux/fake.rs); in the lockfile
 # already, by secret-service
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-zbus = { version = "5", default-features = false, features = ["async-io"] }
+zbus = { version = "6", default-features = false, features = ["default-rt", "service"] }

@@ -45,7 +45,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'docker run --rm --name sak-frontend-e2e-mailpit -p 127.0.0.1:18025:8025 -p 127.0.0.1:11025:1025 axllent/mailpit:v1.32.0',
+        'docker run --rm --name sak-frontend-e2e-mailpit -p 127.0.0.1:18025:8025 -p 127.0.0.1:11025:1025 axllent/mailpit:v1.34.0',
       url: `${MAILPIT_URL}/api/v1/info`,
       timeout: 120_000,
       reuseExistingServer: !process.env['CI'],
