@@ -888,6 +888,21 @@ set -e
 (cd ../sak-backup/src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/(^|::)integration::/)')
 """
 
+# the desktop crates as rustfmt and clippy want them, each warning of clippy an error (DA-103): each
+# crate on its own, as an app builds it, the shared one also with the sign-in that only sakbackup has
+[tasks."desktop:lint"]
+description = "Check the format and the lints of the desktop crates"
+depends = ["desktop:ui"]
+dir = "{{config_root}}"
+run = """
+set -e
+cargo fmt --all --check
+for crate in sak-admin-cli/cloud sak-admin-cli/src-tauri sak-backup/src-tauri sak-desktop-shared; do
+  (cd "$crate" && cargo clippy --locked --all-targets -- -D warnings)
+done
+(cd sak-desktop-shared && cargo clippy --locked --all-targets --features sign-in -- -D warnings)
+"""
+
 # linux only, with dbus-run-session and gnome-keyring-daemon: the entries of the desktop apps in a
 # Secret Service of its own. It and the tests have a d-bus, a home and an environment of their own,
 # so they never reach the keychain of this computer

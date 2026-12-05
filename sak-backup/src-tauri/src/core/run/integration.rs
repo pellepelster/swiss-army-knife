@@ -1029,9 +1029,12 @@ async fn a_remembered_password_is_kept_before_restic_creates_backs_up_or_fails()
     let new = format!("{ACCOUNT}#new");
     let left = ("a password", true);
     for (password, taken) in [("wrong", false), left] {
-        let mut tokens = memory.tokens.lock().unwrap();
-        tokens.insert(new.clone(), password.to_string());
-        drop(tokens);
+        // no lock held over the await
+        memory
+            .tokens
+            .lock()
+            .unwrap()
+            .insert(new.clone(), password.to_string());
         let choice = choose(&passwords, ACCOUNT, None, Some(check.clone()))
             .await
             .unwrap();

@@ -30,4 +30,3 @@ pub fn write_checked(
         None => Err("the secret written was not there when read back".to_string()),
     }
 }
-

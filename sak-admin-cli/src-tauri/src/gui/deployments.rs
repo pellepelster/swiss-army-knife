@@ -192,6 +192,8 @@ pub struct CheckResponse {
 
 /// the check of the page of a deployment (`DeploymentManager::check`); the deploy it planned is
 /// kept for `apply_checked`, so a deploy applies what was checked
+// tauri hands over its states and the page each argument one by one
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn check_deployment(
     manager: State<'_, DeploymentManager>,

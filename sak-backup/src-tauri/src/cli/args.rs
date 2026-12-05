@@ -26,6 +26,8 @@ pub struct Cli {
     pub command: Command,
 }
 
+// parsed once at the start: its size is of no account
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 pub enum Command {
     #[command(flatten)]

@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76`, `DA-83` and `DA-95` are fixed.
+moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76`, `DA-83`, `DA-95` and `DA-103` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -132,15 +132,6 @@ Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
 - Shared: the keychain of macOS and windows is compiled, never run; no test replaces a real program or AppImage.
 - A text that is missing shows as its key (`ui/views.js`), and no test compares the keys of `text('…')` and
   `data-text` with the texts. `ui/shared/` is a copy: `cargo build` without mise takes an old one without a word.
-
-#### `DA-103` What the workflow does not run (read)
-
-Only the tests with the releases of restic run on macOS and windows. The window tests, the integration tests of the
-apps, `desktop:test:keychain`, clippy and `cargo fmt --check` run in no job. The tools that `mise-action` itself
-installs (java, node) are tried once; the others, and those of the AppImage, up to five times (`tool:install`).
-
-Fix: the tests of the shared crate in the macOS and windows jobs; the window, integration and keychain tests in a
-job; clippy with `-D warnings`; `tool:install` also for java and node.
 
 #### `DA-104` The linux apps need a glibc that their packages do not name (read)
 
