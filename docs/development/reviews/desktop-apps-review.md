@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected.
+moved since are corrected. Since then, `DA-105` is fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -192,15 +192,6 @@ and openSUSE". `desktop:build` fails in the workflow when a program needs a newe
 
 Fix: the deb depends on `libc6 (>= 2.39)`, the rpm on the same, and the documentation names the oldest releases. Or
 build on an older system.
-
-#### `DA-105` Docs that are not true any more (read)
-
-- `sak-backup/README.md`: the plans, repositories and snapshots "are empty for now".
-- `components/BACKUP.md`: "Nothing goes to a third party", but an update asks GitHub; it has no rule for the update.
-- `ACCEPTED-RISKS.md`: the trusted root "is built into sakadmin".
-- `docs/installation.md`: "It updates itself", and below "updates only when you ask".
-- `sak-desktop-shared/README.md` lists its modules without `api`, `cli`, `exit` and `process`.
-- Comments name `SEC-24`, which no document has.
 
 ## Not tried
 

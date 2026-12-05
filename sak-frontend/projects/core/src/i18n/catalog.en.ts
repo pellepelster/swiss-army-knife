@@ -71,7 +71,7 @@ export const TEXTS = {
     create_title: 'Add user · Users',
     all_users: 'All users',
     create_user: 'Add user',
-    intro: 'The admins come from the configuration of the SAK instance. A user signs in with a link by e-mail and uses the notes, the grocery lists and the todo lists.',
+    intro: 'The admins come from the configuration of the SAK instance. A user signs in with a link by e-mail and uses Notes, Grocery and Todo.',
     column: {
       email: 'E-mail',
       role: 'Role',
@@ -150,7 +150,7 @@ export const TEXTS = {
   },
   app: {
     notes: 'Notes',
-    notes_description: 'Post-its from text, images or audio',
+    notes_description: 'Notes from text, photos or recordings',
     grocery: 'Grocery',
     grocery_description: 'Shopping lists, sharable or private',
     todo: 'Todo',
@@ -201,11 +201,11 @@ export const TEXTS = {
   signin: {
     page_title: 'Signing in',
     grocery_title: 'Sign in to the grocery app',
-    grocery_text: 'This link signs you in to the grocery app. Open it on the phone with the app.',
+    grocery_text: 'This link signs you in to SAK Grocery List. Open it on the phone with the app.',
     notes_title: 'Sign in to the notes app',
-    notes_text: 'This link signs you in to the notes app. Open it on the phone with the app.',
+    notes_text: 'This link signs you in to SAK Notes. Open it on the phone with the app.',
     todo_title: 'Sign in to the todo app',
-    todo_text: 'This link signs you in to the todo app. Open it on the phone with the app.',
+    todo_text: 'This link signs you in to SAK Todo. Open it on the phone with the app.',
     open_in_app: 'Open in the app',
     failed_title: 'Sign-in failed',
     request_new: 'Request a new one',

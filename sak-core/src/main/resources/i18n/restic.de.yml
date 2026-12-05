@@ -4,7 +4,7 @@ invalid_description: "Eine Beschreibung muss 1 bis %{max} Zeichen lang sein und 
 no_name: "Die Beschreibung braucht einen Buchstaben oder eine Ziffer, daraus wird der Name des Repositorys."
 repository_exists: "Ein Repository mit dem Namen %{name} gibt es schon."
 first_repository: "Meine Backups"
-invalid_host: "Ein Hostname darf höchstens 253 Buchstaben, Ziffern, '.', '-' und '_' haben."
+invalid_host: "Ein Hostname darf höchstens 253 Zeichen haben: Buchstaben, Ziffern, '.', '-' und '_'."
 no_paths: "Ein Plan muss mindestens einen Pfad haben."
 too_many_paths: "Ein Plan kann höchstens %{max} Pfade haben."
 double_path: "Ein Pfad darf in einem Plan nur einmal vorkommen."

@@ -902,7 +902,7 @@ class SakModelTest {
             advanceUntilIdle()
             debug.updates.check()
             advanceUntilIdle()
-            assertEquals("This build of the app is no release, it is not updated.", debug.notice())
+            assertEquals("This version of the app is not a release, it gets no updates.", debug.notice())
         }
 
     @Test

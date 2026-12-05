@@ -205,7 +205,7 @@ pub enum Intent {
 #[serde(rename_all = "camelCase")]
 pub struct DeploymentRequest {
     pub name: String,
-    /// wiped when the request goes (SEC-24)
+    /// wiped when the request goes
     pub password: Zeroizing<String>,
     pub password_repeat: Zeroizing<String>,
     pub location: Location,

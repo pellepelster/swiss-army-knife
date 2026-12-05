@@ -13,7 +13,8 @@ weight: 10
 and `BK-22` that are no longer listed; the fixed ones are in the history of git. The repositories can be kept on the
 volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or the blob store of S3): what is said of
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
-of the repository, so the second of two writes of a config is refused.
+of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
+empty entry of `PATH` and the rate of the progress of restic in `BK-22`.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -96,24 +97,13 @@ restic sends a file again when the answer was lost and gets 403 for the file tha
 
 Fix: for a file named by its hash, 200 when the one there has the size.
 
-### `BK-21` A backup of the deployment links every file of the repositories first (read)
-
-`cp -al` of `backend/data` makes a hard link for each pack, then `rm -rf` removes them: no loss, but slow and many
-inodes.
-
-Fix: leave `restic` out when linking.
-
 ### `BK-22` Small things of sakbackup (read)
 
-- an empty entry of `PATH` is the current directory: `./restic` would get the token and the password; skip entries
-  that are not absolute
 - the other `RESTIC_*` variables of the user and the proxies reach restic (`RESTIC_CACHE_DIR`, `RESTIC_CACERT`, …):
   an environment of known variables only (see also `DA-87`)
 - the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
   `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go
-- progress lines of restic may come 60 times a second (suspected), sakbackup passes on one a second but reads them
-  all: `RESTIC_PROGRESS_FPS`
 - the answers of the api are read without a limit of size (`api.rs`, see also `SEC-61`)
 
 ## Tests that are missing

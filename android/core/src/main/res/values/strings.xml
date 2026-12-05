@@ -57,7 +57,7 @@
     <string name="update_later">Later</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_current">The app is up-to-date, version %1$s.</string>
-    <string name="update_app_no_release">This build of the app is no release, it is not updated.</string>
+    <string name="update_app_no_release">This version of the app is not a release, it gets no updates.</string>
     <string name="update_deployment_no_release">Your SAK instance does not run a release, so there is no update for the app.</string>
     <string name="ok" translatable="false">OK</string>
     <string name="sign_in_password_hint">Sign in to a single-user SAK instance with a password.</string>

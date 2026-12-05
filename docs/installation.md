@@ -40,7 +40,7 @@ in a terminal:
 {{< install platform="linux" >}}
 
 Start `sakadmin`. If the shell does not find it, add `~/.local/bin` to your `PATH`. At its first start, the UI adds
-**Swiss Army Knife** to the applications menu of your desktop. It updates itself.
+**Swiss Army Knife** to the applications menu of your desktop. It updates itself when you ask, see [Update](#update).
 
 **A deb package** for Debian and Ubuntu installs WebKitGTK with it:
 
@@ -58,7 +58,8 @@ any package: sakadmin tells you when there is a new release, and you install its
 {{< install platform="appimage" >}}
 
 Start `~/.local/bin/sakadmin.AppImage`, for example `sakadmin.AppImage --help` for the command line. At its first
-start, the UI adds **Swiss Army Knife** to the applications menu. It updates itself, the file stays where it is.
+start, the UI adds **Swiss Army Knife** to the applications menu. It updates itself when you ask, see [Update](#update);
+the file stays where it is.
 
 ## macOS
 

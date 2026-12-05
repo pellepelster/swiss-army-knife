@@ -29,7 +29,7 @@ pub enum Action {
 pub struct MaintenanceRequest {
     action: Action,
     name: String,
-    // wiped when the command ends (SEC-24)
+    // wiped when the command ends
     password: Zeroizing<String>,
 }
 
