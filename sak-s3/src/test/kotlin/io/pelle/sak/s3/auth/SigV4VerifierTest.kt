@@ -13,10 +13,13 @@ import software.amazon.awssdk.http.auth.aws.signer.AwsV4FamilyHttpSigner
 import software.amazon.awssdk.http.auth.aws.signer.AwsV4HttpSigner
 import software.amazon.awssdk.http.auth.spi.signer.SignedRequest
 import software.amazon.awssdk.identity.spi.AwsCredentialsIdentity
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 class SigV4VerifierTest {
     private val callback =
@@ -115,13 +118,13 @@ class SigV4VerifierTest {
     }
 
     @Test
-    fun `verifies the aws sig v4 test suite get-vanilla vector`() {
-        val testSuiteCallback =
+    fun `verifies the get object example of the aws s3 documentation`() {
+        val exampleCallback =
             object : S3AccessCallback {
                 override fun resolveSecretKey(
                     accessKeyId: String,
                     bucket: String?,
-                ) = if (accessKeyId == "AKIDEXAMPLE") "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY" else null
+                ) = if (accessKeyId == "AKIAIOSFODNN7EXAMPLE") "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" else null
 
                 override fun checkAccess(
                     accessKeyId: String,
@@ -130,29 +133,108 @@ class SigV4VerifierTest {
                     key: String?,
                 ) = S3AccessResult.GRANTED
             }
-        val fixedClock = Clock.fixed(Instant.parse("2015-08-30T12:36:00Z"), ZoneOffset.UTC)
+        val fixedClock = Clock.fixed(Instant.parse("2013-05-24T00:00:00Z"), ZoneOffset.UTC)
 
         val result =
-            SigV4Verifier(testSuiteCallback, Duration.ofMinutes(15), fixedClock).verify(
+            SigV4Verifier(exampleCallback, Duration.ofMinutes(15), fixedClock).verify(
                 SigV4Request(
                     method = "GET",
-                    rawUri = "/",
+                    rawUri = "/test.txt",
                     rawQuery = null,
                     headers =
                         mapOf(
-                            "host" to listOf("example.amazonaws.com"),
-                            "x-amz-date" to listOf("20150830T123600Z"),
+                            "host" to listOf("examplebucket.s3.amazonaws.com"),
+                            "range" to listOf("bytes=0-9"),
+                            "x-amz-content-sha256" to listOf(SigV4Verifier.EMPTY_BODY_SHA256),
+                            "x-amz-date" to listOf("20130524T000000Z"),
                             "authorization" to
                                 listOf(
-                                    "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, " +
-                                        "SignedHeaders=host;x-amz-date, " +
-                                        "Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
+                                    "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, " +
+                                        "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, " +
+                                        "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
                                 ),
                         ),
                 ),
             )
 
-        result shouldBe SigV4Result.Authenticated("AKIDEXAMPLE")
+        result shouldBe SigV4Result.Authenticated("AKIAIOSFODNN7EXAMPLE")
+    }
+
+    // a GET of / signed as the verifier does, with a scope and signed headers of the test's choice
+    private fun signManually(
+        scopeDate: String = "20150830",
+        region: String = "us-east-1",
+        service: String = "s3",
+        signedHeaders: List<String> = listOf("host", "x-amz-date"),
+    ): SigV4Request {
+        val amzDate = "20150830T123600Z"
+        val headers = mapOf("host" to "localhost:8080", "x-amz-date" to amzDate)
+        val scope = "$scopeDate/$region/$service/aws4_request"
+        val canonicalRequest =
+            "GET\n/\n\n" + signedHeaders.joinToString("") { "$it:${headers.getValue(it)}\n" } + "\n" +
+                signedHeaders.joinToString(";") + "\n" + SigV4Verifier.EMPTY_BODY_SHA256
+        val stringToSign = "${SigV4Verifier.ALGORITHM}\n$amzDate\n$scope\n${sha256Hex(canonicalRequest)}"
+        val signingKey =
+            listOf(scopeDate, region, service, "aws4_request").fold("AWS4$SECRET_KEY".toByteArray()) { key, part -> hmac(key, part) }
+        val authorization =
+            "${SigV4Verifier.ALGORITHM} Credential=$ACCESS_KEY_ID/$scope, SignedHeaders=${signedHeaders.joinToString(";")}, " +
+                "Signature=${hmac(signingKey, stringToSign).toHex()}"
+        return SigV4Request("GET", "/", null, headers.mapValues { listOf(it.value) } + ("authorization" to listOf(authorization)))
+    }
+
+    private val manualVerifier =
+        SigV4Verifier(callback, Duration.ofMinutes(15), Clock.fixed(Instant.parse("2015-08-30T12:36:00Z"), ZoneOffset.UTC))
+
+    private fun sha256Hex(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).toHex()
+
+    private fun hmac(
+        key: ByteArray,
+        value: String,
+    ) = Mac.getInstance("HmacSHA256").run {
+        init(SecretKeySpec(key, "HmacSHA256"))
+        doFinal(value.toByteArray())
+    }
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+    private fun SigV4Result.shouldBeMalformed() {
+        val rejected = shouldBeInstanceOf<SigV4Result.Rejected>()
+        rejected.code shouldBe "InvalidRequest"
+        rejected.status shouldBe 400
+    }
+
+    @Test
+    fun `accepts a correctly signed request with any region`() {
+        manualVerifier.verify(signManually()) shouldBe SigV4Result.Authenticated(ACCESS_KEY_ID)
+        manualVerifier.verify(signManually(region = "auto")) shouldBe SigV4Result.Authenticated(ACCESS_KEY_ID)
+    }
+
+    @Test
+    fun `rejects a request whose signed headers do not contain host`() {
+        manualVerifier.verify(signManually(signedHeaders = listOf("x-amz-date"))).shouldBeMalformed()
+    }
+
+    @Test
+    fun `rejects a request with empty signed headers`() {
+        manualVerifier.verify(signManually(signedHeaders = emptyList())).shouldBeMalformed()
+    }
+
+    @Test
+    fun `rejects a scope date that is not the date of x-amz-date`() {
+        manualVerifier.verify(signManually(scopeDate = "20150829")).shouldBeMalformed()
+    }
+
+    @Test
+    fun `rejects a scope service that is not s3`() {
+        manualVerifier.verify(signManually(service = "service")).shouldBeMalformed()
+    }
+
+    @Test
+    fun `rejects a scope that does not end with aws4_request`() {
+        val request = signManually()
+        val authorization = request.header("authorization")!!.replace("/aws4_request", "/aws5_request")
+
+        manualVerifier.verify(request.copy(headers = request.headers + ("authorization" to listOf(authorization)))).shouldBeMalformed()
     }
 
     @Test

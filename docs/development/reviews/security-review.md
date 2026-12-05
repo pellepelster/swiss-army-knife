@@ -52,9 +52,6 @@ limit.
 - `SEC-56` Not all data at rest is encrypted or accepted: the private keys of the certificates and the account key of
   ACME (`ingress/`), the access and error logs of caddy, the store of victorialogs and the checkpoints of vector are
   plain on the data volume and in no entry of ACCEPTED-RISKS. Their modes are right.
-- `SEC-57` SigV4 is looser than AWS (`SigV4Verifier.kt`): `host` need not be a signed header (an empty list is taken),
-  and the date, region and service of the scope are not compared with `x-amz-date` and `s3`. The secrets are of this
-  deployment only, so little follows; a request seen can be sent again within 15 minutes, as with S3.
 - `SEC-58` All four containers are uid 10000 on the host, without a user namespace: only the mounts keep caddy, the
   backend, vector and victorialogs apart, and an escape from vector or victorialogs (third party images) gets all
   data. Only the backend has a memory limit.

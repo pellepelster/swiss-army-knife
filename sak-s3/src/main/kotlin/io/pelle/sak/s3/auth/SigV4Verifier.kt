@@ -72,6 +72,10 @@ internal class SigV4Verifier(
             } catch (e: DateTimeParseException) {
                 return SigV4Result.Rejected(400, "InvalidRequest", "malformed x-amz-date header")
             }
+        // the scope date is the day of x-amz-date (SEC-57)
+        if (parsed.scopeParts[0] != amzDate.substring(0, 8)) {
+            return SigV4Result.Rejected(400, "InvalidRequest", "malformed Authorization header")
+        }
         if (Duration.between(requestTime, clock.instant()).abs() > maxClockSkew) {
             return SigV4Result.Rejected(403, "RequestTimeTooSkewed", "request time differs too much from server time")
         }
@@ -132,15 +136,19 @@ internal class SigV4Verifier(
                     if (parts.size == 2) parts[0] to parts[1] else null
                 }.toMap()
 
+        // <key>/<date>/<region>/<service>/aws4_request; any region is taken, a deployment has none (SEC-57)
         val credential = elements["Credential"]?.split('/') ?: return null
-        if (credential.size != 5 || credential[4] != "aws4_request") return null
-        val signedHeaders = elements["SignedHeaders"]?.split(';')?.filter { it.isNotEmpty() } ?: return null
+        if (credential.size != 5 || credential[3] != SERVICE || credential[4] != "aws4_request") return null
+        val signedHeaders =
+            elements["SignedHeaders"]?.split(';')?.filter { it.isNotEmpty() }?.map { it.lowercase() } ?: return null
+        // as with AWS, host is always signed (SEC-57)
+        if ("host" !in signedHeaders) return null
         val signature = elements["Signature"] ?: return null
 
         return ParsedAuthorization(
             accessKeyId = credential[0],
             scopeParts = credential.drop(1),
-            signedHeaders = signedHeaders.map { it.lowercase() }.sorted(),
+            signedHeaders = signedHeaders.sorted(),
             signature = signature,
         )
     }
@@ -215,6 +223,8 @@ internal class SigV4Verifier(
 
     companion object {
         const val ALGORITHM = "AWS4-HMAC-SHA256"
+
+        private const val SERVICE = "s3"
 
         const val EMPTY_BODY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
