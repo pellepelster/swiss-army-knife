@@ -135,7 +135,7 @@ fn a_backend_that_does_not_answer_is_the_error_when_its_settings_are_needed() {
 #[test]
 fn the_settings_come_from_the_running_deployment_else_from_this_machine_else_from_the_records() {
     // the running deployment tells all of them
-    let multi = Detected::from_running(running(Some("secret"), true));
+    let multi = Detected::from_running(running(Some("secret"), true), None);
     assert_eq!(multi.source, Some(SettingsSource::Running));
     assert_eq!(
         (
@@ -158,11 +158,14 @@ fn the_settings_come_from_the_running_deployment_else_from_this_machine_else_fro
     assert!(!format!("{smtp:?}").contains("secret"));
     assert!(!format!("{:?}", running(Some("secret"), true)).contains("secret"));
     // single user: no admin and no mail server; no acme directory is the production ca
-    let single = Detected::from_running(crate::core::config::DeploymentSettings {
-        user_mode: "single".into(),
-        acme_ca: None,
-        ..running(None, false)
-    });
+    let single = Detected::from_running(
+        crate::core::config::DeploymentSettings {
+            user_mode: "single".into(),
+            acme_ca: None,
+            ..running(None, false)
+        },
+        None,
+    );
     assert_eq!(
         (single.user_mode, single.smtp, single.admin_email),
         (Some(UserMode::Single), None, None)
@@ -208,7 +211,7 @@ fn the_settings_come_from_the_running_deployment_else_from_this_machine_else_fro
 
 #[test]
 fn a_deploy_takes_what_it_is_not_told_from_the_detected_settings() {
-    let detected = Detected::from_running(running(Some("secret"), true));
+    let detected = Detected::from_running(running(Some("secret"), true), None);
 
     let completed = complete(deploy(), &detected, "").unwrap();
     assert_eq!(completed.user_mode, Some(UserMode::Multi));
@@ -249,13 +252,148 @@ fn a_deploy_takes_what_it_is_not_told_from_the_detected_settings() {
         "given"
     );
     // a backend that tells no password: it has to be given
-    let before = Detected::from_running(running(None, true));
+    let before = Detected::from_running(running(None, true), None);
     assert_eq!(
         complete(deploy(), &before, "")
             .err()
             .map(|error| error.exit_code()),
         Some(crate::core::error::EXIT_USAGE)
     );
+}
+
+/// the running deployment answers `pelle.io` in the dns mode `domain` (`running`); its dns records
+/// are in the zone of `domain` in the dns mode `mode`
+fn running_with_records(domain: &str, mode: DnsMode) -> Detected {
+    Detected::from_running(
+        running(Some("secret"), true),
+        Some((domain.to_string(), mode)),
+    )
+}
+
+#[test]
+fn records_and_server_that_agree_complete_the_deploy_as_before() {
+    let detected = running_with_records("pelle.io", DnsMode::Domain);
+    assert_eq!(detected.differing, None);
+    assert_eq!(
+        detected,
+        Detected::from_running(running(Some("secret"), true), None)
+    );
+    let completed = completed_from(deploy(), &detected, "").unwrap();
+    assert_eq!(
+        (completed.dns_mode, completed.root_domain.as_deref()),
+        (Some(DnsMode::Domain), Some("pelle.io"))
+    );
+    assert_eq!(completed.user_mode, Some(UserMode::Multi));
+    assert_eq!(completed.acme_ca, Some(AcmeCa::Staging));
+    assert_eq!(
+        completed.smtp.map(|smtp| (smtp.host, smtp.password)),
+        Some(("smtp.example.org".to_string(), "secret".to_string()))
+    );
+}
+
+#[test]
+fn the_root_domain_and_dns_mode_come_from_the_records_and_another_answer_of_the_server_stops_the_deploy()
+ {
+    let en = |result: Result<DeploymentRequest, SakadminError>| match result {
+        Err(error) => {
+            assert_eq!(error.kind, ErrorKind::Failed);
+            assert_eq!(error.hint, Some(Hint::RootDomain));
+            error.message
+        }
+        Ok(_) => panic!("completed with what only the server tells"),
+    };
+
+    // another zone of the project: the records win, the deploy stops and names both
+    let other_zone = running_with_records("example.com", DnsMode::Domain);
+    assert_eq!(other_zone.root_domain.as_deref(), Some("example.com"));
+    assert_eq!(other_zone.dns_mode, Some(DnsMode::Domain));
+    let message = en(completed_from(deploy(), &other_zone, ""));
+    assert_eq!(
+        message,
+        t!(
+            "common.deployments.running_domain_differs",
+            name = "alpha",
+            running_domain = "pelle.io",
+            running_mode = "domain",
+            domain = "example.com",
+            mode = "domain"
+        )
+    );
+
+    // the dns mode domain against subdomain records in the same zone
+    let other_mode = running_with_records("pelle.io", DnsMode::Subdomain);
+    assert_eq!(other_mode.dns_mode, Some(DnsMode::Subdomain));
+    let message = en(completed_from(deploy(), &other_mode, ""));
+    assert!(
+        message.contains("subdomain") && message.contains("domain"),
+        "{message}"
+    );
+
+    // the user mode, the admin, the mail server and the acme ca still come from the server
+    for detected in [&other_zone, &other_mode] {
+        assert_eq!(detected.user_mode, Some(UserMode::Multi));
+        assert_eq!(detected.acme_ca, Some(AcmeCa::Staging));
+        assert_eq!(detected.admin_email.as_deref(), Some("admin@example.org"));
+        assert_eq!(
+            detected.smtp.as_ref().map(|smtp| smtp.host.as_str()),
+            Some("smtp.example.org")
+        );
+    }
+
+    // what the user gives is not taken from the server: no error
+    let given = DeploymentRequest {
+        root_domain: Some("pelle.io".into()),
+        ..deploy()
+    };
+    let completed = completed_from(given, &other_zone, "").unwrap();
+    assert_eq!(completed.root_domain.as_deref(), Some("pelle.io"));
+    assert_eq!(completed.dns_mode, Some(DnsMode::Domain));
+    assert_eq!(
+        completed.smtp.map(|smtp| smtp.password),
+        Some("secret".to_string())
+    );
+    // a given root domain does not let the dns mode of the server through
+    let given_domain_only = DeploymentRequest {
+        root_domain: Some("pelle.io".into()),
+        ..deploy()
+    };
+    en(completed_from(given_domain_only, &other_mode, ""));
+    let given_mode = DeploymentRequest {
+        dns_mode: Some(DnsMode::Domain),
+        ..deploy()
+    };
+    assert!(completed_from(given_mode, &other_mode, "").is_ok());
+}
+
+/// the check of the page stops before its plan, so no record is planned in the zone the server
+/// tells; without the stop the plan would fail on the missing provider token
+#[tokio::test]
+async fn the_check_stops_before_its_plan_when_the_server_tells_another_root_domain() {
+    let container = crate::core::container::ContainerRuntime::default();
+    let mut errors = Vec::new();
+    for (domain, mode) in [
+        ("example.com", DnsMode::Domain),
+        ("pelle.io", DnsMode::Domain),
+    ] {
+        let detected = running_with_records(domain, mode);
+        let result = DeploymentManager
+            .check(
+                Vec::new(),
+                "alpha",
+                "a password of sixteen",
+                Location::nbg1,
+                &detected,
+                &container,
+            )
+            .await;
+        errors.push(result.err().map(|error| error.message).unwrap_or_default());
+    }
+    assert!(
+        errors[0].contains("example.com") && errors[0].contains("pelle.io"),
+        "{}",
+        errors[0]
+    );
+    assert_eq!(errors[1], t!("common.deployments.no_provider").to_string());
 }
 
 /// the settings of another version, older or newer: what is missing or not known is none, a

@@ -78,6 +78,7 @@ common:
     recreate_refused: "%{error}. SAK never replaces the data volume or the primary IPs of a SAK instance. Nothing was changed."
     mixed_locations: "The resources of the SAK instance %{name} are in different locations: %{resources}. SAK does not guess where to deploy."
     deploy_without_root_domain: "The SAK instance %{name} has no root domain on its resources."
+    running_domain_differs: "The server of %{name} tells the root domain %{running_domain} and the DNS mode %{running_mode}, but its DNS records in the project have the root domain %{domain} and the DNS mode %{mode}. sakadmin takes these two settings only from the DNS records. Make sure that nobody changed the server. Nothing was changed."
     records_in_the_way: "DNS records of another owner use the host names of the SAK instance: %{records}"
     smtp_password_needed: "The mail server of the running SAK instance has a password its backend does not reveal."
     settings_kept: "The settings of the SAK instance are kept in %{path}, encrypted with its password."

@@ -928,6 +928,9 @@ admin_cli:
       deploy_without_root_domain:
         en: "The SAK instance %{name} has no root domain on its resources."
         de: "Die SAK-Instanz %{name} hat keine Root-Domain auf ihren Ressourcen."
+      running_domain_differs:
+        en: "The server of %{name} tells the root domain %{running_domain} and the DNS mode %{running_mode}, but its DNS records in the project have the root domain %{domain} and the DNS mode %{mode}. sakadmin takes these two settings only from the DNS records. Make sure that nobody changed the server. Nothing was changed."
+        de: "Der Server von %{name} meldet die Root-Domain %{running_domain} und den DNS-Modus %{running_mode}, aber seine DNS-Einträge im Projekt haben die Root-Domain %{domain} und den DNS-Modus %{mode}. sakadmin übernimmt diese zwei Einstellungen nur aus den DNS-Einträgen. Prüfe, dass niemand den Server verändert hat. Es wurde nichts geändert."
       records_in_the_way:
         en: "DNS records of another owner use the host names of the SAK instance: %{records}"
         de: "DNS-Einträge eines anderen Besitzers nutzen die Hostnamen der SAK-Instanz: %{records}"

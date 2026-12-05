@@ -9,20 +9,6 @@ weight: 8
 
 ## Could fix
 
-### `SEC-16` A deploy takes the root domain from the running server
-
-A deploy "as it is" completes its settings from `GET /api/v1/deployment` (`DeploymentManager::detected` in
-`queries.rs`, `Detected::from_running` and `complete` in `detect.rs`), and `resolve_dns` (`dns.rs`) puts the root
-domain and the dns mode of the server before the labels of the project. Root on the server, without a token of the cloud, can answer another zone of the same project
-or the dns mode `domain`; the next deploy makes the records of the deployment in that zone, pointing at the server.
-`check_root_domain` (`dns.rs`) asks for a zone of the project, `check_records_in_the_way` (`prepare.rs`) refuses
-records that are there already.
-The delete of the old records asks first (`WillDestroy`, `cli/deploy.rs`, `confirmPlan` of the window), unless
-`--yes`; the new records in the other zone ask nothing.
-
-Fix: the dns mode and the root domain from the labels, an answer of the server that differs is an error; from the
-server only the user mode and the mail server.
-
 ### Small items
 
 - `SEC-26` The host filters nothing that comes in: the table of nftables has rules for the metadata service only,

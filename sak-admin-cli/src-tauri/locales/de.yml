@@ -78,6 +78,7 @@ common:
     recreate_refused: "%{error}. SAK ersetzt das Daten-Volume und die primären IPs einer SAK-Instanz nie. Es wurde nichts geändert."
     mixed_locations: "Die Ressourcen der SAK-Instanz %{name} sind an verschiedenen Standorten: %{resources}. SAK rät nicht, wohin es ausrollt."
     deploy_without_root_domain: "Die SAK-Instanz %{name} hat keine Root-Domain auf ihren Ressourcen."
+    running_domain_differs: "Der Server von %{name} meldet die Root-Domain %{running_domain} und den DNS-Modus %{running_mode}, aber seine DNS-Einträge im Projekt haben die Root-Domain %{domain} und den DNS-Modus %{mode}. sakadmin übernimmt diese zwei Einstellungen nur aus den DNS-Einträgen. Prüfe, dass niemand den Server verändert hat. Es wurde nichts geändert."
     records_in_the_way: "DNS-Einträge eines anderen Besitzers nutzen die Hostnamen der SAK-Instanz: %{records}"
     smtp_password_needed: "Der Mailserver der laufenden SAK-Instanz hat ein Passwort, das ihr Backend nicht verrät."
     settings_kept: "Die Einstellungen der SAK-Instanz liegen in %{path}, verschlüsselt mit ihrem Passwort."
