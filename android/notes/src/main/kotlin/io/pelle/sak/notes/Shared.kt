@@ -22,3 +22,18 @@ fun <T> shared(
     if (photos.isEmpty()) return null
     return Shared(photos, text?.toString().orEmpty())
 }
+
+// SEC-59: whether a shared stream is read. Only a content uri of another app: not a file (one of this app
+// would be read with its own rights) or another scheme (android.resource), not a uri of a provider of this
+// app (ownAuthorities, e.g. the camera file of <package>.photos). A "user@" before the authority is
+// dropped, as ContentResolver does
+fun readable(
+    scheme: String?,
+    authority: String?,
+    ownAuthorities: Set<String>,
+): Boolean {
+    if (scheme != "content") return false
+    val provider = authority?.substringAfterLast('@')?.lowercase()
+    if (provider.isNullOrEmpty()) return false
+    return ownAuthorities.none { it.lowercase() == provider }
+}

@@ -58,11 +58,6 @@ limit.
 - `SEC-58` All four containers are uid 10000 on the host, without a user namespace: only the mounts keep caddy, the
   backend, vector and victorialogs apart, and an escape from vector or victorialogs (third party images) gets all
   data. Only the backend has a memory limit.
-- `SEC-59` Any app on the phone creates a note: the main activity of SAK Notes takes `SEND` and `SEND_MULTIPLE`
-  (`MainActivity.receive`) and makes the note without a question. `EXTRA_STREAM` may be a `file:` url of the app's own
-  directory or a url of its own provider (`io.pelle.sak.notes.photos`), which SAK Notes opens with its own rights, so
-  e.g. the last photo of its camera goes into a note of the user. Only images are taken, into the account of the user.
-  Fix: refuse `file:` and the own authority, or show the note before it is made.
 - `SEC-60` On linux a web page in the browser of the user can end a desktop sign-in: the start page is `/start`
   without a secret, `fetch('http://127.0.0.1:N/start', {mode: 'no-cors'})` comes from the same user, and a second
   `/start` ends the sign-in (`Interfered`, `sak-desktop-shared/src/loopback.rs`). The loopback checks no `Host` and no
