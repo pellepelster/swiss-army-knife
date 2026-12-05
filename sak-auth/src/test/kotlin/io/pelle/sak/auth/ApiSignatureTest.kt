@@ -3,9 +3,12 @@ package io.pelle.sak.auth
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Base64
 
 class ApiSignatureTest {
     // the time of the vector, as the clock of the backend
@@ -15,7 +18,7 @@ class ApiSignatureTest {
         timestamp: Long = TIMESTAMP,
         nonce: String = NONCE,
         sig: String = SIGNATURE,
-    ) = "SAK-Ed25519 ts=$timestamp,nonce=$nonce,sig=$sig"
+    ) = "SAK-ES384 ts=$timestamp,nonce=$nonce,sig=$sig"
 
     @Test
     fun `takes what sakadmin signs`() {
@@ -47,7 +50,7 @@ class ApiSignatureTest {
         signature.refusal("GET", "/api/v1/config", header(timestamp = TIMESTAMP + 1), hasBody = false)!! shouldContain "does not hold"
         signature.refusal("GET", "/api/v1/config", header(nonce = "f".repeat(32)), hasBody = false)!! shouldContain "does not hold"
         // another key
-        ApiSignature("A".repeat(43) + "=", "api.example.org", "/api", Clock.fixed(Instant.ofEpochSecond(TIMESTAMP), ZoneOffset.UTC))
+        ApiSignature(OTHER_PUBLIC_KEY, "api.example.org", "/api", Clock.fixed(Instant.ofEpochSecond(TIMESTAMP), ZoneOffset.UTC))
             .refusal("GET", "/api/v1/config", header(), hasBody = false) shouldBe "the signature does not hold"
     }
 
@@ -64,7 +67,7 @@ class ApiSignatureTest {
         signature(TIMESTAMP - 121).refusal("GET", "/api/v1/config", header(), hasBody = false)!! shouldContain "120 seconds"
         signature().refusal("GET", "/api/v1/config", header(), hasBody = true) shouldBe "a signed request carries no body"
         signature().refusal("GET", "/v1/config", header(), hasBody = false)!! shouldContain "not below /api"
-        listOf("SAK-Ed25519 ", "SAK-Ed25519 ts=1,nonce=$NONCE", header(nonce = "xyz"), header(sig = "no base64!")).forEach {
+        listOf("SAK-ES384 ", "SAK-ES384 ts=1,nonce=$NONCE", header(nonce = "xyz"), header(sig = "no base64!")).forEach {
             signature().refusal("GET", "/api/v1/config", it, hasBody = false) shouldBe
                 if (it == header(nonce = "xyz")) "the nonce is no 32 hex characters" else "no ts, nonce or sig"
         }
@@ -74,9 +77,16 @@ class ApiSignatureTest {
         // the vectors of sakadmin: API_PUBLIC_KEY_VECTOR in sak-admin-cli/src-tauri/src/core/keys.rs and
         // SIGNATURE_VECTOR in sak-admin-cli/src-tauri/src/core/config.rs, the key of `alpha` with
         // `a password of sixteen`
-        const val PUBLIC_KEY = "zQsVaUWSE58kHpvnSflQK13SMb1VdS23SZ9PAf7DvGQ="
+        const val PUBLIC_KEY = "BEI/FLlyoel43L571Mwpz6EwKzF/pnjEIbBOdn+cE/k9vGROaXLcxvej0MeNjZg3lYKWt9Ashq14ytJJnZCIqKs8SaYqfOCKMNjqKiiidzdQ4bz9dxP1zowVpH5mGU/9cw=="
         const val TIMESTAMP = 1_767_225_600L
         const val NONCE = "00112233445566778899aabbccddeeff"
-        const val SIGNATURE = "KUot+EGbCGfsihgrwiN9+XeBDYbp37EILgeTXouu4c2N8zpExVRCLfivPOmrLm+Ty97/KGlKzO/99SqWuJbjCA=="
+        const val SIGNATURE = "BuC3/ZgDAwu2s0Kv3zTGda2NEDiGV8cBgmjM1cMsr7+LMBSgj87+4abbm+GYkoHQSMBHlkgfN41VuJybckEsQ/OoRHdZBrW9oLQDQUnBWZ46Rc8YaV1KaEzBvjl1hujB"
+
+        // a p-384 key of its own, its uncompressed point
+        val OTHER_PUBLIC_KEY: String =
+            Base64.getEncoder().encodeToString(
+                KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp384r1")) }
+                    .generateKeyPair().public.encoded.takeLast(97).toByteArray(),
+            )
     }
 }

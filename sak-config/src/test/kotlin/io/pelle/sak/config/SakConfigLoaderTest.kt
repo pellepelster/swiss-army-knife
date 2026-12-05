@@ -55,7 +55,7 @@ class SakConfigLoaderTest {
                 """
                 data_dir: /data
                 root_domain: example.org
-                api_public_key: zQsVaUWSE58kHpvnSflQK13SMb1VdS23SZ9PAf7DvGQ=
+                api_public_key: BEI/FLlyoel43L571Mwpz6EwKzF/pnjEIbBOdn+cE/k9vGROaXLcxvej0MeNjZg3lYKWt9Ashq14ytJJnZCIqKs8SaYqfOCKMNjqKiiidzdQ4bz9dxP1zowVpH5mGU/9cw==
                 auth:
                   admins: [admin@example.org]
                   admin_password: ${'$'}SAK_TEST_ADMIN_PASSWORD
@@ -272,12 +272,12 @@ class SakConfigLoaderTest {
     }
 
     @Test
-    fun `an api_public_key that is no ed25519 public key refuses to load`() {
-        val key = "zQsVaUWSE58kHpvnSflQK13SMb1VdS23SZ9PAf7DvGQ="
+    fun `an api_public_key that is no p-384 public key refuses to load`() {
+        val key = "BEI/FLlyoel43L571Mwpz6EwKzF/pnjEIbBOdn+cE/k9vGROaXLcxvej0MeNjZg3lYKWt9Ashq14ytJJnZCIqKs8SaYqfOCKMNjqKiiidzdQ4bz9dxP1zowVpH5mGU/9cw=="
         load("api_public_key: '$key'\ndata_dir: /data\n$ROOT_DOMAIN").apiPublicKey shouldBe key
         load("data_dir: /data\n$ROOT_DOMAIN").apiPublicKey shouldBe null
-        // too short, too long, no base64
-        listOf(key.drop(4), "AAAA$key", "zz".repeat(32)).forEach { wrong ->
+        // too short, too long, no uncompressed point, no base64
+        listOf(key.drop(4), "AAAA$key", "A" + key.drop(1), "zz".repeat(64)).forEach { wrong ->
             shouldThrow<IllegalArgumentException> { load("api_public_key: '$wrong'\ndata_dir: /data\n$ROOT_DOMAIN") }
                 .message shouldContain "api_public_key"
         }

@@ -3,7 +3,6 @@
 
 use crate::core::config::with_causes;
 use crate::core::encoding::{random, random_hex};
-use ed25519_dalek::SigningKey;
 use rust_i18n::t;
 use sak_cloud::api::Labels;
 use sak_cloud::hetzner::api::ssh_keys::SshKeyCreate;
@@ -83,8 +82,9 @@ fn message(error: &ApiError) -> String {
 
 // a fresh key every time, its private half is thrown away
 fn public_key() -> Result<String, String> {
-    let key = SigningKey::from_bytes(&random::<32>()?).verifying_key();
-    Ok(crate::core::keys::encode_public_key(&key, "sakadmin"))
+    use crate::core::keys::{KEY_SEED, encode_public_key, signing_key};
+    let key = signing_key(&random::<KEY_SEED>()?)?;
+    Ok(encode_public_key(key.verifying_key(), "sakadmin"))
 }
 
 #[cfg(test)]
@@ -107,7 +107,7 @@ mod tests {
             .is_some_and(|name| name.starts_with("sakadmin-token-check-"))
             && body["public_key"]
                 .as_str()
-                .is_some_and(|key| key.starts_with("ssh-ed25519 "))
+                .is_some_and(|key| key.starts_with("ecdsa-sha2-nistp384 "))
             && body["labels"][TOKEN_CHECK_LABEL] == "true"
     }
 
@@ -216,11 +216,11 @@ mod tests {
     }
 
     #[test]
-    fn the_public_key_is_an_openssh_ed25519_key() {
+    fn the_public_key_is_an_openssh_nistp384_key() {
         let key = public_key().unwrap();
         let blob = STANDARD.decode(key.split(' ').nth(1).unwrap()).unwrap();
-        assert_eq!(&blob[..15], b"\0\0\0\x0bssh-ed25519");
-        assert_eq!(blob.len(), 4 + 11 + 4 + 32);
+        assert_eq!(&blob[..23], b"\0\0\0\x13ecdsa-sha2-nistp384");
+        assert_eq!(blob.len(), 4 + 19 + 4 + 8 + 4 + 97);
     }
 
     // against the real api, with the token of HCLOUD_TOKEN when it is set

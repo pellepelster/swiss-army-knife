@@ -67,7 +67,7 @@ pub enum DataVolume {
 #[derive(Clone, Debug)]
 pub struct DeploymentSpec {
     pub name: String,
-    /// the public key of the new server, `ssh-ed25519 ...`
+    /// the public key of the new server, `ecdsa-sha2-nistp384 ...`
     pub public_key: String,
     pub location: Location,
     pub server_type: ServerType,

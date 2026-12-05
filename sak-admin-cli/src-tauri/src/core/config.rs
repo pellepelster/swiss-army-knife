@@ -64,7 +64,7 @@ fn pinned(
 }
 
 /// the scheme of the `Authorization` header of a signed request
-pub const SIGNATURE_SCHEME: &str = "SAK-Ed25519";
+pub const SIGNATURE_SCHEME: &str = "SAK-ES384";
 
 /// the text sakadmin signs for a request to the admin api, one part on each line: format version,
 /// method, host in lower case without port, path with query, unix seconds, nonce, sha-256 of the
@@ -84,7 +84,7 @@ pub fn signed_text(
     )
 }
 
-/// `SAK-Ed25519 ts=<unix seconds>,nonce=<hex>,sig=<base64>` of a request without a body
+/// `SAK-ES384 ts=<unix seconds>,nonce=<hex>,sig=<base64>` of a request without a body
 fn authorization(key: &ApiKey, method: &str, url: &reqwest::Url) -> Result<String, String> {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -308,7 +308,7 @@ mod tests {
     /// whether the request is signed with the key of `alpha` for its host, its path, the time now
     /// and a nonce, as the backend checks it
     fn signed_by_alpha(request: &Request) -> bool {
-        use ed25519_dalek::Verifier;
+        use p384::ecdsa::signature::Verifier;
         let Some(value) = request
             .headers
             .get("authorization")
@@ -316,7 +316,7 @@ mod tests {
         else {
             return false;
         };
-        let Some(fields) = value.strip_prefix("SAK-Ed25519 ") else {
+        let Some(fields) = value.strip_prefix("SAK-ES384 ") else {
             return false;
         };
         let fields: std::collections::HashMap<&str, &str> = fields
@@ -348,20 +348,16 @@ mod tests {
             nonce,
             &request.body,
         );
-        let public: [u8; 32] = STANDARD
-            .decode(key().public_key())
-            .unwrap()
-            .try_into()
-            .unwrap();
+        let public = STANDARD.decode(key().public_key()).unwrap();
         let Ok(signature) = STANDARD.decode(sig) else {
             return false;
         };
-        let Ok(signature) = ed25519_dalek::Signature::from_slice(&signature) else {
+        let Ok(signature) = p384::ecdsa::Signature::from_slice(&signature) else {
             return false;
         };
         nonce.len() == 32
             && now.abs_diff(ts) < 5
-            && ed25519_dalek::VerifyingKey::from_bytes(&public)
+            && p384::ecdsa::VerifyingKey::from_sec1_bytes(&public)
                 .unwrap()
                 .verify(text.as_bytes(), &signature)
                 .is_ok()
@@ -395,7 +391,7 @@ mod tests {
         "/v1/config",
         1_767_225_600,
         "00112233445566778899aabbccddeeff",
-        "KUot+EGbCGfsihgrwiN9+XeBDYbp37EILgeTXouu4c2N8zpExVRCLfivPOmrLm+Ty97/KGlKzO/99SqWuJbjCA==",
+        "BuC3/ZgDAwu2s0Kv3zTGda2NEDiGV8cBgmjM1cMsr7+LMBSgj87+4abbm+GYkoHQSMBHlkgfN41VuJybckEsQ/OoRHdZBrW9oLQDQUnBWZ46Rc8YaV1KaEzBvjl1hujB",
     );
 
     #[test]
@@ -420,7 +416,7 @@ mod tests {
         let url = reqwest::Url::parse("https://api.example.org/v1/config").unwrap();
         let first = authorization(&key(), "GET", &url).unwrap();
         let second = authorization(&key(), "GET", &url).unwrap();
-        assert!(first.starts_with("SAK-Ed25519 ts="));
+        assert!(first.starts_with("SAK-ES384 ts="));
         assert_ne!(first, second);
     }
 

@@ -69,6 +69,7 @@ import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.time.Instant
 import io.pelle.sak.auth.ApiSignature
@@ -1754,7 +1755,7 @@ class SakAppsTest {
             val deployment = paths.getValue("/api/v1/deployment").jsonObject.getValue("get").jsonObject
             deployment.getValue("security").jsonArray.map { it.jsonObject.keys } shouldBe listOf(setOf("api-signature"))
             paths.getValue("/api/v1/auth/login/link").jsonObject.getValue("post").jsonObject.containsKey("security") shouldBe false
-            listOf("session" to "bearer", "api-signature" to "SAK-Ed25519").forEach { (scheme, httpScheme) ->
+            listOf("session" to "bearer", "api-signature" to "SAK-ES384").forEach { (scheme, httpScheme) ->
                 doc.getValue("components").jsonObject.getValue("securitySchemes").jsonObject.getValue(scheme).jsonObject.let {
                     it.string("type") shouldBe "http"
                     it.string("scheme") shouldBe httpScheme
@@ -2236,7 +2237,7 @@ class SakAppsTest {
             // too old, or by another key
             val old = Instant.now().epochSecond - 600
             signed(port, "/api/v1/deployment", authorization = signature("GET", "/v1/deployment", timestamp = old)).statusCode() shouldBe 401
-            val other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().private
+            val other = p384Keys().private
             signed(port, "/api/v1/deployment", authorization = signature("GET", "/v1/deployment", key = other)).statusCode() shouldBe 401
             // a signed request carries no body, sakadmin only reads
             signed(port, "/api/v1/notes", method = "POST", json = """{"text":"x","color":"yellow","labels":[]}""")
@@ -2390,8 +2391,12 @@ class SakAppsTest {
 
         // the api key of the tests, its public half in the configuration; that the backend checks
         // what sakadmin signs is ApiSignatureTest, with the vectors of sakadmin
-        private val API_KEYS = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-        private val API_PUBLIC_KEY = Base64.getEncoder().encodeToString(API_KEYS.public.encoded.takeLast(32).toByteArray())
+        private fun p384Keys() = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp384r1")) }.generateKeyPair()
+
+        private val API_KEYS = p384Keys()
+
+        // the uncompressed point, the last 97 bytes of the der encoding
+        private val API_PUBLIC_KEY = Base64.getEncoder().encodeToString(API_KEYS.public.encoded.takeLast(97).toByteArray())
 
         // the authorization header sakadmin sends for a request to api.example.org
         private fun signature(
@@ -2404,12 +2409,12 @@ class SakAppsTest {
             val nonce = HexFormat.of().formatHex(ByteArray(16).also { SecureRandom().nextBytes(it) })
             val text = ApiSignature.signedText(method, host, path, timestamp, nonce)
             val signature =
-                Signature.getInstance("Ed25519").run {
+                Signature.getInstance(ApiSignature.SIGNATURE_ALGORITHM).run {
                     initSign(key)
                     update(text.toByteArray())
                     sign()
                 }
-            return "SAK-Ed25519 ts=$timestamp,nonce=$nonce,sig=${Base64.getEncoder().encodeToString(signature)}"
+            return "SAK-ES384 ts=$timestamp,nonce=$nonce,sig=${Base64.getEncoder().encodeToString(signature)}"
         }
 
         private const val FRONTEND_URL = "https://sak.example.org"

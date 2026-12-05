@@ -173,7 +173,7 @@ fn the_inventory_names_the_host_its_key_and_its_volume() {
     assert!(
         run()
             .ssh_config()
-            .contains("IdentityFile /run/sak/id_ed25519.pub\n")
+            .contains("IdentityFile /run/sak/id_ecdsa.pub\n")
     );
     assert!(inventory.contains("storage_device: \"/dev/disk/by-id/scsi-0HC_Volume_1\""));
 }

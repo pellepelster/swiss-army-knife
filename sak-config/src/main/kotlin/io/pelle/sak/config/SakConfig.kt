@@ -21,8 +21,8 @@ data class SakConfig(
     // subdomain unless told, as sakadmin creates a deployment
     @SerialName("dns_mode")
     val dnsMode: DnsMode = DnsMode.SUBDOMAIN,
-    // the public half of the ed25519 key sakadmin signs its requests to the api with, 32 bytes as
-    // base64, derived from the password of the deployment and written by the provisioning of the
+    // the public half of the ecdsa p-384 key sakadmin signs its requests to the api with, its
+    // uncompressed point (97 bytes) as base64, derived from the password of the deployment and written by the provisioning of the
     // server; the key itself is nowhere on the server. Without it, the api takes sessions only
     @SerialName("api_public_key")
     val apiPublicKey: String? = null,
@@ -55,8 +55,8 @@ data class SakConfig(
     val version: String? = null,
 ) {
     init {
-        require(apiPublicKey == null || runCatching { java.util.Base64.getDecoder().decode(apiPublicKey) }.getOrNull()?.size == 32) {
-            "the api_public_key is no ed25519 public key, 32 bytes as base64"
+        require(apiPublicKey == null || runCatching { java.util.Base64.getDecoder().decode(apiPublicKey) }.getOrNull()?.let { it.size == 97 && it[0] == 4.toByte() } == true) {
+            "the api_public_key is no p-384 public key, an uncompressed point of 97 bytes as base64"
         }
         require(SAK_NAME.matches(name)) {
             "the name '$name' is no valid name: 1 to $MAX_NAME_LENGTH lower case letters, digits and dashes, starting and ending with a letter or digit"

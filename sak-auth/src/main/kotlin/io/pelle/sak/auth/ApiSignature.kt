@@ -26,19 +26,20 @@ const val API_SIGNATURE_AUTH = "api-signature"
 // who acts with a signed request of sakadmin: no e-mail address, what it creates is its own
 const val API_IDENTITY = "sakadmin"
 
-// the scheme of the authorization header: `SAK-Ed25519 ts=<unix seconds>,nonce=<32 hex>,sig=<base64>`
-const val SIGNATURE_SCHEME = "SAK-Ed25519"
+// the scheme of the authorization header: `SAK-ES384 ts=<unix seconds>,nonce=<32 hex>,sig=<base64>`
+const val SIGNATURE_SCHEME = "SAK-ES384"
 
 // the security scheme of a signed request in the openapi document, named like its provider
 val apiSignatureSecurityScheme =
     HttpSecurityScheme(
         scheme = SIGNATURE_SCHEME,
         description =
-            "A request sakadmin signs with the ed25519 key it derives from the password of the deployment, see sakadmin " +
+            "A request sakadmin signs with the ecdsa p-384 key it derives from the password of the deployment, see sakadmin " +
                 "config show: the signature holds for the host, the method, the path, the time and a nonce of its own.",
     )
 
-// the requests of sakadmin, signed with the ed25519 key it derives from the deployment password; the
+// the requests of sakadmin, signed with the ecdsa p-384 key (sha-384, r and s of 48 bytes each) it
+// derives from the deployment password; the
 // backend knows only the public half (api_public_key), no request carries a secret. The signature
 // holds for the host, the method, the path and query (without the prefix of caddy), the time and a
 // nonce, so a replay, an old request (MAX_AGE_SECONDS) or one for another host is refused. Only GET
@@ -51,7 +52,7 @@ class ApiSignature(
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val key =
-        KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(ED25519_X509_PREFIX + Base64.getDecoder().decode(publicKey)))
+        KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(P384_X509_PREFIX + Base64.getDecoder().decode(publicKey)))
 
     // the nonces of the signatures taken, with their time; one older than MAX_AGE_SECONDS goes
     private val seen = ConcurrentHashMap<String, Long>()
@@ -94,7 +95,7 @@ class ApiSignature(
         signature: ByteArray,
     ): Boolean =
         runCatching {
-            Signature.getInstance("Ed25519").run {
+            Signature.getInstance(SIGNATURE_ALGORITHM).run {
                 initVerify(key)
                 update(text.toByteArray())
                 verify(signature)
@@ -105,8 +106,11 @@ class ApiSignature(
         const val MAX_AGE_SECONDS = 120L
         private val NONCE = Regex("[0-9a-f]{32}")
 
-        // the der prefix of an ed25519 public key (rfc 8410) before its 32 bytes
-        private val ED25519_X509_PREFIX = HexFormat.of().parseHex("302a300506032b6570032100")
+        // ecdsa with sha-384, the signature as r and s of 48 bytes each (ieee p1363), as sakadmin sends it
+        const val SIGNATURE_ALGORITHM = "SHA384withECDSAinP1363Format"
+
+        // the der prefix of a p-384 public key (rfc 5480) before its uncompressed point of 97 bytes
+        val P384_X509_PREFIX: ByteArray = HexFormat.of().parseHex("3076301006072a8648ce3d020106052b81040022036200")
 
         // must match signed_text in sak-admin-cli/src-tauri/src/core/config.rs; the body hash is of an
         // empty body

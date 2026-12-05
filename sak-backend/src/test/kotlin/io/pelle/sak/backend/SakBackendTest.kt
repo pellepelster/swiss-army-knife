@@ -126,7 +126,7 @@ class SakBackendTest {
                 .replace("{{ sak_dns_mode }}", "domain")
                 .replace("{{ sak_root_domain }}", "pelle.io")
                 .replace("{{ sak_version | to_json }}", "\"0.1.15\"")
-                .replace("{{ sak_api_public_key | to_json }}", "\"zQsVaUWSE58kHpvnSflQK13SMb1VdS23SZ9PAf7DvGQ=\"")
+                .replace("{{ sak_api_public_key | to_json }}", "\"BEI/FLlyoel43L571Mwpz6EwKzF/pnjEIbBOdn+cE/k9vGROaXLcxvej0MeNjZg3lYKWt9Ashq14ytJJnZCIqKs8SaYqfOCKMNjqKiiidzdQ4bz9dxP1zowVpH5mGU/9cw==\"")
                 .replace("{{ sak_admin_email }}", "admin@example.org")
                 .replace("{{ sak_smtp_tls | bool | lower }}", "true")
                 .replace("{{ sak_smtp_starttls | bool | lower }}", "false")

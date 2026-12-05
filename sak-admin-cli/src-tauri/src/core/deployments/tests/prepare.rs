@@ -39,8 +39,8 @@ async fn a_wrong_name_is_a_usage_error_before_the_provider_is_asked() {
 fn the_user_data_installs_the_host_key() {
     let host_key = crate::core::keys::derive_host_key("alpha", "a password of sixteen").unwrap();
     let user_data = user_data(&host_key);
-    assert!(user_data.starts_with("#cloud-config\nssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ed25519_private: |\n    -----BEGIN OPENSSH PRIVATE KEY-----\n"));
-    assert!(user_data.ends_with(&format!("  ed25519_public: {}\n", host_key.public_key())));
+    assert!(user_data.starts_with("#cloud-config\nssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ecdsa_private: |\n    -----BEGIN OPENSSH PRIVATE KEY-----\n"));
+    assert!(user_data.ends_with(&format!("  ecdsa_public: {}\n", host_key.public_key())));
 }
 
 #[test]

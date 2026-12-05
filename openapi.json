@@ -8153,8 +8153,8 @@
                 "type": "http"
             },
             "api-signature": {
-                "scheme": "SAK-Ed25519",
-                "description": "A request sakadmin signs with the ed25519 key it derives from the password of the deployment, see sakadmin config show: the signature holds for the host, the method, the path, the time and a nonce of its own.",
+                "scheme": "SAK-ES384",
+                "description": "A request sakadmin signs with the ecdsa p-384 key it derives from the password of the deployment, see sakadmin config show: the signature holds for the host, the method, the path, the time and a nonce of its own.",
                 "type": "http"
             }
         }

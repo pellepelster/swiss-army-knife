@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 /// the names of the files in the directory
 pub const CONFIG: &str = "config";
-pub const PRIVATE_KEY: &str = "id_ed25519";
-pub const PUBLIC_KEY: &str = "id_ed25519.pub";
+pub const PRIVATE_KEY: &str = "id_ecdsa";
+pub const PUBLIC_KEY: &str = "id_ecdsa.pub";
 pub const KNOWN_HOSTS: &str = "known_hosts";
 
 /// the configuration: `ssh -F <directory>/config <name>` is a session as root on the server,

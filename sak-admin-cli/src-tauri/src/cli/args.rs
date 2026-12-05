@@ -102,7 +102,7 @@ pub enum ProjectCommand {
     },
     /// Write an ssh configuration and the ssh key of the server to a directory
     ///
-    /// Writes config, id_ed25519, id_ed25519.pub and known_hosts, for the ssh of this machine:
+    /// Writes config, id_ecdsa, id_ecdsa.pub and known_hosts, for the ssh of this machine:
     /// `ssh -F <directory>/config <name>` opens a session as root and checks the server's derived
     /// host key. The key is written unencrypted and gives root on the server: delete the directory
     /// when it is no longer needed. No existing file is replaced.

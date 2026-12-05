@@ -37,7 +37,7 @@ pub fn user_data(host_key: &DerivedKey) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "#cloud-config\nssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ed25519_private: |\n{private}\n  ed25519_public: {public}\n",
+        "#cloud-config\nssh_deletekeys: true\nssh_genkeytypes: []\nssh_keys:\n  ecdsa_private: |\n{private}\n  ecdsa_public: {public}\n",
         public = host_key.public_key()
     )
 }

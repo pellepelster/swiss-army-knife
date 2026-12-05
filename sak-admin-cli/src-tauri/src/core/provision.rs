@@ -30,7 +30,7 @@ pub struct ProvisionRun {
     pub name: String,
     pub dns_mode: crate::core::dns_mode::DnsMode,
     pub root_domain: String,
-    /// `sak_api_public_key`: the public half of the api key sakadmin signs with, 32 bytes as base64
+    /// `sak_api_public_key`: the public half of the api key sakadmin signs with, its p-384 point as base64
     pub api_public_key: String,
     /// the server, as every ssh of sakadmin reaches it; cloud-init installed its host key
     pub target: SshTarget,
@@ -134,7 +134,7 @@ impl ProvisionRun {
     /// ssh uses only the key of the agent that the public key file names
     fn ssh_config(&self) -> String {
         let mut config = format!(
-            "Host *\n  IdentitiesOnly yes\n  IdentityFile {dir}/id_ed25519.pub\n  UserKnownHostsFile {dir}/known_hosts\n",
+            "Host *\n  IdentitiesOnly yes\n  IdentityFile {dir}/id_ecdsa.pub\n  UserKnownHostsFile {dir}/known_hosts\n",
             dir = RUN_DIR
         );
         for (option, value) in CONNECTION {
@@ -458,7 +458,7 @@ impl RunDir {
         self.write("inventory.yml", &run.inventory(pinned))?;
         self.write("ssh_config", &run.ssh_config())?;
         self.write("known_hosts", &run.target.known_hosts())?;
-        self.write("id_ed25519.pub", &run.target.client_key.public_key())?;
+        self.write("id_ecdsa.pub", &run.target.client_key.public_key())?;
         self.write("backend.env", &run.backend_env())
     }
 }

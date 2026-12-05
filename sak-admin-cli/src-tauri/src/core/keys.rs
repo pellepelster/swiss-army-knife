@@ -13,8 +13,8 @@ use crate::core::encoding::hex;
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ed25519_dalek::{SigningKey, VerifyingKey};
 use hkdf::Hkdf;
+use p384::ecdsa::{SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use unicode_normalization::UnicodeNormalization;
@@ -143,8 +143,31 @@ fn expand<const N: usize>(
     Ok(out)
 }
 
-/// an ed25519 ssh key derived from the master key: the client key the server is created with,
-/// or the host key the server identifies itself with
+/// the bytes of a p-384 key (`signing_key`)
+pub(crate) const KEY_SEED: usize = 72;
+
+/// the p-384 key of `KEY_SEED` bytes: their number modulo the order of the curve, as hash_to_field
+/// of rfc 9380 reduces it. 72 bytes are 192 bits more than the order, so each key is as likely as
+/// any other. Zero is no key, 72 random bytes give it with a chance of 2^-384
+pub(crate) fn signing_key(seed: &[u8; KEY_SEED]) -> Result<SigningKey, String> {
+    use p384::elliptic_curve::ops::Reduce;
+    use p384::{FieldBytes, NonZeroScalar, Scalar};
+    // the 36 bytes of each half as a scalar, each less than the order; the first counts 2^288 more
+    let half = |bytes: &[u8]| {
+        let mut repr = Zeroizing::new(FieldBytes::default());
+        repr[12..].copy_from_slice(bytes);
+        Zeroizing::new(Scalar::reduce(&*repr))
+    };
+    let mut shift = FieldBytes::default();
+    shift[11] = 1;
+    let scalar = Zeroizing::new(*half(&seed[..36]) * Scalar::reduce(&shift) + *half(&seed[36..]));
+    Option::<NonZeroScalar>::from(NonZeroScalar::new(*scalar))
+        .map(SigningKey::from)
+        .ok_or_else(|| "the key is zero".to_string())
+}
+
+/// an ecdsa nistp384 ssh key derived from the master key: the client key the server is created
+/// with, or the host key the server identifies itself with
 #[derive(Clone)]
 pub struct DerivedKey {
     key: SigningKey,
@@ -152,9 +175,9 @@ pub struct DerivedKey {
 }
 
 impl DerivedKey {
-    /// `ssh-ed25519 <base64> <comment>`
+    /// `ecdsa-sha2-nistp384 <base64> <comment>`
     pub fn public_key(&self) -> String {
-        encode_public_key(&self.key.verifying_key(), &self.comment)
+        encode_public_key(self.key.verifying_key(), &self.comment)
     }
 
     /// the private key as openssh writes it, unencrypted; wiped when it goes
@@ -165,7 +188,7 @@ impl DerivedKey {
 
 fn derive(name: &str, password: &str, purpose: &str, comment: &str) -> Result<DerivedKey, String> {
     Ok(DerivedKey {
-        key: SigningKey::from_bytes(&*expand::<32>(name, password, purpose)?),
+        key: signing_key(&*expand::<KEY_SEED>(name, password, purpose)?)?,
         comment: comment.to_string(),
     })
 }
@@ -173,17 +196,17 @@ fn derive(name: &str, password: &str, purpose: &str, comment: &str) -> Result<De
 /// the client key of a deployment: the server is created with its public half, sakadmin logs in
 /// with its private half through an ssh-agent (`core::provision`)
 pub fn derive_key(name: &str, password: &str) -> Result<DerivedKey, String> {
-    derive(name, password, "client-key", &format!("sak-{name}"))
+    derive(name, password, "client-key-p384", &format!("sak-{name}"))
 }
 
-/// `ssh-ed25519 <base64> sak-<name>`
+/// `ecdsa-sha2-nistp384 <base64> sak-<name>`
 pub fn derive_public_key(name: &str, password: &str) -> Result<String, String> {
     Ok(derive_key(name, password)?.public_key())
 }
 
 /// the host key of the server: cloud-init installs it, so sakadmin verifies the first connection
 pub fn derive_host_key(name: &str, password: &str) -> Result<DerivedKey, String> {
-    derive(name, password, "host-key", &format!("sak-{name}-host"))
+    derive(name, password, "host-key-p384", &format!("sak-{name}-host"))
 }
 
 /// the label sak.pelle.io/password-hash on every resource of the deployment: 30 bytes of the
@@ -192,27 +215,33 @@ pub fn password_hash(name: &str, password: &str) -> Result<String, String> {
     Ok(hex(&*expand::<30>(name, password, "password-hash")?))
 }
 
-/// the ed25519 key sakadmin signs its requests to the admin api with (`config::signed_text`). The
-/// backend knows only its public half, so no request carries a secret. No Debug
+/// the ecdsa p-384 key sakadmin signs its requests to the admin api with (`config::signed_text`).
+/// The backend knows only its public half, so no request carries a secret. No Debug
 pub struct ApiKey(SigningKey);
 
 impl ApiKey {
-    /// the public half, 32 bytes as base64, as the configuration of the backend holds it
+    /// the public half, the 97 bytes of the uncompressed sec1 point as base64, as the
+    /// configuration of the backend holds it
     pub fn public_key(&self) -> String {
-        STANDARD.encode(self.0.verifying_key().as_bytes())
+        STANDARD.encode(self.0.verifying_key().to_sec1_point(false).as_bytes())
     }
 
-    /// the ed25519 signature of `message`, its 64 bytes as base64
+    /// the ecdsa signature of the sha-384 of `message`, deterministic (rfc 6979): r and s, 96
+    /// bytes, as base64
     pub fn sign(&self, message: &[u8]) -> String {
-        use ed25519_dalek::Signer;
-        STANDARD.encode(self.0.sign(message).to_bytes())
+        use p384::ecdsa::Signature;
+        use p384::ecdsa::signature::Signer;
+        let signature: Signature = self.0.sign(message);
+        STANDARD.encode(signature.to_bytes())
     }
 }
 
 pub fn api_key(name: &str, password: &str) -> Result<ApiKey, String> {
-    Ok(ApiKey(SigningKey::from_bytes(&*expand::<32>(
-        name, password, "api-key",
-    )?)))
+    Ok(ApiKey(signing_key(&*expand::<KEY_SEED>(
+        name,
+        password,
+        "api-key-p384",
+    )?)?))
 }
 
 /// an age x25519 key: the server encrypts a backup to its `recipient`, only sakadmin decrypts. No
@@ -289,12 +318,14 @@ pub fn weak_password(name: &str, password: &str) -> Option<String> {
     })
 }
 
-/// the openssh form of a public key, `ssh-ed25519 <base64 blob> <comment>`
+/// the key type of openssh (rfc 5656)
+const KEY_TYPE: &str = "ecdsa-sha2-nistp384";
+/// the name of the curve in the keys of openssh (rfc 5656)
+const CURVE: &[u8] = b"nistp384";
+
+/// the openssh form of a public key, `ecdsa-sha2-nistp384 <base64 blob> <comment>`
 pub fn encode_public_key(key: &VerifyingKey, comment: &str) -> String {
-    format!(
-        "ssh-ed25519 {} {comment}",
-        STANDARD.encode(public_blob(key))
-    )
+    format!("{KEY_TYPE} {} {comment}", STANDARD.encode(public_blob(key)))
 }
 
 // a string of the ssh wire format: its length, then its bytes
@@ -303,11 +334,29 @@ fn put(buffer: &mut Vec<u8>, bytes: &[u8]) {
     buffer.extend_from_slice(bytes);
 }
 
+/// the type, the curve and the uncompressed point (rfc 5656 3.1)
 fn public_blob(key: &VerifyingKey) -> Vec<u8> {
     let mut blob = Vec::new();
-    put(&mut blob, b"ssh-ed25519");
-    put(&mut blob, key.as_bytes());
+    put(&mut blob, KEY_TYPE.as_bytes());
+    put(&mut blob, CURVE);
+    put(&mut blob, key.to_sec1_point(false).as_bytes());
     blob
+}
+
+/// an mpint of the ssh wire format (rfc 4251 5) of a positive big-endian number: without its
+/// leading zeros, with one zero before a first byte whose high bit is set
+fn put_mpint(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    let start = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(bytes.len());
+    let bytes = &bytes[start..];
+    let sign = bytes.first().is_some_and(|byte| byte & 0x80 != 0);
+    buffer.extend_from_slice(&((bytes.len() + usize::from(sign)) as u32).to_be_bytes());
+    if sign {
+        buffer.push(0);
+    }
+    buffer.extend_from_slice(bytes);
 }
 
 /// the openssh private key format (PROTOCOL.key of openssh), unencrypted: the magic, no cipher
@@ -320,17 +369,18 @@ fn encode_private_key(key: &SigningKey, comment: &str) -> Zeroizing<String> {
     const LINE: usize = 70;
     // more than what is around the comment, and around the private section
     const ROOM: usize = 256;
-    let public = key.verifying_key();
+    let public = *key.verifying_key();
     // the two check values must only be equal; a derived key has nothing to hide with them
     let check = 0x5a5a_5a5au32.to_be_bytes();
     let mut private = Zeroizing::new(Vec::with_capacity(ROOM + comment.len()));
     let room = private.capacity();
     private.extend_from_slice(&check);
     private.extend_from_slice(&check);
-    put(&mut private, b"ssh-ed25519");
-    put(&mut private, public.as_bytes());
-    // the private half, then the public one
-    put(&mut private, &*Zeroizing::new(key.to_keypair_bytes()));
+    put(&mut private, KEY_TYPE.as_bytes());
+    put(&mut private, CURVE);
+    put(&mut private, public.to_sec1_point(false).as_bytes());
+    // the private scalar
+    put_mpint(&mut private, &Zeroizing::new(key.to_bytes()));
     put(&mut private, comment.as_bytes());
     let mut padding = 1u8;
     while private.len() % 8 != 0 {
@@ -376,7 +426,7 @@ mod tests {
             derive_public_key("alpha", "a password of sixteen").unwrap(),
             key
         );
-        assert!(key.starts_with("ssh-ed25519 "));
+        assert!(key.starts_with("ecdsa-sha2-nistp384 "));
         assert!(key.ends_with(" sak-alpha"));
     }
 
@@ -427,12 +477,13 @@ mod tests {
     fn the_api_key_is_its_own_and_the_server_gets_its_public_half() {
         let (name, password) = ("alpha", "a password of sixteen");
         let key = api_key(name, password).unwrap();
-        // the same on every machine, 32 bytes as base64
+        // the same on every machine, the uncompressed point (97 bytes) as base64
         assert_eq!(
             key.public_key(),
             api_key(name, password).unwrap().public_key()
         );
-        assert_eq!(STANDARD.decode(key.public_key()).unwrap().len(), 32);
+        let public = STANDARD.decode(key.public_key()).unwrap();
+        assert_eq!((public.len(), public[0]), (97, 4));
         // another name or password, another key
         assert_ne!(
             key.public_key(),
@@ -442,18 +493,22 @@ mod tests {
             key.public_key(),
             api_key(name, "another password here").unwrap().public_key()
         );
-        // a signature the public half verifies, of 64 bytes
-        use ed25519_dalek::Verifier;
-        let signature = STANDARD.decode(key.sign(b"message")).unwrap();
-        let signature = ed25519_dalek::Signature::from_slice(&signature).unwrap();
-        assert!(key.0.verifying_key().verify(b"message", &signature).is_ok());
-        assert!(key.0.verifying_key().verify(b"other", &signature).is_err());
+        // a signature the public half verifies, of 96 bytes, the same for the same message
+        use p384::ecdsa::signature::Verifier;
+        let encoded = key.sign(b"message");
+        assert_eq!(key.sign(b"message"), encoded);
+        let signature = STANDARD.decode(encoded).unwrap();
+        assert_eq!(signature.len(), 96);
+        let signature = p384::ecdsa::Signature::from_slice(&signature).unwrap();
+        let verifying = VerifyingKey::from_sec1_bytes(&public).unwrap();
+        assert!(verifying.verify(b"message", &signature).is_ok());
+        assert!(verifying.verify(b"other", &signature).is_err());
     }
 
     /// the public half of the api key of `alpha` with `a password of sixteen`: the same constant
     /// is in the tests of the backend (`ApiSignatureTest`), which checks the signature of
     /// `SIGNATURE_VECTOR` in core/config.rs against it
-    pub const API_PUBLIC_KEY_VECTOR: &str = "zQsVaUWSE58kHpvnSflQK13SMb1VdS23SZ9PAf7DvGQ=";
+    pub const API_PUBLIC_KEY_VECTOR: &str = "BEI/FLlyoel43L571Mwpz6EwKzF/pnjEIbBOdn+cE/k9vGROaXLcxvej0MeNjZg3lYKWt9Ashq14ytJJnZCIqKs8SaYqfOCKMNjqKiiidzdQ4bz9dxP1zowVpH5mGU/9cw==";
 
     /// a change of a salt, a parameter or an encoding changes these values and locks every
     /// deployment out of its servers, its labels and its api. The values are pinned, so such a
@@ -471,11 +526,11 @@ mod tests {
         );
         assert_eq!(
             derive_public_key(name, password).unwrap(),
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBiDxOhcFnVmeF0YFh/GLVuXgpwr90d5my8JgIIHY8Lv sak-alpha"
+            "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBOJJp93clpSj2FvjNOgLHFV/FPWg2b2nHlwDYfkBJxw5GJrxjTxNMwLpHi/AIkPeMLWrjaC6/xR73RS9sG/jf2uEsSqFBexubmVQu9M1oXIkf8qjOm2mBshPOYxXRmnhJQ== sak-alpha"
         );
         assert_eq!(
             derive_host_key(name, password).unwrap().public_key(),
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEzpXNtaORpHCLULOXhT2P1xI/Rfz5sO8QWnF8s60izX sak-alpha-host"
+            "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBNIF/EliT6XVyP44LRcxidTVDVWZkySDBVAmQYdnDLjwUABpk3ht92ElJn7WR7LEo+83k0T4MSO+VRZQiEwr3w0jJUT2+3Em6QVC31dlo0kEHB6ie9RIGFc1QQraTp1Pbw== sak-alpha-host"
         );
     }
 
@@ -691,6 +746,59 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_public_key_is_an_openssh_nistp384_key() {
+        let key = derive_public_key("alpha", "a password of sixteen").unwrap();
+        let blob = STANDARD.decode(key.split(' ').nth(1).unwrap()).unwrap();
+        let mut expected = Vec::new();
+        put(&mut expected, b"ecdsa-sha2-nistp384");
+        put(&mut expected, b"nistp384");
+        assert_eq!(&blob[..expected.len()], &expected[..]);
+        // the length of the point, then the uncompressed point
+        assert_eq!(&blob[expected.len()..expected.len() + 5], &[0, 0, 0, 97, 4]);
+        assert_eq!(blob.len(), expected.len() + 4 + 97);
+    }
+
+    #[test]
+    fn an_mpint_has_no_leading_zeros_and_a_zero_before_a_high_bit() {
+        let mpint = |bytes: &[u8]| {
+            let mut buffer = Vec::new();
+            put_mpint(&mut buffer, bytes);
+            buffer
+        };
+        assert_eq!(mpint(&[0, 0, 0x7f, 1]), [0, 0, 0, 2, 0x7f, 1]);
+        assert_eq!(mpint(&[0, 0x80, 1]), [0, 0, 0, 3, 0, 0x80, 1]);
+        assert_eq!(mpint(&[0, 0]), [0, 0, 0, 0]);
+    }
+
+    /// the seed counts as one number of 72 bytes, modulo the order n of p-384
+    #[test]
+    fn the_key_is_the_seed_modulo_the_order() {
+        use p384::elliptic_curve::PrimeField;
+        let key = |seed: [u8; KEY_SEED]| signing_key(&seed).map(|key| key.to_bytes().to_vec());
+        let mut one = [0u8; KEY_SEED];
+        one[KEY_SEED - 1] = 1;
+        let mut expected = vec![0u8; 48];
+        expected[47] = 1;
+        assert_eq!(key(one).unwrap(), expected);
+        // n itself and 2^288 * n are zero, no key
+        let order: Vec<u8> = (-p384::Scalar::ONE).to_repr().to_vec();
+        let mut n = [0u8; KEY_SEED];
+        n[KEY_SEED - 48..].copy_from_slice(&order);
+        n[KEY_SEED - 1] += 1;
+        assert!(key(n).is_err());
+        // n + 5 is 5
+        n[KEY_SEED - 1] += 5;
+        expected[47] = 5;
+        assert_eq!(key(n).unwrap(), expected);
+        // 2^288 counts in the first half
+        let mut high = [0u8; KEY_SEED];
+        high[35] = 1;
+        let mut expected = vec![0u8; 48];
+        expected[11] = 1;
+        assert_eq!(key(high).unwrap(), expected);
+    }
+
     /// the integration tests (`mise run admin-cli:test:integration`), they need ssh-keygen
     mod integration {
         use super::*;
@@ -702,7 +810,7 @@ mod tests {
             let private = key.private_key();
             let dir = std::env::temp_dir().join(format!("sakadmin-keys-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
-            let path = dir.join("id_ed25519");
+            let path = dir.join("id_ecdsa");
             std::fs::write(&path, &private).unwrap();
             #[cfg(unix)]
             {
