@@ -7,13 +7,13 @@ node = "26.13.1"
 python = { version = "3.15.2", os = ["linux", "macos"] }
 # linux and macOS only; sakadmin itself runs ansible in the tools image
 "pipx:ansible-core" = { version = "2.22.0", os = ["linux", "macos"] }
-pipx = { version = "1.18.16", os = ["linux", "macos"] }
+pipx = { version = "1.19.2", os = ["linux", "macos"] }
 # the icon font of sak-frontend cut to the icons it uses (frontend:icons), woff2 needs brotli
-"pipx:fonttools" = { version = "4.68.0", extras = "woff", os = ["linux", "macos"] }
+"pipx:fonttools" = { version = "4.69.1", extras = "woff", os = ["linux", "macos"] }
 # sakadmin (sak-admin-cli) and sakbackup: tauri 2, the rust core in src-tauri/, the web ui in ui/; the tauri
 # command line of both is an npm package of sak-admin-cli/package.json, installed by its lockfile
 # (admin-cli:install)
-rust = "1.100.0"
+rust = "1.100.1"
 # the docs site (site/), go for the hugo modules
 "hugo-extended" = "0.169.0"
 go = "1.27.4"
@@ -22,7 +22,7 @@ go = "1.27.4"
 # the next version for `release`, from the tags v<version>
 svu = "3.4.4"
 # the signatures of the zips of sakadmin (admin-cli:release), keyless with a certificate of the workflow
-cosign = "3.1.4"
+cosign = "3.1.6"
 
 # the version of all artifacts: the tag v<version> in the workflow without the v, latest
 # otherwise
