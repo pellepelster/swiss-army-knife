@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76` and `DA-83` are fixed.
+moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76`, `DA-83` and `DA-95` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -82,14 +82,6 @@ first, the old one moved away and put back on a failure.
 ## Could fix
 
 ### Architecture
-
-#### `DA-95` Half of the shared crate is for sakbackup only (read)
-
-Only sakbackup uses `session`, `loopback`, `window`, `api`, `instances`, the keychain and `cli::session`. sakadmin
-uses `write_checked` and `is_command_line`, but compiles all of it, on linux with secret-service and zbus. Its page
-gets `login.js` and all `ui.login.*` texts.
-
-Fix: a feature `sign-in` that sakbackup enables, with the packages of the keychain behind it.
 
 #### `DA-96` Checks and row menus of sakadmin (read)
 

@@ -44,7 +44,7 @@ unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 rust-i18n = "4.2.4"
 # the sign-in through the browser, the texts and the desktop entry, shared with sakadmin
-sak-desktop-shared = { path = "../../sak-desktop-shared" }
+sak-desktop-shared = { path = "../../sak-desktop-shared", features = ["sign-in"] }
 
 # whether a signal is ignored (cli/signals.rs)
 [target.'cfg(unix)'.dependencies]

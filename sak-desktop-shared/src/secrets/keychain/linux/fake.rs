@@ -2,7 +2,7 @@
 //! d-bus of its own: the last part of `mise run desktop:test:keychain`
 
 use super::*;
-use crate::secrets::{OPERATION_LIMIT, OnFailure, Secrets};
+use crate::secrets::keychain::{OPERATION_LIMIT, OnFailure, Secrets};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;

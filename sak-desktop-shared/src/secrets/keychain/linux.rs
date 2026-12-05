@@ -147,7 +147,7 @@ mod fake;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::{LAST_LIMIT, OPERATION_LIMIT, OnFailure, Secrets, StoreError};
+    use crate::secrets::keychain::{LAST_LIMIT, OPERATION_LIMIT, OnFailure, Secrets, StoreError};
 
     /// not the one of a sign-in: the attribute is the one `Keychain::new` gets
     const ATTRIBUTE: &str = "repository";

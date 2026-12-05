@@ -134,11 +134,16 @@ pub fn window_texts(
 /// the texts of the window this crate has (below `ui.` and `common.`: the sign-in, the update), in
 /// the language the app set; an app adds them to its own
 pub fn shared_texts() -> HashMap<String, String> {
-    window_texts(
+    let mut texts = window_texts(
         keys(crate::_rust_i18n_backend(), "en"),
         &["ui.", "common."],
         |key| rust_i18n::t!(key).to_string(),
-    )
+    );
+    // an app that does not sign in has no page of the sign-in (DA-95)
+    if cfg!(not(feature = "sign-in")) {
+        texts.retain(|key, _| !key.starts_with("ui.login."));
+    }
+    texts
 }
 
 #[cfg(test)]

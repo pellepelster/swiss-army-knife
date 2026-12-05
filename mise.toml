@@ -184,6 +184,8 @@ for ui in sak-admin-cli/ui sak-backup/ui; do
   mkdir "$ui/theme/images"
   cp -r sak-desktop-shared/ui "$ui/shared"
 done
+# sakadmin does not sign in (DA-95)
+rm sak-admin-cli/ui/shared/login.js sak-admin-cli/ui/shared/login.css
 # each app its own icon.svg; the logos of the providers are sakadmin's only
 cp -r sak-theme/images/sakadmin/. sak-admin-cli/ui/theme/images/
 cp sak-theme/images/web/icons/backups.svg sak-backup/ui/theme/images/icon.svg
@@ -878,9 +880,11 @@ run = """
 set -e
 (cd src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/::(integration|e2e)::/)')
 (cd cloud && cargo nextest run --locked --no-fail-fast -E 'kind(lib)')
-(cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast)
-# all but the commands of the window builds without tauri (DESKTOP-6)
+# the sign-in too, which only sakbackup enables (DA-95)
+(cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast --features sign-in)
+# all but the commands of the window builds without tauri (DESKTOP-6), with and without the sign-in
 (cd ../sak-desktop-shared && cargo check --locked --all-targets --no-default-features)
+(cd ../sak-desktop-shared && cargo check --locked --all-targets --no-default-features --features sign-in)
 (cd ../sak-backup/src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/(^|::)integration::/)')
 """
 
@@ -892,7 +896,7 @@ description = "Test the keychain entries in an isolated keychain"
 dir = "{{config_root}}/sak-desktop-shared"
 run = '''
 set -e
-program="$(cargo test --locked --lib --no-run --message-format=json | grep -o '"executable":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
+program="$(cargo test --locked --lib --no-run --features sign-in --message-format=json | grep -o '"executable":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
 [ -x "$program" ] || { echo "no program of the tests" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

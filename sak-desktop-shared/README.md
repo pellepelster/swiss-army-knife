@@ -14,7 +14,7 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 - `instances`: the SAK addresses of the sign-ins (`InstanceStore`).
 - `secrets`: the one way a secret is kept. `write_checked` writes it, reads it back and compares; `Secrets` does this
   for the keychain of the system (session tokens, the passwords of sakbackup) and undoes what it can not keep. The test
-  of a real keychain runs on request: `cargo test the_keychain_of_this_computer -- --ignored`.
+  of a real keychain runs on request: `cargo test --features sign-in the_keychain_of_this_computer -- --ignored`.
 - `i18n`: the language of the system and the texts of the window; its own texts are `desktop_shared` of
   texts.yml.
 - `desktop`: the desktop entry of linux.
@@ -50,11 +50,14 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   `checks.css`). `mise run desktop:ui` copies them to `ui/shared/` of each app,
   next to the theme in `ui/theme/`.
 
+`session`, `loopback`, `window`, `api`, `instances`, `address`, the keychain of `secrets` and the session of `cli`
+need the feature `sign-in`, which only sakbackup enables; `write_checked` of `secrets` is always there (DA-95).
 `commands`, `window` and the macro `ui_text_commands!` need the feature `tauri`, which is on by default; the other
 modules build without it.
 
 ## Working on it
 
-- `cargo test` runs its tests, `cargo test --no-default-features` the ones that need no tauri.
+- `cargo test --features sign-in` runs its tests, `cargo test --no-default-features --features sign-in` the ones
+  that need no tauri.
 - `ui/` is copied into `ui/shared/` of each app by `mise run desktop:ui`.
 - `locales/` is generated from `desktop_shared` of `i18n/texts.yml` (`mise run i18n:generate`).

@@ -5,7 +5,9 @@
 // the texts of locales/, generated from `desktop_shared` of i18n/texts.yml
 rust_i18n::i18n!("locales", fallback = "en");
 
+#[cfg(feature = "sign-in")]
 pub mod address;
+#[cfg(feature = "sign-in")]
 pub mod api;
 pub mod body;
 pub mod checks;
@@ -19,15 +21,18 @@ pub mod errors;
 pub mod exit;
 pub mod i18n;
 pub mod install;
+#[cfg(feature = "sign-in")]
 pub mod instances;
+#[cfg(feature = "sign-in")]
 pub mod loopback;
 pub mod process;
 pub mod response;
 pub mod secrets;
+#[cfg(feature = "sign-in")]
 pub mod session;
 pub mod sigstore;
 pub mod update;
-#[cfg(feature = "tauri")]
+#[cfg(all(feature = "tauri", feature = "sign-in"))]
 pub mod window;
 
 /// the version of SAK the app is built as (`VERSION` of the build, build.rs): the tag of a release
