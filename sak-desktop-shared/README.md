@@ -37,6 +37,7 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   DESKTOP-1), and the texts of what failed.
 - `exit`: the exit codes that both desktop apps have.
 - `process`: how the apps start other programs on windows, without a console window for each.
+- `body`: the body of an answer of a SAK instance, read up to a limit (SEC-61).
 - `command_tests`: the test that every `invoke` of the page of an app names a command of its `generate_handler!`
   with the arguments the command takes, and that every command that fails does so with an `ErrorResponse`; an app
   calls the macro `command_tests!` in its tests.

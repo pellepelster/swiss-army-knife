@@ -7,6 +7,7 @@ common:
     not_read: "%{path} konnte nicht gelesen werden: %{error}"
     started: "%{name} wird von root@%{host} gesichert…"
     restore_started: "%{name} wird auf root@%{host} aus %{path} wiederhergestellt…"
+    too_large: "Der Server hat mehr als %{max} TiB gesendet, mehr als auf das größte Daten-Volume passt. sakadmin hat das Backup abgebrochen."
     not_decrypted: "%{path} lässt sich mit dem Passwort der SAK-Instanz nicht entschlüsseln oder ist beschädigt oder unvollständig: %{error}"
   checks:
     container_runtime:

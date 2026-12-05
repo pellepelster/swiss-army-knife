@@ -92,7 +92,6 @@ the skipped paths up to the limit of the page and then a count.
 - the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
   `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go
-- the answers of the api are read without a limit of size (`api.rs`, see also `SEC-61`)
 
 ## Tests that are missing
 

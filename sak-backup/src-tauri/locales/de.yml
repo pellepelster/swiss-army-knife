@@ -32,7 +32,7 @@ common:
     restore_stopped: "Die Wiederherstellung wurde gestoppt. Einige Dateien sind vielleicht schon wiederhergestellt."
     delete_stopped: "Das Löschen des Snapshots wurde gestoppt. Er ist vielleicht schon gelöscht."
     not_in_place: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
-    locked: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
+    locked: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn dieses restic auf einem anderen Computer gestoppt wurde, geht seine Sperre 30 Minuten danach weg."
     expire_failed: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
     expire_cancelled: "Das Backup ist fertig, aber das Löschen der älteren Snapshots wurde abgebrochen. Einige sind vielleicht schon gelöscht."
   password:
@@ -68,6 +68,7 @@ cli:
   restored_in_place: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren."
   restored_in_place_partly: "Neuesten Snapshot von %{plan} dort wiederhergestellt, wo seine Dateien waren, aber %{count} Dateien konnten nicht geschrieben werden."
   restored_partly: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."
+  skipped_more: "Übersprungen: %{count} weitere Dateien."
   unknown_repository: "Du hast kein Repository %{name}."
   unknown_plan: "Du hast keinen Plan %{name}."
   not_signed_in: "Nicht angemeldet: Melde dich im Fenster von sakbackup an, oder setze SAK_BACKUP_ADDRESS und SAK_BACKUP_SESSION_TOKEN."

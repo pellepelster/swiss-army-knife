@@ -32,7 +32,7 @@ common:
     restore_stopped: "The restore was stopped. Some files may already have been restored."
     delete_stopped: "Deleting the snapshot was stopped. It may already be deleted."
     not_in_place: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
-    locked: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
+    locked: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped on another computer, its lock goes 30 minutes after it stopped."
     expire_failed: "The backup is done, but the older snapshots could not be deleted: %{error}"
     expire_cancelled: "The backup is done, but deleting the older snapshots was cancelled. Some may already be deleted."
   password:
@@ -68,6 +68,7 @@ cli:
   restored_in_place: "Restored the newest snapshot of %{plan} where its files were."
   restored_in_place_partly: "Restored the newest snapshot of %{plan} where its files were, but %{count} files could not be written."
   restored_partly: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
+  skipped_more: "Skipped: %{count} more files."
   unknown_repository: "You have no repository %{name}."
   unknown_plan: "You have no plan %{name}."
   not_signed_in: "Not signed in: sign in with the window of sakbackup, or set SAK_BACKUP_ADDRESS and SAK_BACKUP_SESSION_TOKEN."

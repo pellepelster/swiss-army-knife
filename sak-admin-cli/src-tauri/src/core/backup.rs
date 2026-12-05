@@ -11,12 +11,43 @@ use crate::core::sak_backend::{self, Command};
 use crate::core::ssh::{SshTarget, Stream, while_active};
 use rust_i18n::t;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// a backup whose server sends neither data nor a message for this long is stopped
 const STALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// the most bytes of a backup sakadmin writes to the disk (SEC-61): 16 TiB. A backup holds the data
+/// of the data volume only, compressed; the largest volume of hetzner has 10 TB (10 240 GB). The
+/// margin is for the headers of tar, zstd and age, which add less than 1% to data that does not
+/// compress. More than this is no backup of the server, its writing stops
+const MAX_BACKUP_BYTES: u64 = 16 << 40;
+// more than the largest volume and half of it again
+const _: () = assert!(MAX_BACKUP_BYTES > 10_240 * (1 << 30) * 3 / 2);
+
+/// a writer that takes at most `left` more bytes; one more is an error
+struct Limited<W> {
+    writer: W,
+    left: u64,
+}
+
+impl<W: Write> Write for Limited<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() as u64 > self.left {
+            return Err(std::io::Error::other(
+                t!("common.backup.too_large", max = MAX_BACKUP_BYTES >> 40).to_string(),
+            ));
+        }
+        let written = self.writer.write(bytes)?;
+        self.left -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.writer.flush()
+    }
+}
 
 /// what a backup ends with: its file and its size in bytes
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,7 +153,11 @@ pub fn backup(
     let result = (|| {
         let mut file = std::io::BufWriter::new(create_private_file(&partial)?);
         let recipient = key.recipient();
-        // no limit in all, a backup can be large; the check below is not part of it
+        let mut limited = Limited {
+            writer: &mut file,
+            left: MAX_BACKUP_BYTES,
+        };
+        // no limit of time in all, a backup can be large; the check below is not part of it
         while_active(STALL_TIMEOUT, |activity| {
             sak_backend::run(
                 runtime,
@@ -130,7 +165,7 @@ pub fn backup(
                 Command::Backup {
                     recipient: &recipient,
                 },
-                Stream::Out(&mut activity.watch(&mut file)),
+                Stream::Out(&mut activity.watch(&mut limited)),
                 &mut |line| {
                     activity.seen();
                     on_line(line);
@@ -263,7 +298,6 @@ mod tests {
     use super::*;
     use crate::core::keys::backup_key;
     use chrono::TimeZone;
-    use std::io::Write;
 
     fn key() -> BackupKey {
         backup_key("alpha", "a password of sixteen").unwrap()
@@ -333,6 +367,22 @@ mod tests {
         let other = backup_key("alpha", "another password here").unwrap();
         assert!(check(&path, &other).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_backup_larger_than_the_most_is_not_written_further() {
+        let mut written = Vec::new();
+        let mut limited = Limited {
+            writer: &mut written,
+            left: 10,
+        };
+        limited.write_all(b"0123456789").unwrap();
+        let error = limited.write_all(b"x").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            t!("common.backup.too_large", max = 16).to_string()
+        );
+        assert_eq!(written, b"0123456789");
     }
 
     #[test]

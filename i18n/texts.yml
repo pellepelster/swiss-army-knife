@@ -775,6 +775,9 @@ admin_cli:
       restore_started:
         en: "Restoring %{name} on root@%{host} from %{path}…"
         de: "%{name} wird auf root@%{host} aus %{path} wiederhergestellt…"
+      too_large:
+        en: "The server sent more than %{max} TiB, more than the largest data volume holds. sakadmin stopped the backup."
+        de: "Der Server hat mehr als %{max} TiB gesendet, mehr als auf das größte Daten-Volume passt. sakadmin hat das Backup abgebrochen."
       not_decrypted:
         en: "%{path} does not decrypt with the password of the SAK instance, or is damaged or not complete: %{error}"
         de: "%{path} lässt sich mit dem Passwort der SAK-Instanz nicht entschlüsseln oder ist beschädigt oder unvollständig: %{error}"
@@ -2376,10 +2379,11 @@ sak_backup:
       not_in_place:
         en: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
         de: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
-      # `restic unlock` without --remove-all leaves a lock that is in use
+      # after one `restic unlock` (DA-83): it removes the lock of a restic of this computer that no
+      # longer runs, one of another computer only when it is 30 minutes old
       locked:
-        en: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
-        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
+        en: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped on another computer, its lock goes 30 minutes after it stopped."
+        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn dieses restic auf einem anderen Computer gestoppt wurde, geht seine Sperre 30 Minuten danach weg."
       expire_failed:
         en: "The backup is done, but the older snapshots could not be deleted: %{error}"
         de: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
@@ -2722,6 +2726,8 @@ sak_backup:
     restored_partly:
       en: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
       de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."
+    # after the first 1000 files a restore skipped (core/restic.rs: Skipped)
+    skipped_more: { en: "Skipped: %{count} more files.", de: "Übersprungen: %{count} weitere Dateien." }
     unknown_repository: { en: "You have no repository %{name}.", de: "Du hast kein Repository %{name}." }
     unknown_plan: { en: "You have no plan %{name}.", de: "Du hast keinen Plan %{name}." }
     not_signed_in:
@@ -2757,6 +2763,14 @@ desktop_shared:
   # the checks at the start of a desktop app (checks.rs) and its update (update.rs), %{app} is its
   # name: sakadmin, sakbackup
   common:
+    # an answer of a SAK instance larger than the app reads (body.rs, api.rs, SEC-61)
+    body:
+      too_large:
+        en: "The answer is larger than %{max} KiB. The app reads no more than that."
+        de: "Die Antwort ist größer als %{max} KiB. Mehr liest die App nicht."
+      too_many_items:
+        en: "The list has more than %{max} items. The app reads no more than that."
+        de: "Die Liste hat mehr als %{max} Einträge. Mehr liest die App nicht."
     checks:
       not_finished: { en: "A check did not finish: %{error}", de: "Eine Prüfung wurde nicht abgeschlossen: %{error}" }
       splash_not_updated:

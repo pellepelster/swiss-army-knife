@@ -40,8 +40,3 @@ server only the user mode and the mail server.
 - `SEC-58` All four containers are uid 10000 on the host, without a user namespace: only the mounts keep caddy, the
   backend, vector and victorialogs apart, and an escape from vector or victorialogs (third party images) gets all
   data. Only the backend has a memory limit.
-- `SEC-61` The server sets how much a desktop app reads: `api::all` (`sak-desktop-shared/src/api.rs`) asks for pages
-  while a page has items and a `total` is not reached; the bodies of the api, of the sign-in and of the deployment
-  (`sak-admin-cli/.../core/config.rs`) are read whole; the backup stream (`core/backup.rs`) goes to the disk without a
-  limit. Only the timeouts limit them. `read_excludes` of sakbackup (`gui/commands.rs`) reads any path the window
-  gives (at most 64 KiB of it). Fix: a largest number of pages, limits of the bodies.

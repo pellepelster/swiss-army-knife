@@ -1,5 +1,8 @@
 # the texts of sak-desktop-shared in de, generated from i18n/texts.yml by sak-i18n (mise run i18n:generate), do not edit
 common:
+  body:
+    too_large: "Die Antwort ist größer als %{max} KiB. Mehr liest die App nicht."
+    too_many_items: "Die Liste hat mehr als %{max} Einträge. Mehr liest die App nicht."
   checks:
     not_finished: "Eine Prüfung wurde nicht abgeschlossen: %{error}"
     splash_not_updated: "Der Startbildschirm konnte nicht aktualisiert werden: %{error}"

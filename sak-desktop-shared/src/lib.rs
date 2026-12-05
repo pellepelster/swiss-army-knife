@@ -7,6 +7,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod address;
 pub mod api;
+pub mod body;
 pub mod checks;
 pub mod cli;
 pub mod command_tests;
