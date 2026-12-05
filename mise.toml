@@ -1,6 +1,6 @@
 [tools]
 # the jdk of the gradle toolchain
-java = "temurin-25.0.5+8.0.LTS"
+java = "temurin-25.0.5.1+2.0.LTS"
 # sak-frontend, called by the gradle build
 node = "26.13.1"
 # the python of the pipx tools, ansible-core needs 3.13 or newer
@@ -15,7 +15,7 @@ pipx = { version = "1.19.2", os = ["linux", "macos"] }
 # (admin-cli:install)
 rust = "1.100.1"
 # the docs site (site/), go for the hugo modules
-"hugo-extended" = "0.169.0"
+"hugo-extended" = "0.170.1"
 go = "1.27.4"
 # the rust tests
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
