@@ -18,6 +18,7 @@ import io.pelle.sak.auth.SESSION_AUTH
 import io.pelle.sak.auth.API_SIGNATURE_AUTH
 import io.pelle.sak.auth.apiSignatureSecurityScheme
 import io.pelle.sak.auth.sessionSecurityScheme
+import io.pelle.sak.backend.info.WELL_KNOWN_PATH
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,7 +35,8 @@ const val OPENAPI_PATH = "$SWAGGER_PATH/openapi.json"
 
 private val openApiJson = Json { explicitNulls = false }
 
-// the openapi document of the api of the apps, built from the descriptions of its routes
+// the openapi document of the api of the apps, built from the descriptions of its routes, with the
+// well-known path that tells where the api is (SERVER-6)
 @OptIn(ExperimentalKtorApi::class)
 fun apiDoc(application: Application): OpenApiDoc =
     OpenApiDoc(
@@ -42,10 +44,13 @@ fun apiDoc(application: Application): OpenApiDoc =
             OpenApiInfo(
                 title = "sak api",
                 version = API_VERSION.removePrefix("/"),
-                description = "The full api of the backend of sak: every route below $API_PATH_PREFIX$API_VERSION.",
+                description = "The full api of the backend of sak: every route below $API_PATH_PREFIX$API_VERSION, and $WELL_KNOWN_PATH, where a client finds it.",
             ),
     ) +
-        application.routingRoot.descendants().filter { it.toString().startsWith("$API_PATH_PREFIX$API_VERSION/") } +
+        application.routingRoot.descendants().filter {
+            val path = it.toString()
+            path.startsWith("$API_PATH_PREFIX$API_VERSION/") || path.startsWith("$WELL_KNOWN_PATH/")
+        } +
         mapOf(SESSION_AUTH to ReferenceOr.Value(sessionSecurityScheme), API_SIGNATURE_AUTH to ReferenceOr.Value(apiSignatureSecurityScheme))
 
 // the openapi document and swagger ui; the document is built on the first request, once every

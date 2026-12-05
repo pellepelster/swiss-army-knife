@@ -61,23 +61,24 @@ private val TEXTS =
         gone = R.string.error_changes_not_read,
     )
 
-// the lists of an app below /things, with the bodies of the todo lists
+// the lists of an app at the paths and with the bodies of the todo lists: the fake backend answers only
+// what the api has
 private class ThingListsApi(
     client: HttpClient,
     url: String,
     token: String?,
 ) : SakApi(client, url, token, "en", LoginRequest.Client.TODO_ANDROID),
     ListsApi<TodoListResponse> {
-    override suspend fun lists(): List<TodoListResponse> = all("$url/things/lists", TEXTS.notLoaded)
+    override suspend fun lists(): List<TodoListResponse> = all("$url/todo/lists", TEXTS.notLoaded)
 
-    suspend fun items(listId: Int): List<TodoItemResponse> = all("$url/things/lists/$listId/items", TEXTS.notLoaded)
+    suspend fun items(listId: Int): List<TodoItemResponse> = all("$url/todo/lists/$listId/items", TEXTS.notLoaded)
 
     suspend fun addItem(
         listId: Int,
         title: String,
     ): TodoItemResponse =
         client
-            .post("$url/things/items") {
+            .post("$url/todo/items") {
                 session()
                 contentType(ContentType.Application.Json)
                 setBody(TodoNewItemRequest(listId = listId, title = title))
@@ -89,7 +90,7 @@ private class ThingListsApi(
         icon: String?,
     ): TodoListResponse =
         client
-            .post("$url/things/lists") {
+            .post("$url/todo/lists") {
                 session()
                 contentType(ContentType.Application.Json)
                 setBody(TodoListRequest(name, shared, icon))
@@ -102,17 +103,17 @@ private class ThingListsApi(
         icon: String?,
     ): TodoListResponse =
         client
-            .put("$url/things/lists/$id") {
+            .put("$url/todo/lists/$id") {
                 session()
                 contentType(ContentType.Application.Json)
                 setBody(TodoListRequest(name, shared, icon))
             }.answer(TEXTS.notSaved)
 
     override suspend fun deleteList(id: Int) {
-        client.delete("$url/things/lists/$id") { session() }.answer<Unit>(TEXTS.notDeleted)
+        client.delete("$url/todo/lists/$id") { session() }.answer<Unit>(TEXTS.notDeleted)
     }
 
-    override fun changes(opened: suspend () -> Unit): Flow<Int> = listChanges("$url/things/changes", opened)
+    override fun changes(opened: suspend () -> Unit): Flow<Int> = listChanges("$url/todo/changes", opened)
 }
 
 private data class ThingListsScreen(
@@ -216,9 +217,9 @@ class ListsModelTest {
 
     private val backend =
         FakeBackend().apply {
-            answers["GET /things/lists"] = HttpStatusCode.OK to page(list(1, "Home"), list(2, "Party", shared = true, mine = false))
-            answers["GET /things/lists/1/items"] = HttpStatusCode.OK to page()
-            answers["GET /things/lists/2/items"] = HttpStatusCode.OK to page()
+            answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(1, "Home"), list(2, "Party", shared = true, mine = false))
+            answers["GET /todo/lists/1/items"] = HttpStatusCode.OK to page()
+            answers["GET /todo/lists/2/items"] = HttpStatusCode.OK to page()
         }
 
     private fun list(
@@ -247,8 +248,8 @@ class ListsModelTest {
             model.newList()
             assertEquals(ListFields(), model.lists().settings)
             model.editSettings("Garden", shared = true, icon = "🌻")
-            backend.answers["POST /things/lists"] = HttpStatusCode.Created to list(3, "Garden", shared = true)
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page(list(3, "Garden", shared = true), list(1, "Home"))
+            backend.answers["POST /todo/lists"] = HttpStatusCode.Created to list(3, "Garden", shared = true)
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(3, "Garden", shared = true), list(1, "Home"))
             model.saveSettings()
             assertTrue(model.lists().settings!!.busy)
             assertEquals(1, model.saving)
@@ -257,7 +258,7 @@ class ListsModelTest {
             model.saveSettings()
             assertEquals(1, model.saving)
             advanceUntilIdle()
-            assertTrue(backend.requests.contains("""POST /things/lists {"name":"Garden","shared":true,"icon":"🌻"}"""))
+            assertTrue(backend.requests.contains("""POST /todo/lists {"name":"Garden","shared":true,"icon":"🌻"}"""))
             assertNull(model.lists().settings)
             assertEquals(3, model.lists().open)
             assertEquals(3, store.load().openList)
@@ -290,10 +291,10 @@ class ListsModelTest {
             model.editSettings("Feast", shared = false, icon = "🎉")
             assertTrue(model.lists().settings!!.shared)
             assertEquals("Party", model.lists().settings!!.name)
-            backend.answers["PUT /things/lists/2"] = HttpStatusCode.OK to list(2, "Party", shared = true, mine = false)
+            backend.answers["PUT /todo/lists/2"] = HttpStatusCode.OK to list(2, "Party", shared = true, mine = false)
             model.saveSettings()
             advanceUntilIdle()
-            assertTrue(backend.requests.contains("""PUT /things/lists/2 {"name":"Party","shared":true,"icon":"🎉"}"""))
+            assertTrue(backend.requests.contains("""PUT /todo/lists/2 {"name":"Party","shared":true,"icon":"🎉"}"""))
             assertNull(model.lists().settings)
             // only its owner deletes it
             model.openSettings(2)
@@ -308,19 +309,19 @@ class ListsModelTest {
         runTest {
             val model = signedIn()
             advanceUntilIdle()
-            backend.answers["POST /things/lists"] = HttpStatusCode.Conflict to refused("A list of this name exists.")
+            backend.answers["POST /todo/lists"] = HttpStatusCode.Conflict to refused("A list of this name exists.")
             model.newList()
             model.editSettings(" Party ", shared = true, icon = null)
             model.saveSettings()
             advanceUntilIdle()
-            assertTrue(backend.requests.contains("""POST /things/lists {"name":"Party","shared":true}"""))
+            assertTrue(backend.requests.contains("""POST /todo/lists {"name":"Party","shared":true}"""))
             assertEquals(ListFields(name = " Party ", shared = true, error = UiText.Plain("A list of this name exists.")), model.lists().settings)
             model.back()
             assertNull(model.lists().settings)
 
             model.openSettings(1)
             model.editSettings("Party", shared = false, icon = null)
-            backend.answers["PUT /things/lists/1"] = HttpStatusCode.Conflict to refused("A list of this name exists.")
+            backend.answers["PUT /todo/lists/1"] = HttpStatusCode.Conflict to refused("A list of this name exists.")
             model.saveSettings()
             advanceUntilIdle()
             val settings = model.lists().settings!!
@@ -328,7 +329,7 @@ class ListsModelTest {
             assertEquals("A list of this name exists.", settings.error.english())
             assertEquals("Party", settings.name)
 
-            backend.answers["PUT /things/lists/1"] = HttpStatusCode.NotFound to ""
+            backend.answers["PUT /todo/lists/1"] = HttpStatusCode.NotFound to ""
             model.saveSettings()
             advanceUntilIdle()
             assertNull(model.lists().settings)
@@ -343,8 +344,8 @@ class ListsModelTest {
             advanceUntilIdle()
             assertEquals(1, model.lists().open)
             model.openSettings(1)
-            backend.answers["DELETE /things/lists/1"] = HttpStatusCode.NoContent to ""
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
+            backend.answers["DELETE /todo/lists/1"] = HttpStatusCode.NoContent to ""
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
             model.deleteList()
             assertTrue(model.lists().settings!!.busy)
             advanceUntilIdle()
@@ -359,27 +360,27 @@ class ListsModelTest {
         runTest {
             val model = signedIn()
             advanceUntilIdle()
-            backend.answers["DELETE /things/lists/1"] = HttpStatusCode.InternalServerError to ""
+            backend.answers["DELETE /todo/lists/1"] = HttpStatusCode.InternalServerError to ""
             model.deleteList(1)
             advanceUntilIdle()
             assertEquals("The user could not be loaded.", model.lists().error.english())
             assertEquals(listOf(1, 2), model.lists().lists.map { it.id })
 
-            backend.answers["DELETE /things/lists/1"] = HttpStatusCode.NoContent to ""
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
+            backend.answers["DELETE /todo/lists/1"] = HttpStatusCode.NoContent to ""
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
             model.deleteList(1)
             advanceUntilIdle()
             assertEquals(listOf(2), model.lists().lists.map { it.id })
 
             // the last own list goes too (LIST-1), the home is empty then
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page(list(3, "Last"))
-            backend.answers["DELETE /things/lists/3"] = HttpStatusCode.NoContent to ""
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(3, "Last"))
+            backend.answers["DELETE /todo/lists/3"] = HttpStatusCode.NoContent to ""
             model.refresh()
             advanceUntilIdle()
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page()
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page()
             model.deleteList(3)
             advanceUntilIdle()
-            assertTrue(backend.requests.contains("DELETE /things/lists/3"))
+            assertTrue(backend.requests.contains("DELETE /todo/lists/3"))
             assertTrue(model.lists().lists.isEmpty())
         }
 
@@ -404,7 +405,7 @@ class ListsModelTest {
     @Test
     fun `the list open last opens on the start, one that went leads to the home, also on the next start`() =
         runTest {
-            backend.answers["GET /things/lists/1/items"] = HttpStatusCode.OK to page(item(10, 1, "Door"))
+            backend.answers["GET /todo/lists/1/items"] = HttpStatusCode.OK to page(item(10, 1, "Door"))
             val gone = store(openList = 3)
             signedIn(gone).also { advanceUntilIdle() }.let { model ->
                 assertNull(model.lists().open)
@@ -417,7 +418,7 @@ class ListsModelTest {
             advanceUntilIdle()
             assertEquals(1, model.lists().open)
             assertEquals(listOf("Door"), model.lists().entries)
-            backend.answers["GET /things/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
+            backend.answers["GET /todo/lists"] = HttpStatusCode.OK to page(list(2, "Party", shared = true, mine = false))
             model.refresh()
             assertTrue(model.lists().loading)
             advanceUntilIdle()
@@ -426,7 +427,7 @@ class ListsModelTest {
             assertNull(store.load().openList)
 
             // a failed load shows why
-            backend.answers["GET /things/lists"] = HttpStatusCode.InternalServerError to ""
+            backend.answers["GET /todo/lists"] = HttpStatusCode.InternalServerError to ""
             model.refresh()
             advanceUntilIdle()
             assertFalse(model.lists().loading)
@@ -451,25 +452,25 @@ class ListsModelTest {
     @Test
     fun `an entry added clears its field and loads, a refused one keeps it, one added while another list opens changes nothing there`() =
         runTest {
-            backend.answers["POST /things/items"] = HttpStatusCode.Created to item(11, 1, "Fence")
+            backend.answers["POST /todo/items"] = HttpStatusCode.Created to item(11, 1, "Fence")
             val model = signedIn(store(openList = 1))
             advanceUntilIdle()
             model.type("  ")
             model.add()
             assertFalse(model.lists().adding)
             model.type("Fence")
-            backend.answers["GET /things/lists/1/items"] = HttpStatusCode.OK to page(item(11, 1, "Fence"))
+            backend.answers["GET /todo/lists/1/items"] = HttpStatusCode.OK to page(item(11, 1, "Fence"))
             model.add()
             assertTrue(model.lists().adding)
             // one at a time
             model.add()
             advanceUntilIdle()
-            assertEquals(1, backend.requests.count { it.startsWith("POST /things/items") })
+            assertEquals(1, backend.requests.count { it.startsWith("POST /todo/items") })
             assertEquals("", model.lists().typed)
             assertFalse(model.lists().adding)
             assertEquals(listOf("Fence"), model.lists().entries)
 
-            backend.answers["POST /things/items"] = HttpStatusCode.BadRequest to refused("Refused.")
+            backend.answers["POST /todo/items"] = HttpStatusCode.BadRequest to refused("Refused.")
             model.type("Gate")
             model.add()
             advanceUntilIdle()
@@ -490,18 +491,18 @@ class ListsModelTest {
     @Test
     fun `while the app is seen a change of the list open loads it again, of another list not, the home on any`() =
         runTest {
-            backend.answers["GET /things/changes"] = HttpStatusCode.OK to ": listening\n\n${changed(2)}${changed(1)}"
+            backend.answers["GET /todo/changes"] = HttpStatusCode.OK to ": listening\n\n${changed(2)}${changed(1)}"
             val model = signedIn(store(openList = 1))
             advanceUntilIdle()
-            val loads = { backend.requests.count { it == "GET /things/lists/1/items" } }
+            val loads = { backend.requests.count { it == "GET /todo/lists/1/items" } }
             assertEquals(1, loads())
-            assertTrue(backend.requests.none { it == "GET /things/changes" })
+            assertTrue(backend.requests.none { it == "GET /todo/changes" })
 
             model.foreground()
             advanceTimeBy(ChangeStream.RETRY_DELAY_MS / 2)
             runCurrent()
             assertEquals(2, loads())
-            assertEquals("t", backend.tokens["/things/changes"])
+            assertEquals("t", backend.tokens["/todo/changes"])
 
             // the stream ended; the next one loads for what it may have missed and for its change, the
             // second load replaces the first
@@ -511,24 +512,24 @@ class ListsModelTest {
 
             model.background()
             advanceUntilIdle()
-            assertEquals(2, backend.requests.count { it == "GET /things/changes" })
+            assertEquals(2, backend.requests.count { it == "GET /todo/changes" })
 
             model.back()
             advanceUntilIdle()
-            val homes = backend.requests.count { it == "GET /things/lists" }
-            backend.answers["GET /things/changes"] = HttpStatusCode.OK to changed(7)
+            val homes = backend.requests.count { it == "GET /todo/lists" }
+            backend.answers["GET /todo/changes"] = HttpStatusCode.OK to changed(7)
             model.foreground()
             advanceTimeBy(ChangeStream.RETRY_DELAY_MS / 2)
             runCurrent()
             model.background()
             // once for what the stream missed while the app was not seen, once for the change of list 7
-            assertEquals(homes + 2, backend.requests.count { it == "GET /things/lists" })
+            assertEquals(homes + 2, backend.requests.count { it == "GET /todo/lists" })
         }
 
     @Test
     fun `a stream the backend refuses with 401 ends the session`() =
         runTest {
-            backend.answers["GET /things/changes"] = HttpStatusCode.Unauthorized to ""
+            backend.answers["GET /todo/changes"] = HttpStatusCode.Unauthorized to ""
             val model = signedIn()
             advanceUntilIdle()
             model.foreground()

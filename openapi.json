@@ -3,7 +3,7 @@
     "info": {
         "title": "sak api",
         "version": "v1",
-        "description": "The full api of the backend of sak: every route below /api/v1."
+        "description": "The full api of the backend of sak: every route below /api/v1, and /.well-known/sak.json, where a client finds it."
     },
     "paths": {
         "/api/v1/info": {
@@ -5815,6 +5815,27 @@
                     }
                 ]
             }
+        },
+        "/.well-known/sak.json": {
+            "get": {
+                "tags": [
+                    "info"
+                ],
+                "summary": "Where the api of the deployment is",
+                "description": "At the SAK address and at the api address, outside the api: the address of the api, the SAK address and the name of the deployment. A client that knows only the SAK address finds the api here. Needs no session; a client may keep the answer for 3600 seconds.",
+                "responses": {
+                    "200": {
+                        "description": "The address of the api, the SAK address and the name of the deployment",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WellKnownResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -8141,6 +8162,26 @@
                             "string",
                             "null"
                         ]
+                    }
+                }
+            },
+            "WellKnownResponse": {
+                "type": "object",
+                "title": "WellKnownResponse",
+                "required": [
+                    "api",
+                    "sak",
+                    "name"
+                ],
+                "properties": {
+                    "api": {
+                        "type": "string"
+                    },
+                    "sak": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
                     }
                 }
             }
