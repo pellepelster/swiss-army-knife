@@ -1148,7 +1148,7 @@ describe('Grocery', () => {
     await flushItems(1, [{ ...item(2, 'Garlic', null), amount: 3, unit: 'clove' }]);
   });
 
-  const robotLabel = 'Add items from a photo, read by AI at OpenRouter';
+  const robotLabel = 'Add items from a photo, recognized by AI at OpenRouter';
 
   it('the robot reads items in a photo only with the AI features turned on (GROCERY-16)', async () => {
     await load([defaultList], []);
@@ -1227,7 +1227,7 @@ describe('Grocery', () => {
 
     const request = await discoverPhoto();
     expect(page().querySelector('[data-testid=discover-reading]')?.textContent?.trim()).toBe(
-      'Reading the photo…',
+      'Recognizing the photo…',
     );
     expect(robot.disabled).toBe(true);
     request.flush({

@@ -1979,7 +1979,7 @@ class SakAppsTest {
                     it.string("value") shouldBe "false"
                     it.string("available") shouldBe "false"
                     it.string("unavailableReason") shouldBe "No AI is set up for this SAK instance."
-                    it.string("description") shouldBe "Uses an external AI to discover the text in a photo or recording you choose."
+                    it.string("description") shouldBe "Uses an external AI to recognize the text in a photo or recording you choose."
                 }
                 put(port, "/api/v1/user/settings/notes", """{"ai":true}""", user).let {
                     it.statusCode() shouldBe 409
@@ -2353,9 +2353,9 @@ class SakAppsTest {
             links.map { it.allRecipients.single().toString() }.sorted() shouldBe listOf("anna@example.org", "second@example.org")
             links.forEach {
                 val lines = GreenMailUtil.getBody(it).lines().map { line -> line.trim() }
-                lines shouldContain "Grocery lists: $FRONTEND_URL/grocery/download/app"
-                lines shouldContain "Notes: $FRONTEND_URL/notes/download/app"
-                lines shouldContain "Todo lists: $FRONTEND_URL/todo/download/app"
+                lines shouldContain "SAK Grocery List: $FRONTEND_URL/grocery/download/app"
+                lines shouldContain "SAK Notes: $FRONTEND_URL/notes/download/app"
+                lines shouldContain "SAK Todo: $FRONTEND_URL/todo/download/app"
             }
         }
     }

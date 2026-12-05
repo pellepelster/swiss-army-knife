@@ -12,7 +12,7 @@
     <string name="notes_card_labels">Labels</string>
     <string name="notes_card_labels_full">Eine Notiz hat höchstens %1$s Labels.</string>
     <string name="notes_card_discover">Text erkennen</string>
-    <string name="notes_card_photo_discover">Text in Foto %1$s erkennen</string>
+    <string name="notes_card_photo_discover">Text auf Foto %1$s erkennen</string>
     <string name="notes_card_recording_discover">Text in Aufnahme %1$s erkennen</string>
     <string name="notes_colors_yellow">gelb</string>
     <string name="notes_colors_pink">rosa</string>

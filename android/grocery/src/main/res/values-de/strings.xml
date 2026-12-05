@@ -39,7 +39,7 @@
     <string name="grocery_quantity_units_bunch">Bund</string>
     <string name="grocery_quantity_units_piece">Stück</string>
     <string name="grocery_discover_label">Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)</string>
-    <string name="grocery_discover_reading">Foto wird gelesen…</string>
+    <string name="grocery_discover_reading">Foto wird erkannt…</string>
     <string name="grocery_discover_title">Artikel auf dem Foto</string>
     <string name="grocery_discover_hint">Korrigiere die Artikel und lass die weg, die du nicht kaufen willst.</string>
     <string name="grocery_discover_none">Auf dem Foto wurden keine Artikel erkannt.</string>

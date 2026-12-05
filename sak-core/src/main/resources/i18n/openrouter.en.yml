@@ -2,16 +2,16 @@
 settings:
   enabled:
     label: "AI features"
-    description: "Lets the apps send data to AI providers, for example a photo or a recording to discover its text. Providers that store the data or train with it are not used."
+    description: "Lets the apps send data to AI providers, for example a photo or a recording to recognize its text. Providers that store the data or train with it are not used."
   api_key:
     label: "API key"
     description: "The key of the OpenRouter account to use for AI features."
   vision_model:
     label: "Vision model"
-    description: "The model that transcribes text in photos."
+    description: "The model that recognizes text in photos."
   speech_model:
     label: "Speech model"
-    description: "The model that transcribes recordings."
+    description: "The model that recognizes the text of recordings."
   label: "AI"
   description: "Configure all AI features"
 key_refused: "OpenRouter does not accept the API key."

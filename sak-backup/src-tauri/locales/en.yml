@@ -203,7 +203,7 @@ ui:
     restore_failed: "The restore failed: %{error}"
     restore_title: "Restore of %{name} from %{repository}"
     restore_skipped: "%{count} files could not be written, the others are restored:"
-    no_snapshot: "There is no snapshot to restore yet: run the backup plan first."
+    no_snapshot: "There is no snapshot to restore yet: run the plan first."
     run_cancel: "Cancel"
     run_back: "Back"
     run_initializing: "Creating the repository…"

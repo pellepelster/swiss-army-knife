@@ -13,7 +13,7 @@ card:
   labels_full: "Eine Notiz hat höchstens %{max} Labels."
   discover: "Text erkennen"
   photo:
-    discover: "Text in Foto %{number} erkennen"
+    discover: "Text auf Foto %{number} erkennen"
   recording:
     discover: "Text in Aufnahme %{number} erkennen"
 colors:

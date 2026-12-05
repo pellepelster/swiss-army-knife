@@ -192,10 +192,10 @@ backend:
       en: "A recording must be at most %{max} minutes long."
       de: "Eine Aufnahme darf höchstens %{max} Minuten lang sein."
     too_many_discoveries:
-      en: "Too many texts were read, please try again later."
+      en: "Too much text was recognized, please try again later."
       de: "Es wurde zu oft Text erkannt, bitte versuche es später erneut."
     not_discoverable:
-      en: "Text is only discovered in images and recordings."
+      en: "Text is only recognized in images and recordings."
       de: "Text wird nur in Bildern und Aufnahmen erkannt."
     no_api_key:
       en: "No OpenRouter API key is set in the settings."
@@ -204,7 +204,7 @@ backend:
       en: "The AI is turned off for this app in your settings."
       de: "Die KI ist für diese App in deinen Einstellungen ausgeschaltet."
     discovery_failed:
-      en: "The text could not be discovered, please try again later."
+      en: "The text could not be recognized, please try again later."
       de: "Der Text konnte nicht erkannt werden, bitte versuche es später erneut."
   labels:
     invalid_name:
@@ -216,7 +216,7 @@ backend:
       enabled:
         label: { en: "AI features", de: "KI-Funktionen" }
         description:
-          en: "Lets the apps send data to AI providers, for example a photo or a recording to discover its text. Providers that store the data or train with it are not used."
+          en: "Lets the apps send data to AI providers, for example a photo or a recording to recognize its text. Providers that store the data or train with it are not used."
           de: "Lässt die Apps Daten an KI-Anbieter senden, zum Beispiel ein Foto oder eine Aufnahme, um ihren Text zu erkennen. Anbieter, die die Daten speichern oder damit trainieren, werden nicht genutzt."
       api_key:
         label: { en: "API key", de: "API-Schlüssel" }
@@ -225,10 +225,10 @@ backend:
           de: "Der Schlüssel des OpenRouter-Kontos für die KI-Funktionen."
       vision_model:
         label: { en: "Vision model", de: "Bildmodell" }
-        description: { en: "The model that transcribes text in photos.", de: "Das Modell, das Text in Fotos erkennt." }
+        description: { en: "The model that recognizes text in photos.", de: "Das Modell, das Text auf Fotos erkennt." }
       speech_model:
         label: { en: "Speech model", de: "Sprachmodell" }
-        description: { en: "The model that transcribes recordings.", de: "Das Modell, das Aufnahmen in Text umwandelt." }
+        description: { en: "The model that recognizes the text of recordings.", de: "Das Modell, das den Text von Aufnahmen erkennt." }
       label: { en: "AI", de: "KI" }
       description: { en: "Configure all AI features", de: "Alle KI-Funktionen einrichten" }
     key_refused: { en: "OpenRouter does not accept the API key.", de: "OpenRouter nimmt den API-Schlüssel nicht an." }
@@ -1598,9 +1598,9 @@ grocery:
     # the items the AI reads in a photo, confirmed before they are added (GROCERY-16)
     discover:
       label:
-        en: "Add items from a photo, read by AI at OpenRouter"
+        en: "Add items from a photo, recognized by AI at OpenRouter"
         de: "Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)"
-      reading: { en: "Reading the photo…", de: "Foto wird gelesen…" }
+      reading: { en: "Recognizing the photo…", de: "Foto wird erkannt…" }
       title: { en: "Items in the photo", de: "Artikel auf dem Foto" }
       hint:
         en: "Correct the items and leave out the ones not to buy."
@@ -1667,16 +1667,16 @@ grocery:
       en: "There is no such photo, or you cannot see it."
       de: "Dieses Foto gibt es nicht, oder du kannst es nicht sehen."
     too_many_discoveries:
-      en: "Too many photos were read, please try again later."
-      de: "Es wurden zu viele Fotos gelesen, bitte versuche es später erneut."
+      en: "Too many photos were recognized, please try again later."
+      de: "Es wurden zu viele Fotos erkannt, bitte versuche es später erneut."
     discovery_failed:
-      en: "The items in the photo could not be discovered, please try again later."
+      en: "The items in the photo could not be recognized, please try again later."
       de: "Die Artikel auf dem Foto konnten nicht erkannt werden, bitte versuche es später erneut."
     settings:
       ai:
         label: { en: "Use AI", de: "KI verwenden" }
         description:
-          en: "Uses an external AI to discover the items in a photo of a recipe or shopping list you choose."
+          en: "Uses an external AI to recognize the items in a photo of a recipe or shopping list you choose."
           de: "Erkennt mit einer externen KI die Artikel auf einem Foto eines Rezepts oder Einkaufszettels, das du auswählst."
       label: { en: "Grocery", de: "Einkaufslisten" }
   web:
@@ -1979,7 +1979,7 @@ notes:
       ai:
         label: { en: "Use AI", de: "KI verwenden" }
         description:
-          en: "Uses an external AI to discover the text in a photo or recording you choose."
+          en: "Uses an external AI to recognize the text in a photo or recording you choose."
           de: "Erkennt mit einer externen KI den Text auf einem Foto oder in einer Aufnahme, die du auswählst."
       label: { en: "Notes", de: "Notizen" }
   common:
@@ -1995,11 +1995,11 @@ notes:
       color: { en: "Color", de: "Farbe" }
       labels: { en: "Labels", de: "Labels" }
       labels_full: { en: "A note has at most %{max} labels.", de: "Eine Notiz hat höchstens %{max} Labels." }
-      discover: { en: "Discover the text", de: "Text erkennen" }
+      discover: { en: "Recognize the text", de: "Text erkennen" }
       photo:
-        discover: { en: "Discover the text in photo %{number}", de: "Text in Foto %{number} erkennen" }
+        discover: { en: "Recognize the text in photo %{number}", de: "Text auf Foto %{number} erkennen" }
       recording:
-        discover: { en: "Discover the text in recording %{number}", de: "Text in Aufnahme %{number} erkennen" }
+        discover: { en: "Recognize the text in recording %{number}", de: "Text in Aufnahme %{number} erkennen" }
     colors:
       yellow: { en: "yellow", de: "gelb" }
       pink: { en: "pink", de: "rosa" }
@@ -2016,7 +2016,7 @@ notes:
         en: "The recording could not be stored."
         de: "Die Aufnahme konnte nicht gespeichert werden."
       no_text_in_recording: { en: "There is no text in the recording.", de: "In der Aufnahme wurde kein Text erkannt." }
-      not_discovered: { en: "The text could not be discovered.", de: "Der Text konnte nicht erkannt werden." }
+      not_discovered: { en: "The text could not be recognized.", de: "Der Text konnte nicht erkannt werden." }
       not_created: { en: "The note could not be created.", de: "Die Notiz konnte nicht erstellt werden." }
       no_text_in_photo: { en: "There is no text in the photo.", de: "Auf dem Foto wurde kein Text erkannt." }
     stop_recording: { en: "Stop recording", de: "Aufnahme beenden" }
@@ -2101,7 +2101,7 @@ notes:
       en: "No AI is set up for this SAK instance."
       de: "Für diese SAK-Instanz ist keine KI eingerichtet."
     discover_turn_on:
-      en: "Turn on the AI in your settings to discover the text with the robot."
+      en: "Turn on the AI in your settings to recognize the text with the robot."
       de: "Schalte die KI in deinen Einstellungen ein, um den Text mit dem Roboter zu erkennen."
     delete_note: { en: "Delete note", de: "Notiz löschen" }
     note_menu: { en: "Menu of the note", de: "Menü der Notiz" }
@@ -2587,7 +2587,7 @@ sak_backup:
       restore_skipped:
         en: "%{count} files could not be written, the others are restored:"
         de: "%{count} Dateien konnten nicht geschrieben werden, die anderen sind wiederhergestellt:"
-      no_snapshot: { en: "There is no snapshot to restore yet: run the backup plan first.", de: "Es gibt noch keinen Snapshot zum Wiederherstellen: Führe zuerst den Backup-Plan aus." }
+      no_snapshot: { en: "There is no snapshot to restore yet: run the plan first.", de: "Es gibt noch keinen Snapshot zum Wiederherstellen: Führe zuerst den Plan aus." }
       run_cancel: { en: "Cancel", de: "Abbrechen" }
       run_back: { en: "Back", de: "Zurück" }
       run_initializing: { en: "Creating the repository…", de: "Das Repository wird erstellt…" }

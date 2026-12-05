@@ -8,10 +8,10 @@ settings:
     description: "Der Schlüssel des OpenRouter-Kontos für die KI-Funktionen."
   vision_model:
     label: "Bildmodell"
-    description: "Das Modell, das Text in Fotos erkennt."
+    description: "Das Modell, das Text auf Fotos erkennt."
   speech_model:
     label: "Sprachmodell"
-    description: "Das Modell, das Aufnahmen in Text umwandelt."
+    description: "Das Modell, das den Text von Aufnahmen erkennt."
   label: "KI"
   description: "Alle KI-Funktionen einrichten"
 key_refused: "OpenRouter nimmt den API-Schlüssel nicht an."

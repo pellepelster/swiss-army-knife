@@ -203,7 +203,7 @@ ui:
     restore_failed: "Die Wiederherstellung ist fehlgeschlagen: %{error}"
     restore_title: "Wiederherstellung von %{name} aus %{repository}"
     restore_skipped: "%{count} Dateien konnten nicht geschrieben werden, die anderen sind wiederhergestellt:"
-    no_snapshot: "Es gibt noch keinen Snapshot zum Wiederherstellen: Führe zuerst den Backup-Plan aus."
+    no_snapshot: "Es gibt noch keinen Snapshot zum Wiederherstellen: Führe zuerst den Plan aus."
     run_cancel: "Abbrechen"
     run_back: "Zurück"
     run_initializing: "Das Repository wird erstellt…"

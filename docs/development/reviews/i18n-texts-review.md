@@ -13,7 +13,7 @@ weight: 13
 parts of the other findings and the fixed rows of the table are deleted. The file says "cannot" everywhere now. The
 glossary has the short names of the apps inside SAK and the full names outside since `85c5ef96`. None of the
 decisions this review asks for is in the glossary yet. Since then: `TX-10`, `TX-17`, `TX-18` and the table of the
-wording are fixed. Its row `admin_cli.common.smtp.failed` is withdrawn: the text is for what the mail server offers
+wording are fixed, then `TX-16`. Its row `admin_cli.common.smtp.failed` is withdrawn: the text is for what the mail server offers
 and the settings do not fit (e.g. no STARTTLS), not for an error it answers.
 
 Scope: the 1502 texts of [i18n/texts.yml](../../../i18n/texts.yml), in English and German, against the header of the
@@ -67,17 +67,6 @@ Fix: decide whether "backup" or "run" is the word for a run in sakbackup, and ad
 German has three forms: `web.settings.forbidden_see` and `forbidden_change` "Mit deiner Rolle kannst du …", the other
 twelve "… darfst du …", `backend.api.forbidden` "Deine Rolle erlaubt das nicht." Fix: one form.
 `status.web.forbidden_see` "see the health" / "den Zustand" → "see the health checks".
-
-### `TX-16` Recognizing the text of a photo or a recording
-
-The English has three verbs for one action: "discover" (`backend.files.not_discoverable`, `discovery_failed`,
-`notes.common.card.discover`, `notes.common.errors.not_discovered`, `grocery.backend.discovery_failed`,
-`notes.android.discover_turn_on`, `backend.openrouter.settings.enabled.description`, the descriptions of the settings
-`ai`), "read" (`backend.files.too_many_discoveries`, `grocery.backend.too_many_discoveries`,
-`grocery.common.discover.reading`, `.label`) and "transcribe" (the descriptions of the models). The German says
-"erkennen". "Discover" is the name of the feature in the code. Fix: "recognize" in all English texts. German: "auf dem
-Foto", not "in Foto" (`notes.common.card.photo.discover`,
-`backend.openrouter.settings.vision_model.description`).
 
 ### `TX-19` Quotes, spelling and case
 

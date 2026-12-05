@@ -38,8 +38,8 @@
     <string name="grocery_quantity_units_can">can</string>
     <string name="grocery_quantity_units_bunch">bunch</string>
     <string name="grocery_quantity_units_piece">piece</string>
-    <string name="grocery_discover_label">Add items from a photo, read by AI at OpenRouter</string>
-    <string name="grocery_discover_reading">Reading the photo…</string>
+    <string name="grocery_discover_label">Add items from a photo, recognized by AI at OpenRouter</string>
+    <string name="grocery_discover_reading">Recognizing the photo…</string>
     <string name="grocery_discover_title">Items in the photo</string>
     <string name="grocery_discover_hint">Correct the items and leave out the ones not to buy.</string>
     <string name="grocery_discover_none">No items were found in the photo.</string>

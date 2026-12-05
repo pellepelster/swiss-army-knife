@@ -286,7 +286,7 @@ export const TEXTS = {
     },
     discover: {
       label: 'Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)',
-      reading: 'Foto wird gelesen…',
+      reading: 'Foto wird erkannt…',
       title: 'Artikel auf dem Foto',
       hint: 'Korrigiere die Artikel und lass die weg, die du nicht kaufen willst.',
       none: 'Auf dem Foto wurden keine Artikel erkannt.',
@@ -498,7 +498,7 @@ export const TEXTS = {
       labels_full: 'Eine Notiz hat höchstens %{max} Labels.',
       discover: 'Text erkennen',
       photo: {
-        discover: 'Text in Foto %{number} erkennen',
+        discover: 'Text auf Foto %{number} erkennen',
         alt: 'Foto %{number} von Notiz %{note}',
         remove: 'Foto %{number} aus der Notiz entfernen',
       },

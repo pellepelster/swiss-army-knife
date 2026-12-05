@@ -42,8 +42,8 @@ quantity:
     bunch: "bunch"
     piece: "piece"
 discover:
-  label: "Add items from a photo, read by AI at OpenRouter"
-  reading: "Reading the photo…"
+  label: "Add items from a photo, recognized by AI at OpenRouter"
+  reading: "Recognizing the photo…"
   title: "Items in the photo"
   hint: "Correct the items and leave out the ones not to buy."
   none: "No items were found in the photo."
@@ -86,10 +86,10 @@ invalid_category_order: "The order must name every category of the list exactly 
 list_exists: "A list with this name already exists."
 unknown_list: "There is no such list, or you cannot see it."
 not_a_photo: "There is no such photo, or you cannot see it."
-too_many_discoveries: "Too many photos were read, please try again later."
-discovery_failed: "The items in the photo could not be discovered, please try again later."
+too_many_discoveries: "Too many photos were recognized, please try again later."
+discovery_failed: "The items in the photo could not be recognized, please try again later."
 settings:
   ai:
     label: "Use AI"
-    description: "Uses an external AI to discover the items in a photo of a recipe or shopping list you choose."
+    description: "Uses an external AI to recognize the items in a photo of a recipe or shopping list you choose."
   label: "Grocery"
