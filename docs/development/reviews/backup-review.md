@@ -101,5 +101,3 @@ By risk; each names what to assert and where.
 1. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
 2. the command line when it fails: an ambiguous snapshot, no restic (restic is also looked for in `/usr/bin`, so a
    test needs a machine without it) (sakbackup e2e)
-3. the window of sakbackup (`SakbackupWindowTest`): the password dialogs of a restore and of the snapshots; the
-   messages of the confirmations of a restore and a delete, and that a cancel there stops the action

@@ -1228,4 +1228,255 @@ class SakbackupWindowTest {
             }
         }
     }
+
+    // rust answers `answers` (javascript, by the command) instead of the fixtures; each call, also one
+    // that fails, is in window.__sakInvoked with its arguments
+    private fun com.microsoft.playwright.BrowserContext.recording(answers: String) =
+        addInitScript(
+            """
+            (() => {
+              const { invoke, Channel } = window.__TAURI__.core;
+              const answers = $answers;
+              window.__sakInvoked = [];
+              window.__TAURI__.core.invoke = async (command, args = {}) => {
+                window.__sakInvoked.push({ command, args: JSON.parse(JSON.stringify(args, (key, value) => value instanceof Channel ? undefined : value)) });
+                return answers[command] ? answers[command](args) : invoke(command, args);
+              };
+            })();
+            """.trimIndent(),
+        )
+
+    // the calls of `command` with their arguments, as JSON
+    private fun com.microsoft.playwright.Page.invoked(command: String) =
+        evaluate("(command) => JSON.stringify(window.__sakInvoked.filter((call) => call.command === command).map((call) => call.args))", command).toString()
+
+    // an answer that throws the errors of rust named in `failures` one after the other, then answers `then`
+    private fun failingThen(
+        vararg failures: String,
+        then: String,
+    ) = """
+        (() => {
+          const failures = [${failures.joinToString(",") { "'$it'" }}];
+          return async () => {
+            if (failures.length > 0) throw window.__sakErrors[failures.shift()];
+            return $then;
+          };
+        })()
+        """.trimIndent()
+
+    private val restored = "({ skipped: [] })"
+
+    @Test
+    fun `a restore where the files were is asked first with its text, and a cancel restores nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: async () => $restored })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            val dialog = page.locator("#confirm-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#confirm-dialog-title")).hasText("Restore")
+            assertThat(page.locator("#confirm-dialog-message")).hasText(
+                "The newest snapshot of home is written back where its files were: changed files get their content from the snapshot, " +
+                    "missing ones come back, files added since stay.",
+            )
+            assertThat(page.locator("#confirm-dialog-submit")).hasText("Restore")
+            assertThat(page.locator("#confirm-dialog-cancel")).hasText("Cancel")
+            // the safe answer has the focus
+            assertThat(page.locator("#confirm-dialog-cancel")).isFocused()
+
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#page-plans")).isVisible()
+            page.waitForTimeout(200.0)
+            check(page.invoked("restore_backup") == "[]") { page.invoked("restore_backup") }
+
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#run-status")).hasText("Restored home where its files were.")
+            check(page.invoked("restore_backup") == """[{"id":3,"target":null,"password":null,"remember":false}]""") { page.invoked("restore_backup") }
+        }
+    }
+
+    @Test
+    fun `a restore to a folder asks for the folder only, and without a folder restores nothing`() {
+        for (folder in listOf(null, "/home/anna/restored")) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                val picked = if (folder == null) "null" else "'$folder'"
+                context.recording("({ pick_folder: async () => $picked, restore_backup: async () => $restored })")
+                val page = context.openWindow()
+                page.open("plans")
+                page.choose("#plans-list", "Restore to a folder…")
+                page.waitForFunction("() => window.__sakInvoked.some((call) => call.command === 'pick_folder')")
+                // the files where they were stay as they are: no question of the restore where they were
+                assertThat(page.locator("#confirm-dialog")).hasCount(0)
+                if (folder == null) {
+                    page.waitForTimeout(200.0)
+                    assertThat(page.locator("#page-plans")).isVisible()
+                    check(page.invoked("restore_backup") == "[]") { page.invoked("restore_backup") }
+                } else {
+                    assertThat(page.locator("#run-status")).hasText("Restored home below $folder, each file with its full path.")
+                    check(page.invoked("restore_backup") == """[{"id":3,"target":"$folder","password":null,"remember":false}]""") {
+                        page.invoked("restore_backup")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a restore that needs a password asks for it and restores with it, a cancel of the dialog restores nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: ${failingThen("noPassword", "wrongPassword", then = restored)} })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+
+            val dialog = page.locator("#password-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#password-dialog-title")).hasText("Restore")
+            assertThat(page.locator("#password-dialog-hint")).hasText("home")
+            assertThat(page.locator("#password-dialog-submit")).hasText("Restore")
+            assertThat(page.locator("#password-dialog-error")).hasText("")
+            assertThat(page.locator("#password-dialog-repeat")).isHidden()
+            page.locator("#password-dialog-password").fill("wrong")
+            page.locator("#password-dialog-submit").click()
+            // refused: asked again with why
+            assertThat(page.locator("#password-dialog-error")).hasText("This is not the password of the repository.")
+            assertThat(page.locator("#password-dialog-password")).hasValue("")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-remember").check()
+            page.locator("#password-dialog-submit").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#run-status")).hasText("Restored home where its files were.")
+            check(
+                page.invoked("restore_backup") ==
+                    """[{"id":3,"target":null,"password":null,"remember":false},{"id":3,"target":null,"password":"wrong","remember":false},""" +
+                    """{"id":3,"target":null,"password":"secret","remember":true}]""",
+            ) { page.invoked("restore_backup") }
+        }
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: async () => { throw window.__sakErrors.noPassword; } })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+            page.locator("#password-dialog-password").fill("typed but not sent")
+            page.locator("#password-dialog-cancel").click()
+            assertThat(page.locator("#password-dialog")).isHidden()
+            // back on the list, nothing said and nothing restored
+            assertThat(page.locator("#page-plans")).isVisible()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#run-status")).hasText("")
+            check(page.invoked("restore_backup") == """[{"id":3,"target":null,"password":null,"remember":false}]""") { page.invoked("restore_backup") }
+        }
+    }
+
+    // two snapshots of the plan home in My Backups
+    private val twoSnapshots =
+        """
+        ({
+          initialized: true,
+          snapshots: ['a', 'b'].map((id) => ({
+            id: id.repeat(64), shortId: id.repeat(8), time: '2026-11-23T08:00:00Z', hostname: 'annas-laptop', paths: ['/home/anna'], tags: [], planId: 3, summary: null,
+          })),
+        })
+        """.trimIndent()
+
+    @Test
+    fun `snapshots that need a password are listed after the dialog, a cancel of the dialog lists nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ snapshots: ${failingThen("noPassword", "wrongPassword", then = twoSnapshots)} })")
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+
+            val dialog = page.locator("#password-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#password-dialog-title")).hasText("Show snapshots")
+            assertThat(page.locator("#password-dialog-hint")).hasText("My Backups")
+            assertThat(page.locator("#password-dialog-submit")).hasText("Show snapshots")
+            page.locator("#password-dialog-password").fill("wrong")
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#password-dialog-error")).hasText("This is not the password of the repository.")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-submit").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            check(
+                page.invoked("snapshots") ==
+                    """[{"repositoryId":1,"password":null,"remember":false},{"repositoryId":1,"password":"wrong","remember":false},""" +
+                    """{"repositoryId":1,"password":"secret","remember":false}]""",
+            ) { page.invoked("snapshots") }
+        }
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ snapshots: async () => { throw window.__sakErrors.noPassword; } })")
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            page.locator("#password-dialog-cancel").click()
+            assertThat(page.locator("#password-dialog")).isHidden()
+            assertThat(page.locator("#snapshots-submit")).isEnabled()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#snapshots-status")).hasText("")
+            assertThat(page.locator("#snapshots-list > li")).hasCount(0)
+            check(page.invoked("snapshots") == """[{"repositoryId":1,"password":null,"remember":false}]""") { page.invoked("snapshots") }
+        }
+    }
+
+    @Test
+    fun `the delete of a snapshot is asked first with its time and repository, and a cancel deletes nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording(
+                """
+                ({
+                  snapshots: async () => $twoSnapshots,
+                  delete_snapshot: ${failingThen("noPassword", then = "null")},
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            // the time as the row shows it, in the locale of the browser
+            val time = page.evaluate("() => new Date('2026-11-23T08:00:00Z').toLocaleString()").toString()
+            assertThat(page.locator("#snapshots-list > li").first()).containsText(time)
+
+            page.choose("#snapshots-list", "Delete")
+            val dialog = page.locator("#confirm-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#confirm-dialog-title")).hasText("Delete the snapshot aaaaaaaa")
+            assertThat(page.locator("#confirm-dialog-message")).hasText(
+                "The snapshot of $time and the data no other snapshot needs are deleted from My Backups. This cannot be undone.",
+            )
+            assertThat(page.locator("#confirm-dialog-submit")).hasText("Delete")
+            assertThat(page.locator("#confirm-dialog-submit")).hasClass(java.util.regex.Pattern.compile("\\bbtn-danger\\b"))
+            assertThat(page.locator("#confirm-dialog-cancel")).isFocused()
+
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(dialog).isHidden()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            assertThat(page.locator("#snapshots-status")).hasText("")
+            check(page.invoked("delete_snapshot") == "[]") { page.invoked("delete_snapshot") }
+
+            // confirmed: with the password the dialog asks for
+            page.choose("#snapshots-list", "Delete")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#password-dialog-title")).hasText("Delete")
+            assertThat(page.locator("#password-dialog-hint")).hasText("My Backups")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#snapshots-status")).hasText("The snapshot aaaaaaaa is deleted.")
+            assertThat(page.locator("#snapshots-list > li")).hasCount(1)
+            val id = "a".repeat(64)
+            check(
+                page.invoked("delete_snapshot") ==
+                    """[{"repositoryId":1,"snapshotId":"$id","password":null,"remember":false},""" +
+                    """{"repositoryId":1,"snapshotId":"$id","password":"secret","remember":false}]""",
+            ) { page.invoked("delete_snapshot") }
+        }
+    }
 }
