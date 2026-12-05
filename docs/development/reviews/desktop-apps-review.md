@@ -10,6 +10,9 @@ weight: 12
 **Created:** 2026-11-30, at commit `996e175d`. It replaces the review of 2026-11-23: every finding is new, the ones
 of before are in the history of git.
 
+**Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
+moved since are corrected.
+
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
 tasks of `mise.toml`, the workflow `swiss-army-knife.yml`, the cargo files and the docs. The questions: the
@@ -34,7 +37,8 @@ Fix: find out what a stopped restore leaves, then a limit that can not stop one 
 
 #### `DA-76` An update whose reboot fails loses what the update did (read)
 
-`perform` (`core/maintenance.rs`) ends with the error of `reboot_and_wait` or `restart`. The packages are updated,
+`perform` (`core/maintenance.rs`) ends with the error of `Server::reboot` with `wait_after_reboot`, or of
+`Server::restart`. The packages are updated,
 but the answer of the update is gone: `--json` prints nothing, and no line says what changed.
 
 Fix: the answer keeps the update, with why the step after it failed.
@@ -43,7 +47,8 @@ Fix: the answer keeps the update, with why the step after it failed.
 
 #### `DA-79` The firewall is taken from the server before the new one is applied (read; the new server, suspected)
 
-`update` of the firewall (`hetzner/firewall/provisioner.rs`) removes the selectors, then applies the new one. An
+The change of the selectors of the firewall (`FirewallChange::Selectors`, `hetzner/firewall/provisioner.rs`) removes
+the selectors, then applies the new one. An
 error between the two leaves the server without a firewall until the next deploy that ends. A new server is created
 with `firewalls: vec![]` and gets its firewall by the label selector: its ports may be open while it starts first.
 
@@ -56,7 +61,7 @@ Fix: apply first, then remove. For the new server a decision: the firewall in th
 - A volume that is not attached, or another server type, is a recreate of the server. `VolumesApi::attach` and
   `ServersApi::change_type` are there, and no provisioner calls them.
 - Only the server ignores a location this version does not know. A volume or an address in one plans a recreate,
-  which is refused. Seven enums of the answers have no `#[serde(other)]`: a new value fails the whole lookup.
+  which is refused. Eight enums of the answers have no `#[serde(other)]`: a new value fails the whole lookup.
 
 Fix: `resize` and `attach` as changes; one comparison of the location for all; `#[serde(other)]`.
 
@@ -132,10 +137,10 @@ Fix: a feature `sign-in` that sakbackup enables, with the packages of the keycha
 
 #### `DA-98` sak-cloud (read)
 
-`update_labels` is the same in five kinds; unprotect and wait in three; `CreateAnswer` four times. `api/zones.rs`
+`update_labels` is the same in five kinds; unprotect and wait in three; `CreateAnswer` four times. `hetzner/api/zones.rs`
 (348 lines) builds list, get, update, delete and wait again, because a zone has a name and no id. All seven
-provisioners keep `ManagedLabels`, only the server writes them. `shutdown`, `reboot`, `attach` and `change_type` of
-the client are not used.
+provisioners keep `ManagedLabels`, only the server writes them. `reboot`, `attach` and `change_type` of the client are
+not used.
 
 Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
 
@@ -146,7 +151,7 @@ Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
 - Each sign-in forgets the tokens of up to 19 other addresses, each with two connections to the keychain; only the
   one used last can have one.
 - `sak-admin-cli/src-tauri/trusted_root.json` is the copy of the trusted root for cosign; the apps have the one of
-  `sigstore-verify`. A comment of `mise.toml` and the name of a test of `update.rs` say that the apps embed the file.
+  `sigstore-verify`. Comments of `mise.toml` and the name of a test of `update/tests.rs` say that the apps embed the file.
 - `admin-cli:release`, `admin-cli:test:unit`, `admin-cli:test:integration` and `admin-cli:install` are for both
   apps.
 
@@ -154,15 +159,16 @@ Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
 
 #### `DA-102` What no test runs (read)
 
-- sakadmin, the apply: nothing calls `apply`, `apply_resources`, `destroy`, `after_provisioning`, `keep_settings` or
-  `remove_records`, so no test has their order. `location_of`, `check_records_in_the_way` and `laid_out` have none.
-- sakadmin: `maintenance::perform`, `restart`, `reboot_and_wait`; `gui/checks.rs`, `gui/providers.rs`,
-  `gui/update.rs`; `backup` and `restore` with their partial file; `run_streaming` without a real docker; what
+- sakadmin, the apply: nothing calls `apply`, `apply_resources`, `destroy`, `set_version`, `wait_until_it_answers`,
+  `keep_settings` or `remove_records`, so no test has their order. `location_of`, `check_records_in_the_way` and `laid_out` have none.
+- sakadmin: `maintenance::perform`, `Server::restart`, `Server::reboot`, `wait_after_reboot`; `gui/checks.rs`, `gui/providers.rs`,
+  `gui/update.rs`; `backup` and `restore` with the partial file of a
+  run; `run_streaming` without a real docker; what
   `--json` prints; `plan_and_apply`. End to end: no maintenance, `ssh` or `ssh-config`, no cancel.
-- sak-cloud: no test with a mock of any `destroy`; of the `apply` of the firewall, the ssh key, the zone and the
-  record; of the create of a server; of `api/zones.rs`. Only the tests with Hetzner cover them.
-- sakbackup, the window: no `restore_backup`, `delete_snapshot`, `cancel_backup`, `create_plan`,
-  `create_repository`. The tray: only its pure helpers. The command line: no typed password, no Ctrl-C on windows.
+- sak-cloud: no test with a mock of any `destroy`; of the `apply` of the ssh key and the zone; of
+  `hetzner/api/zones.rs`. Only the tests with Hetzner cover them.
+- sakbackup, the window: no `cancel_backup`, `create_plan`, `create_repository`; `restore_backup` and
+  `delete_snapshot` only with a mock of the command in `SakbackupWindowTest`, no test of the rust side. The tray: only its pure helpers. The command line: no typed password, no Ctrl-C on windows.
 - sakbackup: each test with a release of restic has a local folder. What a release says over the REST backend has
   only a script that plays restic.
 - Shared: the keychain of macOS and windows is compiled, never run; no test replaces a real program or AppImage.
@@ -193,14 +199,18 @@ build on an older system.
 - `components/BACKUP.md`: "Nothing goes to a third party", but an update asks GitHub; it has no rule for the update.
 - `ACCEPTED-RISKS.md`: the trusted root "is built into sakadmin".
 - `docs/installation.md`: "It updates itself", and below "updates only when you ask".
-- `sak-desktop-shared/README.md` lists its modules without `api`, `cli` and `exit`.
+- `sak-desktop-shared/README.md` lists its modules without `api`, `cli`, `exit` and `process`.
 - Comments name `SEC-24`, which no document has.
 
 ## Not tried
 
 - **An existing deployment:** the tests with Hetzner passed for v0.1.78, but they create their deployments. Before
-  the next deploy, the plan of an existing deployment with the same version and settings must show no changes.
-- **Since v0.1.78:** the tests with Hetzner did not run with the one lockfile and the changes of the labels.
+  the next deploy, the plan of an existing deployment of v0.1.78 must show the recreate of the ssh key and the server
+  (the keys of ECDSA, `589d4258`) and the role backend again (the labels of the containers, `81c9ddce`), and nothing
+  else; the deploy must keep the data volume, the addresses and the data.
+- **Since v0.1.78:** the tests with Hetzner did not run with the one lockfile, the changes of the labels, an apply
+  that follows the diff (`DA-93`), the keys of ECDSA, the shutdown and power-on of the server (`6cd268db`) and the
+  SAK address (`76d8abbc`).
 - **Windows and macOS:** Ctrl-C on the command line of sakbackup on windows; the keychain; the update of two
   programs on windows (`DA-91`); that no restic opens a console window, and that
   `sakadmin ssh` still has its terminal; that another user cannot read the arguments of a

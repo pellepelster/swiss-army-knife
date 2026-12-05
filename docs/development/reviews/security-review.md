@@ -11,11 +11,12 @@ weight: 8
 
 ### `SEC-16` A deploy takes the root domain from the running server
 
-A deploy "as it is" completes its settings from `GET /api/v1/deployment` (`DeploymentManager::detected`,
-`Detected::from_running`, `complete` in `detect.rs`), and `resolve_dns` puts the root domain of the server before the
-labels of the project. Root on the server, without a token of the cloud, can answer another zone of the same project
+A deploy "as it is" completes its settings from `GET /api/v1/deployment` (`DeploymentManager::detected` in
+`queries.rs`, `Detected::from_running` and `complete` in `detect.rs`), and `resolve_dns` (`dns.rs`) puts the root
+domain and the dns mode of the server before the labels of the project. Root on the server, without a token of the cloud, can answer another zone of the same project
 or the dns mode `domain`; the next deploy makes the records of the deployment in that zone, pointing at the server.
-`check_root_domain` asks for a zone of the project, `check_records_in_the_way` refuses records that are there already.
+`check_root_domain` (`dns.rs`) asks for a zone of the project, `check_records_in_the_way` (`prepare.rs`) refuses
+records that are there already.
 The delete of the old records asks first (`WillDestroy`, `cli/deploy.rs`, `confirmPlan` of the window), unless
 `--yes`; the new records in the other zone ask nothing.
 
@@ -64,12 +65,11 @@ limit.
   Fix: refuse `file:` and the own authority, or show the note before it is made.
 - `SEC-60` On linux a web page in the browser of the user can end a desktop sign-in: the start page is `/start`
   without a secret, `fetch('http://127.0.0.1:N/start', {mode: 'no-cors'})` comes from the same user, and a second
-  `/start` ends the sign-in (`Interfered`, `sak-desktop-shared/src/session.rs`). The loopback checks no `Host` and no
+  `/start` ends the sign-in (`Interfered`, `sak-desktop-shared/src/loopback.rs`). The loopback checks no `Host` and no
   `Sec-Fetch-*`. No way to get the state or a session was found. Fix: refuse a `Host` that is not
   `127.0.0.1:<port>`, ignore a `/start` that is not a navigation.
 - `SEC-61` The server sets how much a desktop app reads: `api::all` (`sak-desktop-shared/src/api.rs`) asks for pages
   while a page has items and a `total` is not reached; the bodies of the api, of the sign-in and of the deployment
   (`sak-admin-cli/.../core/config.rs`) are read whole; the backup stream (`core/backup.rs`) goes to the disk without a
   limit. Only the timeouts limit them. `read_excludes` of sakbackup (`gui/commands.rs`) reads any path the window
-  gives, all of it before it checks the 64 KiB. Fix: a largest number of pages, limits of the bodies, a `take` before
-  the check.
+  gives (at most 64 KiB of it). Fix: a largest number of pages, limits of the bodies.

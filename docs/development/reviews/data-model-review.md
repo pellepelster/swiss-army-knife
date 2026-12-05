@@ -14,8 +14,8 @@ tables), the repositories of `sak-model` and the services that read through them
 [MODEL.md](../architecture/MODEL.md). The question: bugs, gaps between the rules and the schema, and what the
 schema could check itself.
 
-**Checked again:** 2026-11-24, with the migrations up to `V12__foreign_key_indexes`: `DM-2` to `DM-5` are fixed, `DM-6`
-is open. A repository of restic keeps its data on the volume or in the S3 storage, whichever the settings name.
+**Checked again:** 2026-12-05, at commit `b5316c3e`, with the migrations up to `V16__sign_outs`: `DM-6` is open.
+Before, on 2026-11-24: `DM-2` to `DM-5` are fixed. A repository of restic keeps its data on the volume or in the S3 storage, whichever the settings name.
 
 What is good: every delete is a soft delete, and every name that must be unique has a partial unique index on the live
 rows (`MODEL-3`); every table has `owner`, `created_at`, `updated_at` and `deleted_at`, which `SchemaTest` enforces

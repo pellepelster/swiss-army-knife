@@ -19,25 +19,6 @@ answered there; when it is work to do, it is moved here and closed there.
 A weakness that is kept on purpose is in [ACCEPTED-RISKS.md](ACCEPTED-RISKS.md), the open findings of the reviews are
 in [the reviews](reviews/).
 
-## `#130` Coordinate the automatic reboot of unattended upgrades with sak-backend reboot
-
-**Created:** 2026-10-30. **Labels:** enhancement.
-
-Unattended upgrades reboot the server on their own at 04:00 when a reboot is pending
-(`common_unattended_upgrades_automatic_reboot`, `roles/common/templates/52unattended-upgrades-sak.j2`). That reboot
-does not know the deployment: it can interrupt a running backup or restore, and it stops the containers in whatever
-order systemd chooses.
-
-`sak-backend reboot` is a coordinated reboot: it takes the lock of backup and restore, waits for apt, stops the units
-in order (ingress, backend, vector, victorialogs) and then reboots.
-
-**Recommended change:**
-
-- Turn off `Unattended-Upgrade::Automatic-Reboot`.
-- A systemd timer of the backend role runs `sak-backend reboot --if-pending` at the time of
-  `common_unattended_upgrades_automatic_reboot_time` (04:00), so every automatic reboot is coordinated.
-- A reboot that is refused because a backup runs is tried again at the next run of the timer.
-
 ## `#132` Grow the data volume in place instead of refusing a recreate
 
 **Created:** 2026-10-30. **Labels:** none.

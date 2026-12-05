@@ -9,7 +9,11 @@ weight: 6
 
 **Created:** 2026-11-04
 
-**Checked again:** 2026-11-23, every finding listed is still open; the fixed ones are in the history of git. `SC-3`
+**Checked again:** 2026-12-05, at commit `b5316c3e`: `SC-6` and `SC-7` are still open. The apps check against the
+trusted root of the crate `sigstore-verify`; `sak-admin-cli/src-tauri/trusted_root.json` is the copy for cosign in
+the workflow, and a test keeps both the same. The settings of the repository on GitHub were not checked again.
+
+**Checked before:** 2026-11-23, every finding listed is still open; the fixed ones are in the history of git. `SC-3`
 is fixed: the Dependabot alerts are on (`vulnerability-alerts` answers 204), the security updates stay off. `SC-4`
 is fixed for the zips and the linux packages (deb, rpm, AppImage) of sakadmin and sakbackup: each is signed in the job
 that builds it (`mise run desktop:sign`), the job `release` has no id token and only checks the signatures before it
