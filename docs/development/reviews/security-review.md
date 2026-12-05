@@ -55,11 +55,6 @@ limit.
 - `SEC-58` All four containers are uid 10000 on the host, without a user namespace: only the mounts keep caddy, the
   backend, vector and victorialogs apart, and an escape from vector or victorialogs (third party images) gets all
   data. Only the backend has a memory limit.
-- `SEC-60` On linux a web page in the browser of the user can end a desktop sign-in: the start page is `/start`
-  without a secret, `fetch('http://127.0.0.1:N/start', {mode: 'no-cors'})` comes from the same user, and a second
-  `/start` ends the sign-in (`Interfered`, `sak-desktop-shared/src/loopback.rs`). The loopback checks no `Host` and no
-  `Sec-Fetch-*`. No way to get the state or a session was found. Fix: refuse a `Host` that is not
-  `127.0.0.1:<port>`, ignore a `/start` that is not a navigation.
 - `SEC-61` The server sets how much a desktop app reads: `api::all` (`sak-desktop-shared/src/api.rs`) asks for pages
   while a page has items and a `total` is not reached; the bodies of the api, of the sign-in and of the deployment
   (`sak-admin-cli/.../core/config.rs`) are read whole; the backup stream (`core/backup.rs`) goes to the disk without a

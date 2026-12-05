@@ -21,7 +21,8 @@ fn browse(url: &str) -> String {
     };
     write!(
         stream,
-        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        url.port().unwrap()
     )
     .unwrap();
     let mut answer = String::new();
