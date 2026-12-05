@@ -52,7 +52,7 @@ libc = "0.2"
 
 # whether the panel has a tray (gui/tray.rs), over the session bus; the gio of gtk, which tauri has
 [target.'cfg(target_os = "linux")'.dependencies]
-gio = "0.18.4"
+gio = "0.22.11"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
