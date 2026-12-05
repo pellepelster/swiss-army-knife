@@ -28,14 +28,6 @@ used as defined; the labels are in sentence case.
 
 A key is written without its file, e.g. `todo.common.list.not_done`.
 
-## Should fix
-
-### `TX-5` One resource "have changes"
-
-`admin_cli.ui.deployment.changes` ("%{count} of its resources have changes.") is wrong for a count of 1, and the
-desktop texts have no plural forms (only android has them, header of `texts.yml`). Fix: "Resources with changes:
-%{count}" ("Ressourcen mit Änderungen: %{count}").
-
 ## Glossary
 
 ### `TX-8` "remove" for a deletion
@@ -75,13 +67,6 @@ inside SAK the short names "Notes"/"Notizen", "Grocery"/"Einkaufslisten", "Todo"
   the apps.
 - `backend.users.app_link_body` and `web.users.intro`: "Todo lists" / "Aufgabenlisten", "Grocery lists" → the names of
   the apps, as the links lead to them.
-
-### `TX-12` "Swiss Army Knife" as the program
-
-`admin_cli.common.checks.container_runtime.needed` and `admin_cli.common.checks.provider_tokens.invalid` say "start
-Swiss Army Knife again", `admin_cli.ui.providers.empty` "the providers Swiss Army Knife creates resources at"; other
-texts of sakadmin say "SAK" or "sakadmin" for the program that acts. The program a person starts again is sakadmin.
-Fix: "sakadmin".
 
 ## Consistency
 

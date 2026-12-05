@@ -788,8 +788,8 @@ admin_cli:
           en: "What an earlier sakadmin left could not be removed, the next start tries again: %{error}"
           de: "Reste eines früheren sakadmin konnten nicht entfernt werden, der nächste Start versucht es erneut: %{error}"
         needed:
-          en: "Swiss Army Knife needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start Swiss Army Knife again."
-          de: "Swiss Army Knife braucht docker oder podman, um Container auszuführen. Installiere eines von beiden, stelle sicher, dass es Container ohne sudo ausführen kann, und starte Swiss Army Knife erneut."
+          en: "sakadmin needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start sakadmin again."
+          de: "sakadmin braucht docker oder podman, um Container auszuführen. Installiere eines von beiden, stelle sicher, dass es Container ohne sudo ausführen kann, und starte sakadmin erneut."
         not_working: { en: "%{runtime} does not work: %{error}", de: "%{runtime} funktioniert nicht: %{error}" }
         wrong_answer:
           en: "The image %{image} answered '%{answer}' instead of '%{expected}'."
@@ -824,8 +824,8 @@ admin_cli:
         done: { en: "All cloud provider API tokens are valid", de: "Alle Cloud-Provider-Tokens sind gültig" }
         passed: { en: "The API tokens of %{variables} are valid", de: "Die Tokens von %{variables} sind gültig" }
         invalid:
-          en: "%{variable} holds no valid %{provider} API token: %{error} Correct %{variable} or unset it and start Swiss Army Knife again."
-          de: "%{variable} enthält kein gültiges %{provider}-Token: %{error} Korrigiere %{variable} oder lösche sie und starte Swiss Army Knife erneut."
+          en: "%{variable} holds no valid %{provider} API token: %{error} Correct %{variable} or unset it and start sakadmin again."
+          de: "%{variable} enthält kein gültiges %{provider}-Token: %{error} Korrigiere %{variable} oder lösche sie und starte sakadmin erneut."
     providers:
       empty_token: { en: "Enter the provider API token.", de: "Gib das Token ein." }
       duplicate: { en: "This token was already added.", de: "Dieses Token wurde bereits hinzugefügt." }
@@ -1324,8 +1324,8 @@ admin_cli:
     providers:
       title: { en: "Provider tokens", de: "Provider-Tokens" }
       empty:
-        en: "No provider tokens yet. Add the API tokens of the providers Swiss Army Knife creates resources at."
-        de: "Noch keine Provider-Tokens. Füge die API-Tokens der Provider hinzu, bei denen Swiss Army Knife Ressourcen erstellt."
+        en: "No provider tokens yet. Add the API tokens of the providers sakadmin creates resources at."
+        de: "Noch keine Provider-Tokens. Füge die API-Tokens der Provider hinzu, bei denen sakadmin Ressourcen erstellt."
     select:
       title: { en: "Select the provider", de: "Provider wählen" }
     token:
@@ -1353,7 +1353,7 @@ admin_cli:
       destroy: { en: "Destroy", de: "Löschen" }
       check: { en: "Check", de: "Prüfen" }
       checking: { en: "Checking the SAK instance…", de: "Prüfe die SAK-Instanz…" }
-      changes: { en: "%{count} of its resources have changes.", de: "%{count} ihrer Ressourcen haben Änderungen." }
+      changes: { en: "Resources with changes: %{count}", de: "Ressourcen mit Änderungen: %{count}" }
       up_to_date: { en: "Everything is up-to-date.", de: "Alles ist aktuell." }
       not_checked:
         en: "This plan is no longer the newest one. Plan or check the SAK instance again."

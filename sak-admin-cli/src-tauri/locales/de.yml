@@ -15,7 +15,7 @@ common:
       done: "%{text} gefunden"
       passed: "%{runtime} %{version}"
       not_cleaned: "Reste eines früheren sakadmin konnten nicht entfernt werden, der nächste Start versucht es erneut: %{error}"
-      needed: "Swiss Army Knife braucht docker oder podman, um Container auszuführen. Installiere eines von beiden, stelle sicher, dass es Container ohne sudo ausführen kann, und starte Swiss Army Knife erneut."
+      needed: "sakadmin braucht docker oder podman, um Container auszuführen. Installiere eines von beiden, stelle sicher, dass es Container ohne sudo ausführen kann, und starte sakadmin erneut."
       not_working: "%{runtime} funktioniert nicht: %{error}"
       wrong_answer: "Das Image %{image} antwortete '%{answer}' statt '%{expected}'."
       no_answer: "`%{command}` hat nicht innerhalb von %{seconds} Sekunden geantwortet und wurde beendet."
@@ -35,7 +35,7 @@ common:
       running: "Prüfe die Provider-Tokens…"
       done: "Alle Cloud-Provider-Tokens sind gültig"
       passed: "Die Tokens von %{variables} sind gültig"
-      invalid: "%{variable} enthält kein gültiges %{provider}-Token: %{error} Korrigiere %{variable} oder lösche sie und starte Swiss Army Knife erneut."
+      invalid: "%{variable} enthält kein gültiges %{provider}-Token: %{error} Korrigiere %{variable} oder lösche sie und starte sakadmin erneut."
   providers:
     empty_token: "Gib das Token ein."
     duplicate: "Dieses Token wurde bereits hinzugefügt."
@@ -276,7 +276,7 @@ ui:
     stay: "Weiterlaufen lassen"
   providers:
     title: "Provider-Tokens"
-    empty: "Noch keine Provider-Tokens. Füge die API-Tokens der Provider hinzu, bei denen Swiss Army Knife Ressourcen erstellt."
+    empty: "Noch keine Provider-Tokens. Füge die API-Tokens der Provider hinzu, bei denen sakadmin Ressourcen erstellt."
   select:
     title: "Provider wählen"
   token:
@@ -298,7 +298,7 @@ ui:
     destroy: "Löschen"
     check: "Prüfen"
     checking: "Prüfe die SAK-Instanz…"
-    changes: "%{count} ihrer Ressourcen haben Änderungen."
+    changes: "Ressourcen mit Änderungen: %{count}"
     up_to_date: "Alles ist aktuell."
     not_checked: "Dieser Plan ist nicht mehr der neueste. Plane oder prüfe die SAK-Instanz erneut."
     config:

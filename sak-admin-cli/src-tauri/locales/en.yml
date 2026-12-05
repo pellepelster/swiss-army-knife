@@ -15,7 +15,7 @@ common:
       done: "Found %{text}"
       passed: "%{runtime} %{version}"
       not_cleaned: "What an earlier sakadmin left could not be removed, the next start tries again: %{error}"
-      needed: "Swiss Army Knife needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start Swiss Army Knife again."
+      needed: "sakadmin needs docker or podman to run containers. Install one of them, make sure it runs containers without sudo, and start sakadmin again."
       not_working: "%{runtime} does not work: %{error}"
       wrong_answer: "The image %{image} answered '%{answer}' instead of '%{expected}'."
       no_answer: "`%{command}` did not answer within %{seconds} seconds and was stopped."
@@ -35,7 +35,7 @@ common:
       running: "Verifying provider API tokens…"
       done: "All cloud provider API tokens are valid"
       passed: "The API tokens of %{variables} are valid"
-      invalid: "%{variable} holds no valid %{provider} API token: %{error} Correct %{variable} or unset it and start Swiss Army Knife again."
+      invalid: "%{variable} holds no valid %{provider} API token: %{error} Correct %{variable} or unset it and start sakadmin again."
   providers:
     empty_token: "Enter the provider API token."
     duplicate: "This token was already added."
@@ -276,7 +276,7 @@ ui:
     stay: "Keep running"
   providers:
     title: "Provider tokens"
-    empty: "No provider tokens yet. Add the API tokens of the providers Swiss Army Knife creates resources at."
+    empty: "No provider tokens yet. Add the API tokens of the providers sakadmin creates resources at."
   select:
     title: "Select the provider"
   token:
@@ -298,7 +298,7 @@ ui:
     destroy: "Destroy"
     check: "Check"
     checking: "Checking the SAK instance…"
-    changes: "%{count} of its resources have changes."
+    changes: "Resources with changes: %{count}"
     up_to_date: "Everything is up-to-date."
     not_checked: "This plan is no longer the newest one. Plan or check the SAK instance again."
     config:
