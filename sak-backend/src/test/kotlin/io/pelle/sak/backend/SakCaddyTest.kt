@@ -183,8 +183,26 @@ class SakCaddyTest {
                 }
                 """.trimIndent(),
             )
-        // the REST backend of restic below /restic, as it is, before the s3 api (SERVER-7)
+        // what the api address tells about the deployment, as it is, before the s3 api (SERVER-6)
         routes[4] shouldBe
+            Json.parseToJsonElement(
+                """
+                {
+                  "match": [{ "host": ["api.example.org"], "path": ["/.well-known/sak.json"] }],
+                  "handle": [
+                    { "handler": "log_append", "key": "site", "value": "api" },
+                    {
+                      "handler": "headers",
+                      "response": { "set": { "Strict-Transport-Security": ["max-age=31536000"] }, "deferred": true }
+                    },
+                    { "handler": "reverse_proxy", "upstreams": [{ "dial": "localhost:8080" }] }
+                  ],
+                  "terminal": true
+                }
+                """.trimIndent(),
+            )
+        // the REST backend of restic below /restic, as it is, before the s3 api (SERVER-7)
+        routes[5] shouldBe
             Json.parseToJsonElement(
                 """
                 {
@@ -202,8 +220,9 @@ class SakCaddyTest {
                 }
                 """.trimIndent(),
             )
-        // http, the two frontend routes, the api, restic, the s3 api, the site, unmatched; no redirects, no console host
-        routes.size shouldBe 8
+        // http, the two frontend routes, the api, the well-known path, restic, the s3 api, the site, unmatched; no
+        // redirects, no console host
+        routes.size shouldBe 9
     }
 
     @Test

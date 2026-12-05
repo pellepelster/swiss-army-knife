@@ -136,10 +136,13 @@ How the backend keeps its data is in [MODEL.md](MODEL.md).
 - `SERVER-5` **The hosts follow the dns mode.** The hosts depend on the dns mode: the frontend is at `sak.<base
   domain>`, the api at `api.<base domain>`, a bucket at `<bucket>.<base domain>` or its own domains. The base domain
   follows the dns mode ([GLOSSARY.md](../GLOSSARY.md)).
-- `SERVER-6` **The SAK address tells where the api is.** `GET <SAK address>/.well-known/sak.json` answers `{"api":
-  "https://api.<base domain>/v1"}`, without a session. A client that knows only the SAK address, the Android apps, finds
-  the api there. At any other address than `sak.<base domain>` (the dev server of `local:run`, the backend itself) the
-  api is `/api/v1` of the same origin.
+- `SERVER-6` **The SAK address and the api address tell about the deployment.** `GET <SAK
+  address>/.well-known/sak.json` and `GET https://api.<base domain>/.well-known/sak.json` answer the same, without a
+  session: `{"api": "https://api.<base domain>/v1", "sak": "https://sak.<base domain>", "name": "<name>"}`, where the
+  api is, the SAK address and the name of the deployment. A client that knows only one of the two addresses, the
+  Android apps, finds the api there. At any other address than `sak.<base domain>` and `api.<base domain>` (the dev
+  server of `local:run`, the backend itself) the api is `/api/v1` of the same origin and the SAK address the origin
+  itself. `.well-known` is no name of a bucket, bucket names begin with a letter or a digit.
 - `SERVER-7` **restic is served below the api.** Its REST backend is at `api.<base domain>/restic/`, in front of the S3
   api; `restic` is no name of a bucket.
 
