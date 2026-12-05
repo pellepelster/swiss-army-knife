@@ -2,6 +2,7 @@
 //! the integration test of the backend (ResticRestIntegrationTest)
 
 use super::*;
+use crate::core::restic::uncancelled_taking;
 use crate::core::runs::{cancel, lock_in};
 use std::path::PathBuf;
 use std::process::Command;
@@ -80,8 +81,8 @@ fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
         std::fs::create_dir_all(root.join("Users")).unwrap();
         std::fs::write(root.join("Users/letter.txt"), "changed").unwrap();
         assert_eq!(
-            restic.restore(&snapshot.id, Some(drive), &[], &root, &uncancelled),
-            Ok(vec![])
+            restic.restore(&snapshot.id, Some(drive), &[], &root, &uncancelled_taking),
+            Ok(Skipped::default())
         );
         let restored = std::fs::read_to_string(root.join("Users/letter.txt"));
         assert_eq!(restored.unwrap(), drive);
@@ -89,12 +90,12 @@ fn the_folder_of_a_drive_is_restored_without_the_folder_itself() {
     }
     let root = work.join("all");
     assert_eq!(
-        restic.restore(&snapshot.id, None, &[], &root, &uncancelled),
-        Ok(vec![])
+        restic.restore(&snapshot.id, None, &[], &root, &uncancelled_taking),
+        Ok(Skipped::default())
     );
     assert!(root.join("C/Users/letter.txt").exists());
     // a drive it does not have is no missing snapshot
-    let missing = restic.restore(&snapshot.id, Some("E"), &[], &root, &uncancelled);
+    let missing = restic.restore(&snapshot.id, Some("E"), &[], &root, &uncancelled_taking);
     assert!(
         matches!(missing, Err(RunError::Failed { .. })),
         "{missing:?}"
@@ -336,8 +337,8 @@ fn a_run_expires_and_a_restore_takes_only_the_snapshots_of_its_plan() {
     assert_eq!(chosen.id, newest);
     let target = work.join("restored");
     assert_eq!(
-        restic.restore(&chosen.id, None, &[], &target, &uncancelled),
-        Ok(vec![])
+        restic.restore(&chosen.id, None, &[], &target, &uncancelled_taking),
+        Ok(Skipped::default())
     );
     let below = |folder: &PathBuf| target.join(folder.strip_prefix("/").unwrap());
     assert_eq!(
@@ -795,11 +796,13 @@ fn a_stopped_restore_leaves_no_lock_and_starts_nothing_after_it() {
         }
     });
     let (first, second) = (work.join("first"), work.join("second"));
-    let stopped = run.stoppable(&restic, |output| {
-        let first = restic.restore(&snapshot, None, &[], &first, output);
+    let output =
+        |command: &mut Command, take: crate::core::restic::Take| run.output_taking(command, take);
+    let stopped = run.stoppable(&restic, |_| {
+        let first = restic.restore(&snapshot, None, &[], &first, &output);
         assert_eq!(first, Err(RunError::Cancelled));
         // the next drive of windows
-        restic.restore(&snapshot, None, &[], &second, output)
+        restic.restore(&snapshot, None, &[], &second, &output)
     });
     canceller.join().unwrap();
     assert_eq!(stopped, Err(RunError::Cancelled));
@@ -1037,4 +1040,244 @@ async fn a_remembered_password_is_kept_before_restic_creates_backs_up_or_fails()
         assert_eq!(entries().contains_key(&new), !taken, "{password}");
     }
     let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn a_lock_that_a_killed_restic_left_goes_before_the_next_command() {
+    let program = crate::core::restic::program().expect("restic on the path");
+    let work = dir("stale-lock");
+    let repository = work.join("repository");
+    let restic = Restic {
+        program: &program,
+        repository: &repository.to_string_lossy(),
+        password: "a password",
+    };
+    restic.init().unwrap();
+    let locks = repository.join("locks");
+    // as after a shutdown or a power cut: no cancel of sakbackup removed it
+    let mut killed = working(&restic, &locks);
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    assert_eq!(count(&locks), 1);
+
+    let paths = Vec::new();
+    let plan = Plan {
+        id: 7,
+        host: "annas-laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let run = Runs::default().begin().unwrap();
+    assert_eq!(expire(&run, &restic, &plan, &keep), Ok(0));
+    assert_eq!(count(&locks), 0);
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+/// a restic whose repository is locked until `unlock` runs, which removes the lock only when it is
+/// `stale`; each command it got is a line of `calls` in `work`
+#[cfg(unix)]
+fn locked_restic(work: &std::path::Path, stale: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(work.join("unlocked"));
+    let _ = std::fs::remove_file(work.join("calls"));
+    let snapshots = r#"[{"id":"f7dfa4f1aa","short_id":"f7dfa4f1","time":"2026-11-30T10:00:00Z","hostname":"laptop","paths":["/a"],"tags":["sak-plan-7"]}]"#;
+    let summary = r#"{"message_type":"summary","files_new":1,"total_files_processed":1,"snapshot_id":"abcd"}"#;
+    let script = format!(
+        "#!/bin/sh\ncd '{}' || exit 9\necho \"$1\" >> calls\n\
+         if [ \"$1\" = unlock ]; then [ {} = 1 ] && touch unlocked; exit 0; fi\n\
+         if [ ! -e unlocked ]; then\n\
+           echo 'unable to create lock in backend: repository is already locked by PID 7 on laptop by anna (UID 1000, GID 1000)' >&2\n\
+           exit 1\nfi\n\
+         case \"$1\" in\n\
+           snapshots) echo '{snapshots}' ;;\n\
+           forget) echo '[{{\"remove\":[{{}}]}}]' ;;\n\
+           backup) cat > /dev/null; echo '{summary}' ;;\n\
+         esac\n",
+        work.display(),
+        u8::from(stale)
+    );
+    let program = work.join("restic");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+#[cfg(unix)]
+#[test]
+fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
+    let work = dir("locked-once");
+    let paths = vec!["/a".to_string()];
+    let plan = Plan {
+        id: 7,
+        host: "laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    let calls = || std::fs::read_to_string(work.join("calls")).unwrap_or_default();
+    let target = work.join("target");
+    for stale in [true, false] {
+        let program = locked_restic(&work, stale);
+        let restic = Restic {
+            program: &program,
+            repository: "unused",
+            password: "a password",
+        };
+        // what each command ends with, and the calls of restic for it
+        let mut ended: Vec<(String, String)> = Vec::new();
+        let mut once = |name: &str, done: Result<(), RunError>| {
+            ended.push((format!("{name}: {done:?}"), calls()));
+            let _ = std::fs::remove_file(work.join("unlocked"));
+            let _ = std::fs::remove_file(work.join("calls"));
+        };
+        let runs = Runs::default();
+        let run = runs.begin().unwrap();
+        once(
+            "backup",
+            backup(&run, &restic, &plan, false, |_| {}).map(|_| ()),
+        );
+        once("expire", expire(&run, &restic, &plan, &keep).map(|_| ()));
+        once(
+            "restore",
+            crate::core::restore::restore_newest(&run, &restic, &plan, Some(&target)).map(|_| ()),
+        );
+        once(
+            "list",
+            crate::core::snapshots::list(&restic, &uncancelled).map(|_| ()),
+        );
+        drop(run);
+        let run = runs.begin().unwrap();
+        once(
+            "delete",
+            run.stoppable(&restic, |output| {
+                crate::core::snapshots::forget(&restic, "f7dfa4f1", output)
+            }),
+        );
+        let locked = Err::<(), _>(RunError::Locked {
+            by: "PID 7 on laptop".to_string(),
+        });
+        let expected: Vec<(String, String)> = match stale {
+            true => vec![
+                ("backup: Ok(())", "backup\nunlock\nbackup\n"),
+                ("expire: Ok(())", "forget\nunlock\nforget\nprune\n"),
+                ("restore: Ok(())", "snapshots\nunlock\nsnapshots\nrestore\n"),
+                ("list: Ok(())", "snapshots\nunlock\nsnapshots\n"),
+                ("delete: Ok(())", "snapshots\nunlock\nsnapshots\nforget\n"),
+            ]
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+            // in use: one unlock, which leaves it, and one more try
+            false => [
+                ("backup", "backup\nunlock\nbackup\n"),
+                ("expire", "forget\nunlock\nforget\n"),
+                ("restore", "snapshots\nunlock\nsnapshots\n"),
+                ("list", "snapshots\nunlock\nsnapshots\n"),
+                ("delete", "snapshots\nunlock\nsnapshots\n"),
+            ]
+            .into_iter()
+            .map(|(name, said)| (format!("{name}: {locked:?}"), said.to_string()))
+            .collect(),
+        };
+        assert_eq!(ended, expected, "stale: {stale}");
+    }
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_keeps_the_first_files_it_skipped_and_counts_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = dir("many-skipped");
+    let snapshots = r#"[{"id":"f7dfa4f1aa","short_id":"f7dfa4f1","time":"2026-11-30T10:00:00Z","hostname":"laptop","paths":["/a"],"tags":["sak-plan-7"]}]"#;
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = snapshots ]; then echo '{snapshots}'; exit 0; fi\n\
+         i=0\nwhile [ $i -lt 5000 ]; do echo \"ignoring error for /a/$i: permission denied\" >&2; i=$((i+1)); done\n\
+         echo 'Fatal: There were 5000 errors' >&2\nexit 1\n"
+    );
+    let program = work.join("restic");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let restic = Restic {
+        program: &program,
+        repository: "unused",
+        password: "a password",
+    };
+    let paths = vec!["/a".to_string()];
+    let plan = Plan {
+        id: 7,
+        host: "laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let run = Runs::default().begin().unwrap();
+    let target = work.join("target");
+    let skipped =
+        crate::core::restore::restore_newest(&run, &restic, &plan, Some(&target)).unwrap();
+    assert_eq!(skipped.first.len(), Skipped::SHOWN);
+    assert_eq!(skipped.first[0], "/a/0: permission denied");
+    assert_eq!(skipped.first[999], "/a/999: permission denied");
+    assert_eq!((skipped.more, skipped.count()), (4000, 5000));
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backup_tells_each_path_it_skipped_and_the_window_only_the_first_ones() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = dir("many-unread");
+    let summary = r#"{"message_type":"summary","files_new":1,"total_files_processed":1,"snapshot_id":"abcd"}"#;
+    let script = format!(
+        "#!/bin/sh\ncat > /dev/null\n\
+         i=0\nwhile [ $i -lt 3000 ]; do echo \"{{\\\"message_type\\\":\\\"error\\\",\\\"error\\\":{{\\\"message\\\":\\\"denied\\\"}},\\\"during\\\":\\\"archival\\\",\\\"item\\\":\\\"/a/$i\\\"}}\" >&2; i=$((i+1)); done\n\
+         echo '{summary}'\nexit 3\n"
+    );
+    let program = work.join("restic");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let restic = Restic {
+        program: &program,
+        repository: "unused",
+        password: "a password",
+    };
+    let paths = vec!["/a".to_string()];
+    let plan = Plan {
+        id: 7,
+        host: "laptop",
+        paths: &paths,
+        excludes: &crate::core::excludes::NO_EXCLUDES,
+    };
+    let (each, window) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Vec::new())));
+    let limit = SkippedLimit::default();
+    let done = run_restic(&Runs::default(), &restic, &plan, false, {
+        let (each, window, limit) = (each.clone(), window.clone(), limit.clone());
+        move |event| {
+            if matches!(event, RunEvent::Skipped { .. }) {
+                *each.lock().unwrap() += 1;
+            }
+            window.lock().unwrap().extend(limit.pass(event));
+        }
+    });
+    assert_eq!(done.unwrap().snapshot_id, "abcd");
+    // the command line says each one
+    assert_eq!(*each.lock().unwrap(), 3000);
+    let mut window = window.lock().unwrap();
+    window.extend(limit.rest());
+    let one_by_one = window
+        .iter()
+        .filter(|event| matches!(event, RunEvent::Skipped { .. }))
+        .count();
+    assert_eq!(one_by_one, Skipped::SHOWN);
+    assert!(matches!(
+        window.last(),
+        Some(RunEvent::SkippedMore { count: 2000 })
+    ));
+    std::fs::remove_dir_all(&work).unwrap();
 }

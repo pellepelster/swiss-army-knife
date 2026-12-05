@@ -5,14 +5,15 @@
 //! computer sees; the paths go to its standard input, the excludes in a file only the user reads
 
 use crate::core::api::REPOSITORIES;
+use crate::core::progress::Said;
 use crate::core::run::{RunError, failed};
 use sak_desktop_shared::api;
-use sak_desktop_shared::encoding::random_hex;
+use sak_desktop_shared::encoding::{lines, random_hex};
 use sak_desktop_shared::process::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, set_creation_flags};
 use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -36,9 +37,24 @@ fn find_program(path: Option<std::ffi::OsString>) -> Option<PathBuf> {
         .unwrap_or_default()
         .into_iter()
         .filter(|dir| dir.is_absolute())
-        .chain(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from))
+        .chain(package_dirs())
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// where the packages of linux and macOS put restic. A build of the tests takes the ones of
+/// `SAK_BACKUP_TEST_PACKAGES` instead, none when it is empty, so that a test finds no restic also
+/// on a machine that has one
+fn package_dirs() -> Vec<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dirs) = std::env::var_os("SAK_BACKUP_TEST_PACKAGES") {
+        return std::env::split_paths(&dirs)
+            .filter(|dir| dir.is_absolute())
+            .collect();
+    }
+    ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .map(PathBuf::from)
+        .to_vec()
 }
 
 /// the oldest restic all integration tests pass with: an older one restores no folder of a snapshot
@@ -141,6 +157,62 @@ pub(crate) fn creation_flags(own_group: bool, console: bool) -> u32 {
 /// runs a command of restic that no cancel stops
 pub(crate) fn uncancelled(command: &mut Command) -> Result<Output, RunError> {
     command.output().map_err(failed)
+}
+
+/// gets each line of the standard error of a command first: the ones it takes are not in the
+/// output (`read_all`)
+pub(crate) type Take<'a> = &'a mut (dyn FnMut(&str) -> bool + Send);
+
+/// runs a command with what `take` leaves of its standard error, e.g. a restore (`Restic::restore`)
+pub(crate) type RunTaking<'a> = &'a dyn Fn(&mut Command, Take) -> Result<Output, RunError>;
+
+/// `uncancelled` with what `take` leaves of the standard error
+#[cfg(test)]
+pub(crate) fn uncancelled_taking(command: &mut Command, take: Take) -> Result<Output, RunError> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    read_all(stdout, stderr, take, || child.wait().map_err(failed))
+}
+
+/// the output of a started command until `wait` gives its end: all of its standard output, of its
+/// standard error the lines `take` does not take, the first and the last ones (`Said`). Neither
+/// grows with what restic says of each file (BK-14)
+pub(crate) fn read_all(
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
+    take: Take,
+    wait: impl FnOnce() -> Result<std::process::ExitStatus, RunError>,
+) -> Result<Output, RunError> {
+    std::thread::scope(|scope| {
+        let stdout = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = stdout {
+                let _ = std::io::Read::read_to_end(&mut pipe, &mut bytes);
+            }
+            bytes
+        });
+        let stderr = scope.spawn(move || {
+            let mut said = Said::default();
+            for line in stderr.into_iter().flat_map(lines) {
+                if !take(&line) {
+                    said.push(line);
+                }
+            }
+            said.text()
+        });
+        let status = wait();
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        Ok(Output {
+            status: status?,
+            stdout,
+            stderr: stderr.into_bytes(),
+        })
+    })
 }
 
 /// how long the removal of the lock of a stopped restic may take (`Restic::unlock`)
@@ -291,28 +363,86 @@ impl Restic<'_> {
         folder: Option<&str>,
         only: &[String],
         target: &Path,
-        run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
-    ) -> Result<Vec<String>, RunError> {
+        run: RunTaking,
+    ) -> Result<Skipped, RunError> {
         let from = match folder {
             Some(folder) => format!("{snapshot}:/{folder}"),
             None => snapshot.to_string(),
         };
-        let mut command = self.command();
-        command.args(["restore", &from, "--target"]).arg(target);
-        for only in only {
-            command.args(["--include", only]);
+        self.unlocked(|| {
+            let mut command = self.command();
+            command.args(["restore", &from, "--target"]).arg(target);
+            for only in only {
+                command.args(["--include", only]);
+            }
+            let (hidden, mut skipped) = (self.hidden(), Skipped::default());
+            let output = run(&mut command, &mut |line| {
+                let file = skipped_file(line);
+                if let Some(file) = file {
+                    skipped.push(hidden.hide(file));
+                }
+                file.is_some()
+            })?;
+            let stderr = self.said(&output.stderr);
+            // restic ends with "There were <n> errors" when it skipped files
+            if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
+                return Ok(skipped);
+            }
+            if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
+                return Err(RunError::NoSnapshot);
+            }
+            Err(error_of(&stderr))
+        })
+    }
+
+    /// `attempt`, and once more after `unlock` when restic found the repository locked: the lock a
+    /// killed restic left goes then, e.g. after a shutdown or a power cut; one that is in use stays
+    /// and is said (DA-83)
+    pub fn unlocked<T>(
+        &self,
+        mut attempt: impl FnMut() -> Result<T, RunError>,
+    ) -> Result<T, RunError> {
+        match attempt() {
+            Err(RunError::Locked { .. }) => {
+                self.unlock();
+                attempt()
+            }
+            done => done,
         }
-        let output = run(&mut command)?;
-        let stderr = self.said(&output.stderr);
-        let skipped = skipped(&stderr);
-        // restic ends with "There were <n> errors" when it skipped files
-        if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
-            return Ok(skipped);
+    }
+}
+
+/// the files a run skipped, each with why: the first `SHOWN`, then only how many more (BK-14)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Skipped {
+    pub first: Vec<String>,
+    pub more: usize,
+}
+
+impl Skipped {
+    /// as many as the window lists (ui/run.js: MAX_SKIPPED)
+    pub const SHOWN: usize = 1000;
+
+    pub fn push(&mut self, file: String) {
+        match self.first.len() < Self::SHOWN {
+            true => self.first.push(file),
+            false => self.more += 1,
         }
-        if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
-            return Err(RunError::NoSnapshot);
+    }
+
+    pub fn extend(&mut self, other: Skipped) {
+        for file in other.first {
+            self.push(file);
         }
-        Err(error_of(&stderr))
+        self.more += other.more;
+    }
+
+    pub fn count(&self) -> usize {
+        self.first.len() + self.more
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count() == 0
     }
 }
 
@@ -341,13 +471,9 @@ pub(crate) const SAK_TAG: &str = "sak";
 /// what the tag of the snapshots of a backup plan starts with, its id follows
 pub(crate) const PLAN_TAG: &str = "sak-plan-";
 
-/// the files a restore skipped, each with why, from what restic wrote to its standard error
-fn skipped(stderr: &str) -> Vec<String> {
-    stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("ignoring error for "))
-        .map(String::from)
-        .collect()
+/// the file a restore skipped, with why, of a line of its standard error
+fn skipped_file(line: &str) -> Option<&str> {
+    line.strip_prefix("ignoring error for ")
 }
 
 /// how many of the last, daily, weekly, monthly and yearly snapshots of a backup plan a run keeps;
@@ -406,20 +532,24 @@ impl Restic<'_> {
         if options.is_empty() {
             return Ok(0);
         }
-        let output = run(self
-            .command()
-            .args(["forget", "--json", "--group-by", "", "--tag"])
-            .arg(plan.tag())
-            .args(options))?;
-        if !output.status.success() {
-            return Err(error_of(&self.said(&output.stderr)));
-        }
+        let succeeded = |command: &mut Command| {
+            self.unlocked(|| {
+                let output = run(command)?;
+                match output.status.success() {
+                    true => Ok(output),
+                    false => Err(error_of(&self.said(&output.stderr))),
+                }
+            })
+        };
+        let output = succeeded(
+            self.command()
+                .args(["forget", "--json", "--group-by", "", "--tag"])
+                .arg(plan.tag())
+                .args(&options),
+        )?;
         let removed = removed(&self.said(&output.stdout));
         if removed > 0 {
-            let output = run(self.command().arg("prune"))?;
-            if !output.status.success() {
-                return Err(error_of(&self.said(&output.stderr)));
-            }
+            succeeded(self.command().arg("prune"))?;
         }
         Ok(removed)
     }
@@ -884,7 +1014,7 @@ exit 1
             format!(
                 "restore {:?}",
                 restic
-                    .restore("f7dfa4f1", None, &[], &work, &uncancelled)
+                    .restore("f7dfa4f1", None, &[], &work, &uncancelled_taking)
                     .unwrap_err()
             ),
             format!(
@@ -936,13 +1066,14 @@ exit 1
         let stderr = "restoring <Snapshot 47159aa1 of [/home/anna/x] by anna@h> to /\n\
             ignoring error for /home/anna/x/.git/objects/ab/cd: open /home/anna/x/.git/objects/ab/cd: permission denied\n\
             Summary: Restored 10 files/dirs (4 B) in 0:00\nFatal: There were 1 errors\n";
+        let skipped: Vec<&str> = stderr.lines().filter_map(skipped_file).collect();
         assert_eq!(
-            skipped(stderr),
+            skipped,
             [
                 "/home/anna/x/.git/objects/ab/cd: open /home/anna/x/.git/objects/ab/cd: permission denied"
             ]
         );
-        assert!(skipped("Fatal: wrong password").is_empty());
+        assert_eq!(skipped_file("Fatal: wrong password"), None);
     }
 
     #[test]

@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once, and `BK-10`.
+once, and `BK-10`; then `BK-14` and the tests of the command line and of the window.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -71,18 +71,6 @@ backup.
 Fix: an id of the computer of its own (e.g. the machine id) with the plan; a warning when plans of two computers
 share a name.
 
-### `BK-14` What a run skipped crosses ipc without a limit (read)
-
-The page shows at most 1000 skipped paths and "and n more", and a backup keeps only the first and the last 100 lines
-of standard error. But:
-
-- restore: `Runs::output` reads all of standard error, every "ignoring error for" line goes into a list, and all of
-  the list goes over ipc; a read-only target of a million files is hundreds of megabytes
-- backup: each skipped path is an event of its own over ipc
-
-Fix: a restore reads standard error line by line and keeps the first lines and a count of the rest; a backup sends
-the skipped paths up to the limit of the page and then a count.
-
 ## Could fix
 
 ### `BK-22` Small things of sakbackup (read)
@@ -98,5 +86,3 @@ the skipped paths up to the limit of the page and then a count.
 By risk; each names what to assert and where.
 
 1. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
-2. the command line when it fails: an ambiguous snapshot, no restic (restic is also looked for in `/usr/bin`, so a
-   test needs a machine without it) (sakbackup e2e)

@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected. Since then, `DA-105`, `DA-87` and `DA-76` are fixed.
+moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76` and `DA-83` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -64,18 +64,6 @@ is sold out (`ResourceUnavailable`), the deployment has no server until it works
 stay.
 
 Fix: a check before the destroy, for example that the type is available at the location.
-
-### sakbackup
-
-#### `DA-83` A lock that a dead sakbackup left is never removed (read; restic, suspected)
-
-`unlock` runs only after a cancel of sakbackup itself (`core/run.rs`). The window has no handler for the end of the
-session or of the program (`gui/mod.rs`): after a sign-out of the desktop, a shutdown, a kill or a power cut, restic
-leaves its lock. Each expiry and each delete of a snapshot then ends with `Locked`, and a timer fails each run. The
-text says to run `restic unlock`, for which the user has no token.
-
-Fix: on `Locked`, one `unlock` (it removes only locks that are not in use) and one more try; stop the run when the
-window is asked to end.
 
 ### Shared
 

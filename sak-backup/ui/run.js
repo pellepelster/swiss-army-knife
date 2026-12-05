@@ -38,7 +38,8 @@ new ResizeObserver(() => {
   else status.removeAttribute('tabindex');
 }).observe(status);
 
-// how many skipped paths the list shows, then "and n more"; the command line says them all
+// how many skipped paths the list shows, then "and n more"; rust sends no more of them than this
+// (core/restic.rs: Skipped::SHOWN), then their number. The command line of a backup says them all
 const MAX_SKIPPED = 1000;
 // how many there are, the ones the list does not have yet, and the line of the rest
 let skippedCount = 0;
@@ -88,9 +89,16 @@ function addSkipped(message) {
   skippedTimer ??= setTimeout(listSkipped, 100);
 }
 
-function showSkipped(messages) {
+// the paths past the list, `count` of them so far
+function moreSkipped(count) {
+  skippedCount = MAX_SKIPPED + count;
+  skippedTimer ??= setTimeout(listSkipped, 100);
+}
+
+function showSkipped(messages, more = 0) {
   clearSkipped();
   for (const message of messages) addSkipped(message);
+  if (more > 0) skippedCount = MAX_SKIPPED + more;
   clearTimeout(skippedTimer);
   listSkipped();
 }
@@ -292,6 +300,8 @@ async function backUp(password, init, remember) {
       setStatus(status, text('ui.plans.run_expiring'));
     } else if (event.kind === 'skipped') {
       addSkipped(text('common.run.skipped', { message: event.message }));
+    } else if (event.kind === 'skipped_more') {
+      moreSkipped(event.count);
     }
   };
   const summary = await invoke('run_backup', { id: shown.plan.id, password, init, remember, onEvent });
@@ -386,9 +396,12 @@ export async function startRestore(plan, repository, target) {
 async function restore(target, password, remember) {
   try {
     const summary = await invoke('restore_backup', { id: shown.plan.id, target, password, remember });
-    if (summary.skipped.length > 0) {
-      setFailure(status, text('ui.plans.restore_skipped', { count: summary.skipped.length }));
-      showSkipped(summary.skipped);
+    // the first ones, and how many more (BK-14); a stand-in of rust in a test may leave out the number
+    const more = summary.skippedMore ?? 0;
+    const count = summary.skipped.length + more;
+    if (count > 0) {
+      setFailure(status, text('ui.plans.restore_skipped', { count }));
+      showSkipped(summary.skipped, more);
     } else {
       const name = shown.plan.name;
       setStatus(status, target ? text('ui.plans.restored_to', { name, target }) : text('ui.plans.restored', { name }));

@@ -2,6 +2,10 @@
 //! and the session are the ones of sak-desktop-shared, the session token in the keychain of the
 //! system (SECURITY-4)
 
+use crate::core::restic::UNLOCK_WAIT;
+use crate::core::runs::{self, Runs};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::Manager;
 
 mod commands;
@@ -36,6 +40,8 @@ pub fn run() {
             if let Err(error) = tray::create(app.handle()) {
                 eprintln!("the icon in the tray was not created: {error}");
             }
+            #[cfg(unix)]
+            exit_on_signals(app.handle());
             Ok(())
         })
         // closed while something runs, the window goes to the tray (tray.rs)
@@ -85,8 +91,64 @@ pub fn run() {
             commands::password_kept,
             commands::forget_password
         ])
-        .run(tauri::generate_context!())
-        .expect("the window of sakbackup");
+        .build(tauri::generate_context!())
+        .expect("the window of sakbackup")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+                exit_requested(app, &api, code);
+            }
+        });
+}
+
+/// whether sakbackup ends after its run stopped (`exit_requested`)
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+/// sakbackup ends only after its run stopped, as a cancel stops it, so restic leaves no lock (DA-83);
+/// at most `UNLOCK_WAIT` and a little more. A close of the window while something runs is no
+/// request to end (tray.rs), a quit of the tray stopped the run already
+fn exit_requested(app: &tauri::AppHandle, api: &tauri::ExitRequestApi, code: Option<i32>) {
+    let runs = app.state::<Runs>().inner().clone();
+    if !runs.is_running() || STOPPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    api.prevent_exit();
+    runs::cancel(&runs);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        runs.wait(UNLOCK_WAIT + Duration::from_secs(5));
+        app.exit(code.unwrap_or(0));
+    });
+}
+
+/// a signal that ends a program, e.g. of the end of the session or of a shutdown, ends sakbackup as
+/// a quit does (`exit_requested`); a second one at once. Restic is in a group of its own then, so a
+/// Ctrl-C in the terminal reaches sakbackup only. A signal sakbackup was started to ignore stays
+/// ignored
+#[cfg(unix)]
+fn exit_on_signals(app: &tauri::AppHandle) {
+    use tokio::signal::unix::{SignalKind, signal};
+    crate::core::restic::in_own_group();
+    for kind in [
+        SignalKind::interrupt(),
+        SignalKind::terminate(),
+        SignalKind::hangup(),
+    ] {
+        if crate::cli::ignored(kind.as_raw_value()) {
+            continue;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(mut signals) = signal(kind) else {
+                return;
+            };
+            if signals.recv().await.is_some() {
+                app.exit(sak_desktop_shared::exit::EXIT_STOPPED);
+            }
+            if signals.recv().await.is_some() {
+                std::process::exit(sak_desktop_shared::exit::EXIT_STOPPED);
+            }
+        });
+    }
 }
 
 // the language and the texts of the page: its own below `ui.` and `common.` in locales/, and the

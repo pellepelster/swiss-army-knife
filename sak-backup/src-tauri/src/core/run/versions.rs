@@ -8,7 +8,7 @@ mod releases;
 
 use super::*;
 use crate::core::excludes::{Excludes, NO_EXCLUDES};
-use crate::core::restic::{MINIMUM, is_supported};
+use crate::core::restic::{MINIMUM, is_supported, uncancelled_taking};
 use crate::core::restore::restore_newest;
 use crate::core::runs::cancel;
 use crate::core::snapshots::{self, Snapshot};
@@ -370,7 +370,7 @@ fn says_what_it_could_not_read(local: &Local) {
         let target = local.work.join("read");
         let run = Runs::default().begin().unwrap();
         let restored = restore_newest(&run, &local.restic(), &plan, Some(&target));
-        assert_eq!(restored, Ok(vec![]));
+        assert_eq!(restored, Ok(Skipped::default()));
         let in_snapshot = below(&target, &exclusive);
         if skipped.len() == before {
             assert_eq!(read(&in_snapshot), "exclusive");
@@ -422,7 +422,7 @@ fn leaves_out_caches_only_when_asked(local: &Local) {
         let target = local.work.join(format!("target-{id}"));
         let run = Runs::default().begin().unwrap();
         let restored = restore_newest(&run, &local.restic(), &plan, Some(&target));
-        assert_eq!(restored, Ok(vec![]));
+        assert_eq!(restored, Ok(Skipped::default()));
         assert_eq!(read(&below(&target, &local.source.join("kept.txt"))), "x");
         assert_eq!(below(&target, &cached).exists(), !caches);
     }
@@ -445,7 +445,7 @@ fn refuses_a_wrong_password(local: &Local) {
     assert_eq!(snapshots::forget(&wrong, &id, &uncancelled), refused);
     let expired = wrong.expire(&plan, &keep, &uncancelled);
     assert_eq!(expired.map(|_| ()), refused);
-    let restored = wrong.restore(&id, None, &[], &target, &uncancelled);
+    let restored = wrong.restore(&id, None, &[], &target, &uncancelled_taking);
     assert_eq!(restored.map(|_| ()), refused);
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &wrong, &plan, Some(&target));
@@ -476,7 +476,7 @@ fn lists_and_deletes_snapshots(local: &Local) {
     let forgotten = snapshots::forget(&restic, unknown, &uncancelled);
     assert_eq!(forgotten, Err(RunError::UnknownSnapshot));
     let target = local.work.join("target");
-    let restored = restic.restore(unknown, None, &[], &target, &uncancelled);
+    let restored = restic.restore(unknown, None, &[], &target, &uncancelled_taking);
     assert_eq!(restored, Err(RunError::NoSnapshot));
     assert_eq!(snapshots::forget(&restic, &first, &uncancelled), Ok(()));
     assert_eq!(local.ids(), [second]);
@@ -508,7 +508,7 @@ fn restores_below_a_folder(local: &Local) {
     let target = local.work.join("a target");
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &local.restic(), &local.plan(7), Some(&target));
-    assert_eq!(restored, Ok(vec![]));
+    assert_eq!(restored, Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(&below(&target, path)), *content);
     }
@@ -528,7 +528,7 @@ fn restores_where_the_files_were(local: &Local) {
     let restore = || restore_newest(&run, &local.restic(), &local.plan(7), None);
     // all of it was deleted, also the folders
     std::fs::remove_dir_all(&local.source).unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(path), *content);
     }
@@ -537,7 +537,7 @@ fn restores_where_the_files_were(local: &Local) {
     std::fs::remove_file(&files[1].0).unwrap();
     std::fs::write(&files[0].0, "changed since, and longer").unwrap();
     let new = local.write("nested/new.txt", "new");
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(path), *content);
     }
@@ -586,13 +586,13 @@ fn keeps_a_link_above_the_files(local: &Local) {
 
     std::fs::write(&file, "changed since").unwrap();
     std::fs::write(&next_to_it, "changed since").unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     assert_eq!(read(&next_to_it), "original");
     assert!(is_link());
     assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
     // also when only the link is left of it
     std::fs::remove_dir_all(real.join("anna")).unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     assert!(is_link());
     assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
 }
@@ -637,7 +637,7 @@ fn restores_only_what_the_plan_has(local: &Local) {
 
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &local.restic(), &plan, None);
-    assert_eq!(restored, Ok(vec![]));
+    assert_eq!(restored, Ok(Skipped::default()));
     assert_eq!(read(&single), "single");
     assert_eq!(read(&nested), "nested");
     assert_eq!(read(&special), "special");
@@ -666,7 +666,7 @@ fn says_what_it_could_not_write(local: &Local) {
     let not_written = restored.unwrap();
     assert!(!not_written.is_empty());
     let of_letter = |said: &String| said.contains("letter.txt");
-    assert!(not_written.iter().all(of_letter), "{not_written:?}");
+    assert!(not_written.first.iter().all(of_letter), "{not_written:?}");
     assert_eq!(read(&other), "other");
     // restic gives the folder the permissions of the file, with which it can not be opened
     #[cfg(unix)]
@@ -689,10 +689,11 @@ fn restores_a_folder_of_a_snapshot(local: &Local) {
     for (drive, path, content) in [("C", "Users/photo.jpg", "photo"), ("d", "data.txt", "data")] {
         let target = local.work.join(format!("drive-{drive}"));
         let folder = format!("{source}/{drive}");
-        let restored = local
-            .restic()
-            .restore(&id, Some(&folder), &[], &target, &uncancelled);
-        assert_eq!(restored, Ok(vec![]));
+        let restored =
+            local
+                .restic()
+                .restore(&id, Some(&folder), &[], &target, &uncancelled_taking);
+        assert_eq!(restored, Ok(Skipped::default()));
         assert_eq!(read(&target.join(path)), content);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 1);
     }

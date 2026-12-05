@@ -11,6 +11,9 @@ mod messages;
 mod progress;
 mod signals;
 
+#[cfg(unix)]
+pub(crate) use signals::ignored;
+
 use crate::core::api::{self, PLANS, REPOSITORIES, host};
 use crate::core::passwords::{Given, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
@@ -377,6 +380,8 @@ async fn run_plan(
                     tell!("{}", t!("common.run.skipped", message = message))
                 }
                 progress @ RunEvent::Progress { .. } => line.show(&progress),
+                // the command line says each path (`SkippedLimit` is the window's)
+                RunEvent::SkippedMore { .. } => {}
             }
         })
     })
@@ -481,12 +486,15 @@ async fn restore_plan(
         restore::restore(sessions, &runs, passwords, id, target.clone(), given)
     })
     .await?;
-    // the others are restored, the command still fails
-    for file in &skipped {
+    // the others are restored, the command still fails; the first ones only (BK-14)
+    for file in &skipped.first {
         tell!("{}", t!("common.run.skipped", message = file));
     }
+    if skipped.more > 0 {
+        tell!("{}", t!("cli.skipped_more", count = skipped.more));
+    }
     if !skipped.is_empty() {
-        let count = skipped.len();
+        let count = skipped.count();
         let said = match in_place {
             true => t!("cli.restored_in_place_partly", plan = plan, count = count),
             false => t!(

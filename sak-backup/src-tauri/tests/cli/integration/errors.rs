@@ -144,3 +144,102 @@ fn a_restic_that_is_too_old_is_refused_before_it_does_anything() {
     let calls = std::fs::read_to_string(&calls).unwrap();
     assert!(calls.lines().all(|call| call == "version"), "{calls}");
 }
+
+/// a snapshot is named by its id or the start of it, which must name one only; the restic of the
+/// machine makes no two ids with the same start, a restic of the test lists them
+#[cfg(unix)]
+#[test]
+fn a_start_of_an_id_that_names_two_snapshots_deletes_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let instance = Instance::start("ambiguous");
+    let documents = instance.work.join("documents");
+    folder(&documents);
+    instance.back_up("documents", "my-backups", &documents);
+
+    let bin = instance.work.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let calls = instance.work.join("calls");
+    let snapshot = |id: &str| {
+        format!(
+            r#"{{"id":"{id}","short_id":"{}","time":"2026-11-30T10:00:00Z","hostname":"laptop","paths":["/a"],"tags":["sak-plan-1"]}}"#,
+            &id[..8]
+        )
+    };
+    let listed = format!(
+        "[{},{}]",
+        snapshot(&format!("abcdef01{}", "1".repeat(56))),
+        snapshot(&format!("abcdef01{}", "2".repeat(56)))
+    );
+    let script = format!(
+        "#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$1\" in\n\
+         version) echo 'restic 0.17.3 compiled with go1.23' ;;\n\
+         snapshots) echo '{listed}' ;;\n\
+         cat | forget) ;;\n\
+         *) exit 1 ;;\nesac\n",
+        calls.display()
+    );
+    std::fs::write(bin.join("restic"), script).unwrap();
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("restic"), mode).unwrap();
+    let port = instance.backend.as_ref().unwrap().port;
+    let args = ["snapshot", "delete", "abcdef01", "--repo", "my-backups"];
+    let output = sakbackup_command(&instance.work, port, &instance.token, REPO_PASSWORD, &args)
+        .env("PATH", &bin)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(said.contains("no snapshot with this ID"), "{said}");
+    let called = std::fs::read_to_string(&calls).unwrap();
+    assert!(called.lines().all(|call| call != "forget"), "{called}");
+    // the longer id names one
+    let one = format!("abcdef01{}", "2".repeat(8));
+    let args = ["snapshot", "delete", &one, "--repo", "my-backups"];
+    let output = sakbackup_command(&instance.work, port, &instance.token, REPO_PASSWORD, &args)
+        .env("PATH", &bin)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let calls = std::fs::read_to_string(&calls).unwrap();
+    assert!(calls.lines().any(|call| call == "forget"), "{calls}");
+}
+
+/// restic is looked for on the path and where the packages put it; a build of the tests looks in
+/// the folders of SAK_BACKUP_TEST_PACKAGES instead, none here, so that this machine has none
+#[test]
+fn without_restic_each_command_that_needs_it_says_so() {
+    let instance = Instance::start("no-restic");
+    let documents = instance.work.join("documents");
+    folder(&documents);
+    instance.back_up("documents", "my-backups", &documents);
+    let listed = instance.run(&["snapshot", "list", "--repo", "my-backups"]);
+    let id = listed.split('\t').next().unwrap();
+
+    let empty = instance.work.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let port = instance.backend.as_ref().unwrap().port;
+    for args in [
+        &["run", "documents"][..],
+        &["restore", "documents", "--in-place"],
+        &["snapshot", "list", "--repo", "my-backups"],
+        &["snapshot", "delete", id, "--repo", "my-backups"],
+    ] {
+        let output = sakbackup_command(&instance.work, port, &instance.token, REPO_PASSWORD, args)
+            .env("PATH", &empty)
+            .env("SAK_BACKUP_TEST_PACKAGES", "")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {said}");
+        assert!(
+            said.contains("restic is not installed on this computer. Install it, e.g. with the package manager."),
+            "{args:?}: {said}"
+        );
+    }
+    // the snapshot is still there
+    assert!(
+        instance
+            .run(&["snapshot", "list", "--repo", "my-backups"])
+            .contains(id)
+    );
+}

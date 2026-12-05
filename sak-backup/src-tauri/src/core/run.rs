@@ -8,7 +8,7 @@ use crate::core::passwords::{Choice, Chosen, Given, PasswordStore, Source, run_w
 use crate::core::progress::{Pace, Parsed, Rate, Said, parse};
 use crate::core::repository::Repository;
 use crate::core::restic::{
-    Hidden, Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
+    Hidden, Keep, Plan, Restic, SAK_TAG, Skipped, give_paths, uncancelled, unread, warning_of,
 };
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
@@ -48,8 +48,66 @@ pub enum RunEvent {
     },
     /// a path restic could not read, e.g. one that is gone; the run goes on
     Skipped { message: String },
+    /// how many paths restic could not read after the first `Skipped::SHOWN`, which the window
+    /// gets as a number only (`SkippedLimit`)
+    SkippedMore { count: u64 },
     /// restic removes the snapshots the plan no longer keeps (BACKUP-8)
     Expiring,
+}
+
+/// what of the events of a backup crosses ipc to the window: the first `Skipped::SHOWN` paths that
+/// were skipped one by one, then how many more, at most once a second (BK-14)
+#[derive(Clone)]
+pub struct SkippedLimit(Arc<Mutex<Beyond>>);
+
+struct Beyond {
+    shown: usize,
+    count: u64,
+    told: u64,
+    pace: Pace,
+}
+
+impl Default for SkippedLimit {
+    fn default() -> Self {
+        SkippedLimit(Arc::new(Mutex::new(Beyond {
+            shown: 0,
+            count: 0,
+            told: 0,
+            pace: Pace::once_a_second(),
+        })))
+    }
+}
+
+impl SkippedLimit {
+    /// what goes on of `event`: none of a path past the limit, unless the count of them is due
+    pub fn pass(&self, event: RunEvent) -> Option<RunEvent> {
+        if !matches!(event, RunEvent::Skipped { .. }) {
+            return Some(event);
+        }
+        let mut beyond = self.0.lock().unwrap();
+        if beyond.shown < Skipped::SHOWN {
+            beyond.shown += 1;
+            return Some(event);
+        }
+        beyond.count += 1;
+        match beyond.pace.due(Instant::now()) {
+            true => Some(beyond.tell()),
+            false => None,
+        }
+    }
+
+    /// the count of the paths past the limit when it changed since it was told; at the end of a run
+    pub fn rest(&self) -> Option<RunEvent> {
+        let mut beyond = self.0.lock().unwrap();
+        (beyond.count > beyond.told).then(|| beyond.tell())
+    }
+}
+
+impl Beyond {
+    fn tell(&mut self) -> RunEvent {
+        self.told = self.count;
+        RunEvent::SkippedMore { count: self.count }
+    }
 }
 
 /// what a run that ended added, as restic sums it up
@@ -374,8 +432,17 @@ fn backup(
         return Err(RunError::Cancelled);
     }
     let runs = &run.runs;
-    let result = run_restic_now(runs, restic, plan, init, on_event);
-    *runs.0.child.lock().unwrap() = None;
+    // the repository is there after a first try that was locked (DA-83)
+    let mut first = init;
+    let result = restic.unlocked(|| {
+        if run.cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        let result = run_restic_now(runs, restic, plan, first, on_event.clone());
+        first = false;
+        *runs.0.child.lock().unwrap() = None;
+        result
+    });
     if result.is_err() && run.cancelled() {
         restic.unlock();
         return Err(RunError::Cancelled);
@@ -524,6 +591,36 @@ pub(crate) fn failed(error: impl std::fmt::Display) -> RunError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_gets_the_first_skipped_paths_then_how_many_more() {
+        let limit = SkippedLimit::default();
+        let skipped = || RunEvent::Skipped {
+            message: "/a".to_string(),
+        };
+        let passed = (0..Skipped::SHOWN + 5000)
+            .filter_map(|_| limit.pass(skipped()))
+            .collect::<Vec<_>>();
+        let each = passed
+            .iter()
+            .filter(|event| matches!(event, RunEvent::Skipped { .. }));
+        assert_eq!(each.count(), Skipped::SHOWN);
+        // the first count at once, then no more than one a second
+        assert!(matches!(
+            passed[Skipped::SHOWN],
+            RunEvent::SkippedMore { count: 1 }
+        ));
+        assert!(passed.len() < Skipped::SHOWN + 5, "{}", passed.len());
+        assert!(matches!(
+            limit.rest(),
+            Some(RunEvent::SkippedMore { count: 5000 })
+        ));
+        assert!(limit.rest().is_none());
+        assert!(matches!(
+            limit.pass(RunEvent::Expiring),
+            Some(RunEvent::Expiring)
+        ));
+    }
 
     #[test]
     fn a_new_repository_is_initialized_only_when_asked_never_with_a_kept_password() {
