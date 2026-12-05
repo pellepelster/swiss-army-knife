@@ -32,7 +32,7 @@ common:
     restore_stopped: "The restore was stopped. Some files may already have been restored."
     delete_stopped: "Deleting the snapshot was stopped. It may already be deleted."
     not_in_place: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
-    locked: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped on another computer, its lock goes 30 minutes after it stopped."
+    locked: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped, its lock goes 15 minutes after it stopped on this computer, 30 minutes on another one."
     expire_failed: "The backup is done, but the older snapshots could not be deleted: %{error}"
     expire_cancelled: "The backup is done, but deleting the older snapshots was cancelled. Some may already be deleted."
   password:

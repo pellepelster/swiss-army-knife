@@ -89,7 +89,7 @@ impl From<RunError> for ErrorResponse {
             ),
             RunError::Running => new(codes::RUNNING, "ui.plans.run_busy"),
             RunError::RunningElsewhere => new(codes::RUNNING_ELSEWHERE, "ui.plans.run_elsewhere"),
-            RunError::Locked { by } => {
+            RunError::Locked { by, .. } => {
                 ErrorResponse::new(codes::LOCKED, t!("common.run.locked", by = by))
             }
             RunError::NoSnapshot => new(codes::NO_SNAPSHOT, "ui.plans.no_snapshot"),
@@ -185,7 +185,7 @@ pub(super) fn window_fixtures() -> serde_json::Value {
         "notStoredUncertain": not_stored(false, true),
         "notStoredCreated": not_stored(true, false),
         "repositoryMissing": run(RunError::RepositoryMissing),
-        "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string() }),
+        "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string(), age: None }),
         "failed": run(RunError::Failed { message: "no space left".to_string() }),
         "restoredPartly": run(RunError::RestoredPartly {
             error: Box::new(RunError::Failed { message: "no space left".to_string() }),
@@ -235,7 +235,10 @@ mod tests {
             RunError::OtherComputer { host: text() },
             RunError::Running,
             RunError::RunningElsewhere,
-            RunError::Locked { by: text() },
+            RunError::Locked {
+                by: text(),
+                age: None,
+            },
             RunError::NoSnapshot,
             RunError::NotInPlace { path: text() },
             RunError::UnknownSnapshot,
@@ -354,6 +357,7 @@ mod tests {
         let locked = json(RunSummary {
             expire_failed: Some(RunError::Locked {
                 by: "PID 7".to_string(),
+                age: None,
             }),
             ..summary
         });

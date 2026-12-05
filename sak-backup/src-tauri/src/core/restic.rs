@@ -395,15 +395,17 @@ impl Restic<'_> {
         })
     }
 
-    /// `attempt`, and once more after `unlock` when restic found the repository locked: the lock a
-    /// killed restic left goes then, e.g. after a shutdown or a power cut; one that is in use stays
-    /// and is said (DA-83)
+    /// `attempt`, and once more after `unlock` when restic found the repository locked by a lock
+    /// older than `LEFT_LOCK_AGE`: the one a killed restic left, e.g. after a shutdown or a power cut
+    /// (DA-83). A younger one stays and is said: restic takes the lock of a process of the same host
+    /// name that is not running here for one left, also when it runs on another computer of that
+    /// name (BK-12), and that one may prune while this one backs up
     pub fn unlocked<T>(
         &self,
         mut attempt: impl FnMut() -> Result<T, RunError>,
     ) -> Result<T, RunError> {
         match attempt() {
-            Err(RunError::Locked { .. }) => {
+            Err(RunError::Locked { age: Some(age), .. }) if age >= LEFT_LOCK_AGE => {
                 self.unlock();
                 attempt()
             }
@@ -643,7 +645,8 @@ pub(crate) fn error_of(stderr: &str) -> RunError {
         return RunError::WrongPassword;
     }
     if let Some(by) = stderr.lines().find_map(locked_by) {
-        return RunError::Locked { by };
+        let age = stderr.lines().find_map(lock_age);
+        return RunError::Locked { by, age };
     }
     // a crash of restic ends with the stack trace of go, whose last line is a file of its runtime:
     // the reason is before it, else the line of the panic (DA-87)
@@ -670,6 +673,44 @@ fn starts_trace(line: &str) -> bool {
     line.starts_with("panic: ")
         || line.starts_with("fatal error: ")
         || (line.starts_with("goroutine ") && line.trim_end().ends_with(':'))
+}
+
+/// the age of a lock from which on nobody uses it: restic renews a lock in use every 5 minutes, the
+/// rest is room for clocks that differ between computers
+pub(crate) const LEFT_LOCK_AGE: Duration = Duration::from_secs(15 * 60);
+
+/// since when the lock restic could not get was made or renewed, from the line that says so:
+/// `lock was created at 2026-11-30 13:01:00 (1h2m3.5s ago)`, a duration as go writes it
+fn lock_age(line: &str) -> Option<Duration> {
+    let rest = line.trim().strip_prefix("lock was created at ")?;
+    let duration = rest.rsplit_once('(')?.1.strip_suffix(" ago)")?;
+    go_duration(duration)
+}
+
+/// a duration as go writes it, e.g. `1h2m3.048590414s`, `490ms` or `0s`
+pub(crate) fn go_duration(text: &str) -> Option<Duration> {
+    let mut total = 0f64;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let number_end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.'))?;
+        let number: f64 = rest[..number_end].parse().ok()?;
+        rest = &rest[number_end..];
+        let unit_end = rest
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(rest.len());
+        let seconds = match &rest[..unit_end] {
+            "h" => 3600.0,
+            "m" => 60.0,
+            "s" => 1.0,
+            "ms" => 1e-3,
+            "us" | "µs" => 1e-6,
+            "ns" => 1e-9,
+            _ => return None,
+        };
+        total += number * seconds;
+        rest = &rest[unit_end..];
+    }
+    Some(Duration::from_secs_f64(total))
 }
 
 /// the process that has the lock restic could not get, `PID 7 on laptop`, from the line that says
@@ -1092,6 +1133,29 @@ exit 1
     }
 
     #[test]
+    fn the_age_of_a_lock_is_read_as_go_writes_it() {
+        let line = |age: &str| format!("lock was created at 2026-11-30 13:01:00 ({age} ago)");
+        for (age, seconds) in [
+            ("490ms", 0.49),
+            ("3.048590414s", 3.048590414),
+            ("2m3.5s", 123.5),
+            ("1h2m0s", 3720.0),
+            ("0s", 0.0),
+        ] {
+            let read = lock_age(&line(age)).unwrap();
+            assert!(
+                (read.as_secs_f64() - seconds).abs() < 1e-6,
+                "{age}: {read:?}"
+            );
+        }
+        assert_eq!(lock_age("lock was created at 2026-11-30 13:01:00"), None);
+        assert_eq!(lock_age(&line("soon")), None);
+        assert_eq!(lock_age("storage ID c00e5e35"), None);
+        assert!(lock_age(&line("15m0s")).unwrap() >= LEFT_LOCK_AGE);
+        assert!(lock_age(&line("14m59s")).unwrap() < LEFT_LOCK_AGE);
+    }
+
+    #[test]
     fn a_wrong_password_is_told_apart_from_other_errors() {
         assert_eq!(
             error_of("Fatal: wrong password or no key found"),
@@ -1127,6 +1191,7 @@ exit 1
         };
         let expected = RunError::Locked {
             by: "PID 201080 on fry".to_string(),
+            age: Some(Duration::from_nanos(3_048_590_414)),
         };
         for stderr in [
             locked(""),

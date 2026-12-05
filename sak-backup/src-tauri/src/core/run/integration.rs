@@ -444,7 +444,7 @@ fn a_repository_another_restic_works_on_is_said_to_be_locked_by_it() {
     drop(other.stdin.take());
     other.wait().unwrap();
 
-    let Err(RunError::Locked { by }) = expired else {
+    let Err(RunError::Locked { by, .. }) = expired else {
         panic!("{expired:?}");
     };
     assert!(by.starts_with(&format!("PID {pid} on ")), "{by}");
@@ -1046,7 +1046,7 @@ async fn a_remembered_password_is_kept_before_restic_creates_backs_up_or_fails()
 }
 
 #[test]
-fn a_lock_that_a_killed_restic_left_goes_before_the_next_command() {
+fn a_lock_that_a_killed_restic_left_stays_while_it_is_young_and_unlock_removes_it() {
     let program = crate::core::restic::program().expect("restic on the path");
     let work = dir("stale-lock");
     let repository = work.join("repository");
@@ -1075,15 +1075,25 @@ fn a_lock_that_a_killed_restic_left_goes_before_the_next_command() {
         ..Keep::default()
     };
     let run = Runs::default().begin().unwrap();
-    assert_eq!(expire(&run, &restic, &plan, &keep), Ok(0));
+    // young: it may be the lock of a computer of the same host name that prunes now (BK-12)
+    let expired = expire(&run, &restic, &plan, &keep);
+    let Err(RunError::Locked { age: Some(age), .. }) = expired else {
+        panic!("{expired:?}");
+    };
+    assert!(age < crate::core::restic::LEFT_LOCK_AGE, "{age:?}");
+    assert_eq!(count(&locks), 1);
+    // restic removes the lock of a process of this host that is gone
+    restic.unlock();
     assert_eq!(count(&locks), 0);
+    assert_eq!(expire(&run, &restic, &plan, &keep), Ok(0));
     std::fs::remove_dir_all(&work).unwrap();
 }
 
-/// a restic whose repository is locked until `unlock` runs, which removes the lock only when it is
-/// `stale`; each command it got is a line of `calls` in `work`
+/// a restic whose repository is locked by a lock made `age` ago (as go writes a duration) until
+/// `unlock` runs, which removes it only when it is `removable`; each command it got is a line of
+/// `calls` in `work`
 #[cfg(unix)]
-fn locked_restic(work: &std::path::Path, stale: bool) -> PathBuf {
+fn locked_restic(work: &std::path::Path, age: &str, removable: bool) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::remove_file(work.join("unlocked"));
     let _ = std::fs::remove_file(work.join("calls"));
@@ -1094,6 +1104,7 @@ fn locked_restic(work: &std::path::Path, stale: bool) -> PathBuf {
          if [ \"$1\" = unlock ]; then [ {} = 1 ] && touch unlocked; exit 0; fi\n\
          if [ ! -e unlocked ]; then\n\
            echo 'unable to create lock in backend: repository is already locked by PID 7 on laptop by anna (UID 1000, GID 1000)' >&2\n\
+           echo 'lock was created at 2026-11-30 13:01:00 ({age} ago)' >&2\n\
            exit 1\nfi\n\
          case \"$1\" in\n\
            snapshots) echo '{snapshots}' ;;\n\
@@ -1101,7 +1112,7 @@ fn locked_restic(work: &std::path::Path, stale: bool) -> PathBuf {
            backup) cat > /dev/null; echo '{summary}' ;;\n\
          esac\n",
         work.display(),
-        u8::from(stale)
+        u8::from(removable)
     );
     let program = work.join("restic");
     std::fs::write(&program, script).unwrap();
@@ -1111,7 +1122,7 @@ fn locked_restic(work: &std::path::Path, stale: bool) -> PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
+fn each_command_unlocks_once_and_tries_again_only_when_the_lock_is_old() {
     let work = dir("locked-once");
     let paths = vec!["/a".to_string()];
     let plan = Plan {
@@ -1126,8 +1137,14 @@ fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
     };
     let calls = || std::fs::read_to_string(work.join("calls")).unwrap_or_default();
     let target = work.join("target");
-    for stale in [true, false] {
-        let program = locked_restic(&work, stale);
+    // left: old and removed by unlock; another computer's: old, restic keeps it 30 minutes; young:
+    // perhaps in use on a computer of the same host name (BK-12), no unlock
+    for (case, age, removable) in [
+        ("left", "20m0s", true),
+        ("other", "20m0s", false),
+        ("young", "2m3.5s", false),
+    ] {
+        let program = locked_restic(&work, age, removable);
         let restic = Restic {
             program: &program,
             repository: "unused",
@@ -1165,9 +1182,10 @@ fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
         );
         let locked = Err::<(), _>(RunError::Locked {
             by: "PID 7 on laptop".to_string(),
+            age: crate::core::restic::go_duration(age),
         });
-        let expected: Vec<(String, String)> = match stale {
-            true => vec![
+        let expected: Vec<(String, String)> = match case {
+            "left" => vec![
                 ("backup: Ok(())", "backup\nunlock\nbackup\n"),
                 ("expire: Ok(())", "forget\nunlock\nforget\nprune\n"),
                 ("restore: Ok(())", "snapshots\nunlock\nsnapshots\nrestore\n"),
@@ -1177,8 +1195,8 @@ fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
             .into_iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect(),
-            // in use: one unlock, which leaves it, and one more try
-            false => [
+            // one unlock, which leaves it, and one more try
+            "other" => [
                 ("backup", "backup\nunlock\nbackup\n"),
                 ("expire", "forget\nunlock\nforget\n"),
                 ("restore", "snapshots\nunlock\nsnapshots\n"),
@@ -1188,8 +1206,19 @@ fn each_command_unlocks_once_and_tries_again_when_the_repository_is_locked() {
             .into_iter()
             .map(|(name, said)| (format!("{name}: {locked:?}"), said.to_string()))
             .collect(),
+            // no unlock, one try
+            _ => [
+                ("backup", "backup\n"),
+                ("expire", "forget\n"),
+                ("restore", "snapshots\n"),
+                ("list", "snapshots\n"),
+                ("delete", "snapshots\n"),
+            ]
+            .into_iter()
+            .map(|(name, said)| (format!("{name}: {locked:?}"), said.to_string()))
+            .collect(),
         };
-        assert_eq!(ended, expected, "stale: {stale}");
+        assert_eq!(ended, expected, "{case}");
     }
     std::fs::remove_dir_all(&work).unwrap();
 }

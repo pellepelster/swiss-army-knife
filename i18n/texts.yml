@@ -2385,8 +2385,8 @@ sak_backup:
       # after one `restic unlock` (DA-83): it removes the lock of a restic of this computer that no
       # longer runs, one of another computer only when it is 30 minutes old
       locked:
-        en: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped on another computer, its lock goes 30 minutes after it stopped."
-        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn dieses restic auf einem anderen Computer gestoppt wurde, geht seine Sperre 30 Minuten danach weg."
+        en: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped, its lock goes 15 minutes after it stopped on this computer, 30 minutes on another one."
+        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn dieses restic gestoppt wurde, geht seine Sperre 15 Minuten danach weg, wenn es auf diesem Computer lief, 30 Minuten, wenn es auf einem anderen lief."
       expire_failed:
         en: "The backup is done, but the older snapshots could not be deleted: %{error}"
         de: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"

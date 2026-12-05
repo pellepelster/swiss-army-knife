@@ -50,6 +50,7 @@ macro_rules! versions {
                     keeps_the_snapshots_of_each_rule,
                     expires_only_the_snapshots_of_the_plan,
                     says_who_has_the_lock_and_removes_only_one_that_was_left,
+                    a_prune_of_another_computer_waits_for_a_backup,
                     stops_a_backup,
                     stops_a_restore,
                     stops_a_delete,
@@ -862,7 +863,7 @@ fn says_who_has_the_lock_and_removes_only_one_that_was_left(local: &Local) {
         snapshots::forget(&restic, &id, &uncancelled),
     ] {
         match result {
-            Err(RunError::Locked { by }) => assert!(by.starts_with(&by_working), "{by}"),
+            Err(RunError::Locked { by, .. }) => assert!(by.starts_with(&by_working), "{by}"),
             other => panic!("{other:?}"),
         }
     }
@@ -884,6 +885,68 @@ fn says_who_has_the_lock_and_removes_only_one_that_was_left(local: &Local) {
     restic.unlock();
     assert_eq!(integration::count(&local.locks()), 0);
     assert_eq!(restic.expire(&plan, &keep, &uncancelled), Ok(1));
+}
+
+/// `restic check` finds the repository whole
+fn check(local: &Local) {
+    let checked = uncancelled(local.restic().command().arg("check")).unwrap();
+    let said = String::from_utf8_lossy(&checked.stderr);
+    assert!(checked.status.success(), "{said}");
+}
+
+/// the expiry of another computer, with its prune, while a backup goes on (backup test 1): restic
+/// locks it out, sakbackup does not take the young lock for one that was left (BK-12, DA-83), the
+/// backup ends, and the repository is whole before and after the prune that follows
+fn a_prune_of_another_computer_waits_for_a_backup(local: &Local) {
+    let restic = local.restic();
+    local.write("letter.txt", "x");
+    let other = Plan {
+        id: 8,
+        host: "bens-desktop",
+        ..local.plan(8)
+    };
+    local.back_up(&other);
+    local.write("letter.txt", "y");
+    local.back_up(&other);
+    let before = local.ids();
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    // long enough for an expiry next to it; zeros take next to nothing on the disk and in the repository
+    let long = local.source.join("long.bin");
+    std::fs::File::create(&long)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 * 1024)
+        .unwrap();
+    let plan = local.plan(7);
+    let (backed_up, expired) = std::thread::scope(|scope| {
+        let backup = scope.spawn(|| run_restic(&Runs::default(), &restic, &plan, false, |_| {}));
+        // the backup has its lock
+        while integration::count(&local.locks()) == 0 {
+            if backup.is_finished() {
+                panic!("the backup ended before the prune: {:?}", backup.join());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let expired = restic.expire(&other, &keep, &uncancelled);
+        (backup.join().unwrap(), expired)
+    });
+    match expired {
+        Err(RunError::Locked { age: Some(age), .. }) => {
+            assert!(age < crate::core::restic::LEFT_LOCK_AGE, "{age:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    let backed_up = backed_up.unwrap();
+    let after = local.ids();
+    assert_eq!(after.len(), before.len() + 1, "{after:?}");
+    assert!(after.contains(&backed_up.snapshot_id));
+    check(local);
+    // after the backup the prune goes on, and keeps the snapshot of the backup
+    assert_eq!(restic.expire(&other, &keep, &uncancelled), Ok(1));
+    assert!(local.ids().contains(&backed_up.snapshot_id));
+    check(local);
 }
 
 fn stops_a_backup(local: &Local) {

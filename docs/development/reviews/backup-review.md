@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once, and `BK-10`; then `BK-14` and the tests of the command line and of the window.
+once, and `BK-10`; then `BK-14` and the tests that were missing.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -80,9 +80,3 @@ share a name.
 - the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
   `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go
-
-## Tests that are missing
-
-By risk; each names what to assert and where.
-
-1. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
