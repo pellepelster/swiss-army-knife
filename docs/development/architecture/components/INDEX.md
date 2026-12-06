@@ -59,7 +59,10 @@ The rules of the apps whose items belong to lists of the user are in [LIST-APPS.
   (`@Injectable()`, provided by the page, e.g. `BucketStore`) or what the whole app shares (`providedIn: 'root'`,
   e.g. `NotesStore`).
 - `WEB-8` **Async code is the same everywhere.** An observable (`HttpClient`, `timer`) is subscribed with
-  `.pipe(takeUntilDestroyed(this.destroyRef))`, and `destroyRef = inject(DestroyRef)` is the first field; there are
+  `.pipe(takeUntilDestroyed(this.destroyRef))`, and `destroyRef = inject(DestroyRef)` is the first field; a request
+  that changes something (a save, a check, a delete) is the exception: it is not ended with the page, so what was done
+  reaches the backend also when the page is left, and its answer changes the page only while the page lasts (a
+  `destroyed` flag); there are
   no collections of `Subscription`s and no `DestroyRef.onDestroy(() => ….unsubscribe())`. A load that replaces the
   one before (another page, polling) keeps its `Subscription` in one field and unsubscribes it before the next
   starts. A load that follows inputs or signals runs in an `effect`, the load itself `untracked`. An action whose

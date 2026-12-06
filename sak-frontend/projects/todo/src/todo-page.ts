@@ -479,7 +479,7 @@ export class TodoPage {
   private readonly pending = new PendingUndo<{ text: string }>(UNDO_DELETE_MS);
   protected readonly undoable = this.pending.undoable;
 
-  // the page is gone: what is sent then loads nothing again
+  // the page is gone: an answer that comes then changes nothing on it and loads nothing again
   private destroyed = false;
   private loadingItems?: Subscription;
 
@@ -510,28 +510,28 @@ export class TodoPage {
       .subscribe(() => this.today.set(today()));
   }
 
+  // not ended with the page: a task added is sent also when the page is left
   protected add(): void {
     const title = this.itemTitle().trim();
     const list = this.open.shownId();
     if (!title || list === null) return;
     this.adding.set(true);
     this.addError.set(null);
-    this.service
-      .addItem(list, title, this.itemDue() || null, this.itemPriority())
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.adding.set(false);
-          this.itemTitle.set('');
-          this.itemDue.set('');
-          this.itemPriority.set('normal');
-          this.loadItems();
-        },
-        error: (error: unknown) => {
-          this.adding.set(false);
-          this.addError.set(apiErrorMessage(error, this.i18n.t('todo.list.not_added')));
-        },
-      });
+    this.service.addItem(list, title, this.itemDue() || null, this.itemPriority()).subscribe({
+      next: () => {
+        if (this.destroyed) return;
+        this.adding.set(false);
+        this.itemTitle.set('');
+        this.itemDue.set('');
+        this.itemPriority.set('normal');
+        this.loadItems();
+      },
+      error: (error: unknown) => {
+        if (this.destroyed) return;
+        this.adding.set(false);
+        this.addError.set(apiErrorMessage(error, this.i18n.t('todo.list.not_added')));
+      },
+    });
   }
 
   // shows at once (TODO-3); a tap while the request is on its way does nothing. The place of the
@@ -598,21 +598,20 @@ export class TodoPage {
     this.send(this.service.renameItem(item.id, title), 'todo.list.not_renamed', item.id);
   }
 
-  // removed for good, not purged: it goes at once, a failure brings it back and says why (LIST-2)
+  // removed for good, not purged: it goes at once, a failure brings it back and says why (LIST-2);
+  // not ended with the page, it is sent also when the page is left
   protected deleteItem(item: TodoItem): void {
     this.closeRename(item.id);
     if (this.dating() === item.id) this.dating.set(null);
     this.itemError.clear();
     this.loadedItems.update((items) => items.filter((each) => each.id !== item.id));
-    this.service
-      .deleteItem(item.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        error: (error: unknown) => {
-          this.itemError.set(item.id, apiErrorMessage(error, this.i18n.t('todo.list.not_deleted')));
-          this.loadItems();
-        },
-      });
+    this.service.deleteItem(item.id).subscribe({
+      error: (error: unknown) => {
+        if (this.destroyed) return;
+        this.itemError.set(item.id, apiErrorMessage(error, this.i18n.t('todo.list.not_deleted')));
+        this.loadItems();
+      },
+    });
   }
 
   protected changePriority(item: TodoItem, priority: TodoPriority): void {
@@ -738,7 +737,8 @@ export class TodoPage {
   }
 
   // a change of a task: its answer shows at once, a failure says why in its row; the tasks load
-  // again either way, in their order
+  // again either way, in their order. Not ended with the page: what was done is sent also when the
+  // page is left
   private send(request: Observable<TodoItem>, failure: TextKey, id: number): void {
     this.itemError.clear();
     const settled = () => {
@@ -749,14 +749,16 @@ export class TodoPage {
       });
       this.loadItems();
     };
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    request.subscribe({
       next: (answered) => {
+        if (this.destroyed) return;
         this.loadedItems.update((items) =>
           items.map((each) => (each.id === answered.id ? answered : each)),
         );
         settled();
       },
       error: (error: unknown) => {
+        if (this.destroyed) return;
         this.itemError.set(id, apiErrorMessage(error, this.i18n.t(failure)));
         settled();
       },

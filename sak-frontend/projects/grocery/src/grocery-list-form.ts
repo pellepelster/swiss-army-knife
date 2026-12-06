@@ -227,6 +227,8 @@ export class GroceryListForm {
   // each change of the categories is a request made when its turn comes, one after the other
   private readonly queue = new Subject<() => Observable<unknown>>();
   private readonly pending = signal(0);
+  // the form is gone: the changes waiting are still sent, nothing loads again
+  private destroyed = false;
 
   // the route parameter, missing for a new list
   readonly id = input<string | undefined>();
@@ -255,12 +257,13 @@ export class GroceryListForm {
   protected readonly newInvalid = signal(false);
 
   constructor() {
-    this.queue
-      .pipe(
-        concatMap((step) => step()),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe();
+    // not ended with the form: what was done is sent also when the form is left; the queue ends
+    // once it is sent
+    this.queue.pipe(concatMap((step) => step())).subscribe();
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.queue.complete();
+    });
     // a change of the list from elsewhere, or of everything after the stream was away (LIST-4)
     inject(GroceryChanges)
       .changes()
@@ -429,6 +432,7 @@ export class GroceryListForm {
       }).pipe(
         tap((result) => done(result)),
         catchError((error: unknown) => {
+          if (this.destroyed) return EMPTY;
           failed?.();
           this.categoryError.set(at, apiErrorMessage(error, this.i18n.t(failure)));
           return this.reload(listId);
@@ -444,7 +448,9 @@ export class GroceryListForm {
     if (listId === undefined) return;
     this.pending.update((count) => count + 1);
     this.queue.next(() =>
-      this.reload(listId).pipe(finalize(() => this.pending.update((count) => count - 1))),
+      defer(() => (this.destroyed ? EMPTY : this.reload(listId))).pipe(
+        finalize(() => this.pending.update((count) => count - 1)),
+      ),
     );
   }
 
@@ -475,6 +481,7 @@ export class GroceryListForm {
   }
 
   private focusMenu(id: number): void {
+    if (this.destroyed) return;
     afterNextRender(
       () =>
         (this.host.nativeElement as HTMLElement)

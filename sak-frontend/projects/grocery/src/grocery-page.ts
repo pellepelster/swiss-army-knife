@@ -806,7 +806,8 @@ export class GroceryPage {
       .subscribe({ next: (suggestions) => this.suggestions.set(suggestions) });
   }
 
-  // the name typed, or a suggestion chosen with its quantity and category
+  // the name typed, or a suggestion chosen with its quantity and category; not ended with the page,
+  // it is sent also when the page is left
   protected add(chosen?: GrocerySuggestion): void {
     const name = (chosen?.name ?? this.itemName()).trim();
     if (!name || this.adding()) return;
@@ -822,15 +823,16 @@ export class GroceryPage {
         unit: chosen?.unit ?? null,
         categoryId: chosen?.categoryId ?? null,
       })
-      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
+          if (this.destroyed) return;
           this.adding.set(false);
           this.itemName.set('');
           this.suggestions.set([]);
           this.loadItems(this.shown());
         },
         error: (error: unknown) => {
+          if (this.destroyed) return;
           this.adding.set(false);
           this.addError.set(apiErrorMessage(error, this.i18n.t('grocery.list.not_added')));
         },
@@ -949,7 +951,8 @@ export class GroceryPage {
   }
 
   // the field goes first, so leaving it after Enter or Escape saves nothing. Enter brings the focus
-  // back to the row, leaving the field keeps it where it went
+  // back to the row, leaving the field keeps it where it went; the name is not ended with the page,
+  // it is sent also when the page is left
   protected rename(item: GroceryItem, field: HTMLInputElement, enter = false): void {
     if (this.renaming() !== item.id) return;
     const name = field.value.trim();
@@ -968,13 +971,15 @@ export class GroceryPage {
         unit: item.unit,
         categoryId: item.categoryId,
       })
-      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (changed) =>
+        next: (changed) => {
+          if (this.destroyed) return;
           this.items.update((items) =>
             items.map((each) => (each.id === changed.id ? changed : each)),
-          ),
+          );
+        },
         error: (error: unknown) => {
+          if (this.destroyed) return;
           this.itemError.set(
             item.id,
             apiErrorMessage(error, this.i18n.t('grocery.list.not_renamed')),
@@ -1019,7 +1024,8 @@ export class GroceryPage {
     this.focusRow(item.id);
   }
 
-  // no number takes the unit away too: the backend keeps no unit without one
+  // no number takes the unit away too: the backend keeps no unit without one; not ended with the
+  // page, it is sent also when the page is left
   protected saveQuantity(
     item: GroceryItem,
     amountField: HTMLInputElement,
@@ -1038,13 +1044,15 @@ export class GroceryPage {
     this.itemError.clear();
     this.service
       .updateItem(item.id, { name: item.name, amount, unit, categoryId: item.categoryId })
-      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (changed) =>
+        next: (changed) => {
+          if (this.destroyed) return;
           this.items.update((items) =>
             items.map((each) => (each.id === changed.id ? changed : each)),
-          ),
+          );
+        },
         error: (error: unknown) => {
+          if (this.destroyed) return;
           this.itemError.set(
             item.id,
             apiErrorMessage(error, this.i18n.t('grocery.quantity.not_saved')),
@@ -1188,30 +1196,30 @@ export class GroceryPage {
     this.discoveredList = null;
   }
 
-  // the backend learns it for the next item of the name on the list (GROCERY-13)
+  // the backend learns it for the next item of the name on the list (GROCERY-13); not ended with
+  // the page, it is sent also when the page is left
   protected setCategory(item: GroceryItem, categoryId: number | null): void {
     if (item.categoryId === categoryId) return;
     this.categoryBusy.set(item.id);
     this.itemError.clear();
-    this.service
-      .setCategory(item.id, categoryId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (changed) => {
-          this.categoryBusy.set(null);
-          this.items.update((items) =>
-            items.map((each) => (each.id === changed.id ? changed : each)),
-          );
-        },
-        error: (error: unknown) => {
-          this.categoryBusy.set(null);
-          this.itemError.set(
-            item.id,
-            apiErrorMessage(error, this.i18n.t('grocery.list.category_not_set')),
-          );
-          this.loadItems(this.shown());
-        },
-      });
+    this.service.setCategory(item.id, categoryId).subscribe({
+      next: (changed) => {
+        if (this.destroyed) return;
+        this.categoryBusy.set(null);
+        this.items.update((items) =>
+          items.map((each) => (each.id === changed.id ? changed : each)),
+        );
+      },
+      error: (error: unknown) => {
+        if (this.destroyed) return;
+        this.categoryBusy.set(null);
+        this.itemError.set(
+          item.id,
+          apiErrorMessage(error, this.i18n.t('grocery.list.category_not_set')),
+        );
+        this.loadItems(this.shown());
+      },
+    });
   }
 
   // the item the photo input chooses a photo for; the one whose photo is being sent
@@ -1225,6 +1233,7 @@ export class GroceryPage {
     this.photoInput().nativeElement.click();
   }
 
+  // not ended with the page: the photo is sent also when the page is left
   protected async photoChosen(input: HTMLInputElement): Promise<void> {
     const file = input.files?.[0];
     const item = this.photoFor;
@@ -1236,8 +1245,10 @@ export class GroceryPage {
       const scaled = await this.scaler.scale(file);
       const stored = await firstValueFrom(this.service.uploadPhoto(scaled));
       const changed = await firstValueFrom(this.service.attachPhoto(item.id, stored.id));
+      if (this.destroyed) return;
       this.items.update((items) => items.map((each) => (each.id === changed.id ? changed : each)));
     } catch (error: unknown) {
+      if (this.destroyed) return;
       this.itemError.set(
         item.id,
         apiErrorMessage(error, this.i18n.t('grocery.photo.not_attached')),
@@ -1247,27 +1258,27 @@ export class GroceryPage {
     }
   }
 
+  // not ended with the page: it is sent also when the page is left
   protected removePhoto(item: GroceryItem): void {
     this.photoBusy.set(item.id);
     this.itemError.clear();
-    this.service
-      .removePhoto(item)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (changed) => {
-          this.photoBusy.set(null);
-          this.items.update((items) =>
-            items.map((each) => (each.id === changed.id ? changed : each)),
-          );
-        },
-        error: (error: unknown) => {
-          this.photoBusy.set(null);
-          this.itemError.set(
-            item.id,
-            apiErrorMessage(error, this.i18n.t('grocery.photo.not_removed')),
-          );
-        },
-      });
+    this.service.removePhoto(item).subscribe({
+      next: (changed) => {
+        if (this.destroyed) return;
+        this.photoBusy.set(null);
+        this.items.update((items) =>
+          items.map((each) => (each.id === changed.id ? changed : each)),
+        );
+      },
+      error: (error: unknown) => {
+        if (this.destroyed) return;
+        this.photoBusy.set(null);
+        this.itemError.set(
+          item.id,
+          apiErrorMessage(error, this.i18n.t('grocery.photo.not_removed')),
+        );
+      },
+    });
   }
 
   // the name at once, the url once the photo is fetched in the size of the screen

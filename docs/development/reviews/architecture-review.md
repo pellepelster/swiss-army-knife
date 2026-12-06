@@ -7,7 +7,7 @@ weight: 14
 
 # Review: architecture, module size and simplifications
 
-**Created:** 2026-12-06, at commit `9bb619a1`.
+**Created:** 2026-12-06, at commit `9bb619a1`. Since then `AR-1` to `AR-5` are fixed.
 
 Scope: the backend (`sak-backend` and the modules it is made of), the web frontend (`sak-frontend`) and the desktop
 apps (sakadmin, sak-cloud, sakbackup, sak-desktop-shared and their pages), against
@@ -30,16 +30,6 @@ Sizes that are earned: `GroceryRepository` (808 lines, one aggregate), `S3Routes
 `FilesystemLocalStorage`, `NoteRepository`, `TokenService`; `grocery-list-form.ts`, `notes-store.ts` (one job each);
 `server/provisioner.rs`, `keys.rs`, `spec.rs`, `update.rs`, `session.rs`. Much of the length of the large route
 functions (`Route.grocery` 615 lines, `Route.todo` 314) is the description of the api for OpenAPI.
-
-## Should fix
-
-### `AR-3` A change in todo is cancelled when the page is left, in grocery it is not (suspected)
-
-Grocery sends a change also when its page goes (`grocery-page.ts:1309 send`, "what was done is sent also when the
-page is left"); todo pipes its changes through `takeUntilDestroyed` (`todo-page.ts:609, 752`): a task checked and Back
-at once can abort the request, and the change never reaches the backend.
-
-Fix: the rule of grocery for both, in the shared code of `AR-11`. Effort S.
 
 ## Could fix
 
@@ -188,5 +178,5 @@ Fix: `Repository` and `Plan` with serde in core, for the window and the command 
 
 ## Order
 
-The fixes of the bugs first (`AR-1` to `AR-5`, each S); then what makes the next feature cheaper (`AR-8`, `AR-11`,
-`AR-12`, `AR-15`, `AR-16`); `AR-6` and `AR-7` need texts of the architecture agreed with the user.
+What makes the next feature cheaper first (`AR-8`, `AR-11`, `AR-12`, `AR-15`, `AR-16`); `AR-6` and `AR-7` need texts
+of the architecture agreed with the user.

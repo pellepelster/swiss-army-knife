@@ -436,6 +436,26 @@ describe('Todo', () => {
     );
   });
 
+  it('a change sent before the page is left still goes to the backend, its answer changes nothing', async () => {
+    await load([home], [task(10, 'Fix the door'), task(11, 'Paint the fence')]);
+    button('Done: Fix the door').click();
+    await deleteFromRow('Paint the fence');
+    await type('item-title', 'Read');
+    button('Add task').click();
+    await harness.fixture.whenStable();
+    harness.fixture.destroy();
+
+    const marked = http.expectOne({ method: 'PUT', url: '/api/v1/todo/items/10/done' });
+    const deleted = http.expectOne({ method: 'DELETE', url: '/api/v1/todo/items/11' });
+    const added = http.expectOne({ method: 'POST', url: '/api/v1/todo/items' });
+    for (const request of [marked, deleted, added]) expect(request.cancelled).toBe(false);
+    marked.flush(done(task(10, 'Fix the door')));
+    deleted.flush(null, { status: 500, statusText: 'Server Error' });
+    added.flush(task(12, 'Read'));
+    // no load again
+    http.expectNone('/api/v1/todo/lists/1/items?offset=0&limit=100');
+  });
+
   it('purge takes the done tasks away at once, undo brings them back, the backend purges once the time is up (TODO-6, UX-4.2)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await load([home], [done(task(10, 'Fix the door')), task(11, 'Paint the fence')]);

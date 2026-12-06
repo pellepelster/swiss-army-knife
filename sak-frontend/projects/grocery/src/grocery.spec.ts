@@ -482,6 +482,29 @@ describe('Grocery', () => {
     expect(page().querySelector('[data-testid=category-12]')).toBeNull();
   });
 
+  it('the changes of the categories waiting when the settings are left still go to the backend, one after the other, and load nothing again', async () => {
+    await settings();
+    const field = page().querySelector<HTMLInputElement>(
+      'input[aria-label="Name of Dairy & eggs"]',
+    )!;
+    field.value = 'Dairy';
+    field.dispatchEvent(new Event('blur'));
+    await harness.fixture.whenStable();
+    (await menuEntry('Fruit & vegetables', 'Move down')).click();
+    harness.fixture.destroy();
+
+    const renamed = http.expectOne({ method: 'PUT', url: '/api/v1/grocery/lists/1/categories/12' });
+    expect(renamed.cancelled).toBe(false);
+    renamed.flush({ ...categories[1], name: 'Dairy' });
+    const order = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/grocery/lists/1/categories/order',
+    });
+    expect(order.request.body).toEqual({ ids: [12, 11] });
+    order.flush(refused, { status: 404, statusText: 'Not Found' });
+    http.expectNone('/api/v1/grocery/lists/1/categories?offset=0&limit=100');
+  });
+
   it('a category dropped at another place shows there at once and sends the new order', async () => {
     const frozen = { id: 13, name: 'Frozen', icon: '🧊' };
     await settings([...categories, frozen]);
@@ -965,6 +988,33 @@ describe('Grocery', () => {
     http.expectOne('/api/v1/grocery/lists?offset=0&limit=100').flush(pageOf([defaultList]));
     await harness.fixture.whenStable();
     vi.useRealTimers();
+  });
+
+  it('a change sent before the page is left still goes to the backend, its answer changes nothing', async () => {
+    await load([defaultList], [item(2, 'Milk', null), item(3, 'Bred', 11)]);
+    (await rowMenu('Milk')).querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')[1].click();
+    button('Rename', await rowMenu('Bred')).click();
+    await harness.fixture.whenStable();
+    const field = page().querySelector<HTMLInputElement>('#rename-3')!;
+    field.value = 'Bread';
+    field.dispatchEvent(new Event('blur'));
+    await type('item-name', 'Eggs');
+    http
+      .expectOne((request) => request.url === '/api/v1/grocery/lists/1/suggestions')
+      .flush(pageOf([]));
+    button('Add item').click();
+    await harness.fixture.whenStable();
+    harness.fixture.destroy();
+
+    const category = http.expectOne({ method: 'PUT', url: '/api/v1/grocery/items/2/category' });
+    const renamed = http.expectOne({ method: 'PUT', url: '/api/v1/grocery/items/3' });
+    const added = http.expectOne({ method: 'POST', url: '/api/v1/grocery/items' });
+    for (const request of [category, renamed, added]) expect(request.cancelled).toBe(false);
+    category.flush(null, { status: 500, statusText: 'Server Error' });
+    renamed.flush(item(3, 'Bread', 11));
+    added.flush(item(4, 'Eggs', null));
+    // no load again
+    http.expectNone('/api/v1/grocery/lists/1/items?offset=0&limit=100');
   });
 
   it('a suggestion chosen is added at once, with its quantity and category', async () => {
