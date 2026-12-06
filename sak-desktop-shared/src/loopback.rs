@@ -72,8 +72,10 @@ fn callback(method: &tiny_http::Method, path: &str, start: &str, state: &str) ->
 /// leads the first request of the start page (`start_path`) on to `start`, the page of the
 /// instance, then waits for the browser to come back with the token of `state`. A second request
 /// of the start page ends the sign-in: whoever asked first has the state, and only one of the two
-/// is the browser of the user (SEC-33). Off linux only the browser of the user knows the start page
-/// with its secret: any other request is answered 404 and ends nothing
+/// is the browser of the user (SEC-33). A request with another `Host` than `127.0.0.1:<port>`,
+/// and a start page or callback that the browser does not open as a page, change nothing (SEC-60).
+/// Off linux only the browser of the user knows the start page with its secret: any other request
+/// is answered 404 and ends nothing
 pub(crate) fn wait(
     server: &tiny_http::Server,
     start: &Url,
@@ -85,6 +87,7 @@ pub(crate) fn wait(
 ) -> Result<String, LoginError> {
     let deadline = Instant::now() + timeout;
     let port = server.server_addr().to_ip().map(|address| address.port());
+    let host = port.map(|port| format!("127.0.0.1:{port}"));
     let mut started = false;
     // a request of another user of the machine was refused
     let mut strangers = false;
@@ -118,7 +121,20 @@ pub(crate) fn wait(
                 continue;
             }
         }
-        match callback(request.method(), request.url(), start_path, state) {
+        // a page in the browser of the user that reaches the loopback under another name, e.g.
+        // by dns rebinding, changes nothing (SEC-60)
+        if !host_is(&request, host.as_deref()) {
+            respond(request, 421, None);
+            continue;
+        }
+        let call = callback(request.method(), request.url(), start_path, state);
+        // the start page and the callback are opened by the browser, a fetch of a page in it
+        // changes nothing (SEC-60)
+        if call != Callback::Other && !navigation(&request) {
+            respond(request, 403, None);
+            continue;
+        }
+        match call {
             Callback::Start if !started => {
                 started = true;
                 redirect(request, start);
@@ -132,7 +148,7 @@ pub(crate) fn wait(
             Callback::Token(token) => {
                 // the page the browser stays on has no token in its url (SEC-37)
                 redirect_to(request, DONE_PATH);
-                serve_done(server, pages);
+                serve_done(server, host.as_deref(), pages);
                 return Ok(token);
             }
             Callback::Cancelled => {
@@ -212,16 +228,47 @@ fn socket_user(table: &str, from: u16, to: u16) -> Option<u32> {
     })
 }
 
+/// whether the request names the loopback as the browser of the app does: one `Host`, exactly
+/// `host` (`127.0.0.1:<port>`); no request has it when the port is not known
+fn host_is(request: &tiny_http::Request, host: Option<&str>) -> bool {
+    let mut given = request
+        .headers()
+        .iter()
+        .filter(|header| header.field.equiv("Host"));
+    match (given.next(), given.next(), host) {
+        (Some(given), None, Some(host)) => given.value.as_str() == host,
+        _ => false,
+    }
+}
+
+/// whether the request is the browser opening a page, not a fetch, a frame or an image of a page in
+/// it. A browser without `Sec-Fetch-*` (an old one, the system browser of some platforms) does not
+/// tell: its request counts, so the sign-in still works with it
+fn navigation(request: &tiny_http::Request) -> bool {
+    let value = |name: &'static str| {
+        request
+            .headers()
+            .iter()
+            .find(|header| header.field.equiv(name))
+            .map(|header| header.value.as_str())
+    };
+    value("Sec-Fetch-Mode").is_none_or(|mode| mode == "navigate")
+        && value("Sec-Fetch-Dest").is_none_or(|dest| dest == "document")
+}
+
 /// answers the request of the browser that follows the callback with the page that says it is
 /// signed in; a browser that does not come within DONE_WAIT gets none, the sign-in goes on
-fn serve_done(server: &tiny_http::Server, pages: &Pages) {
+fn serve_done(server: &tiny_http::Server, host: Option<&str>, pages: &Pages) {
     let deadline = Instant::now() + DONE_WAIT;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let Ok(Some(request)) = server.recv_timeout(left) else {
             return;
         };
-        if *request.method() == tiny_http::Method::Get && request.url() == DONE_PATH {
+        if *request.method() == tiny_http::Method::Get
+            && request.url() == DONE_PATH
+            && host_is(&request, host)
+        {
             respond(request, 200, Some(&pages.signed_in));
             return;
         }
@@ -270,6 +317,188 @@ fn same(given: &str, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+
+    const STATE: &str = "a-state-of-22-chars-xx";
+
+    type Waiting = std::thread::JoinHandle<Result<String, LoginError>>;
+
+    /// a sign-in that waits on the loopback, with `/start` as its start page as on linux
+    struct Loopback {
+        port: u16,
+        cancel: Arc<AtomicBool>,
+        result: Option<Waiting>,
+    }
+
+    impl Loopback {
+        fn start() -> Self {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let port = server.server_addr().to_ip().unwrap().port();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let waiting = cancel.clone();
+            let result = std::thread::spawn(move || {
+                let pages = Pages {
+                    signed_in: ("Signed in".to_string(), "Done.".to_string()),
+                    cancelled: ("Cancelled".to_string(), "Nothing.".to_string()),
+                    interfered: ("Stopped".to_string(), "Twice.".to_string()),
+                };
+                let start = Url::parse("https://sak.example.org/connect-desktop?state=s").unwrap();
+                wait(
+                    &server,
+                    &start,
+                    START_PATH,
+                    STATE,
+                    &pages,
+                    &waiting,
+                    Duration::from_secs(10),
+                )
+            });
+            Self {
+                port,
+                cancel,
+                result: Some(result),
+            }
+        }
+
+        /// a GET of `target` with `headers`, the status of the answer
+        fn get(&self, target: &str, headers: &str) -> u16 {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            write!(
+                stream,
+                "GET {target} HTTP/1.1\r\n{headers}Connection: close\r\n\r\n"
+            )
+            .unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer[9..12].parse().unwrap()
+        }
+
+        /// the `Host` of the browser of the app
+        fn host(&self) -> String {
+            format!("Host: 127.0.0.1:{}\r\n", self.port)
+        }
+
+        /// the browser comes back with the token and asks for the page after it
+        fn signs_in(self) -> Result<String, LoginError> {
+            let host = self.host();
+            let callback = format!("/callback?state={STATE}&token=t");
+            assert_eq!(self.get(&callback, &host), 302);
+            assert_eq!(self.get(DONE_PATH, &host), 200);
+            self.end()
+        }
+
+        fn end(mut self) -> Result<String, LoginError> {
+            self.result.take().unwrap().join().unwrap()
+        }
+
+        /// whether the sign-in still waits
+        fn waits(&self) -> bool {
+            std::thread::sleep(POLL);
+            !self.result.as_ref().unwrap().is_finished()
+        }
+    }
+
+    impl Drop for Loopback {
+        fn drop(&mut self) {
+            self.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    const NAVIGATION: &str = "Sec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: document\r\n";
+
+    #[test]
+    fn a_request_with_another_host_changes_nothing() {
+        let loopback = Loopback::start();
+        let port = loopback.port;
+        for host in [
+            String::new(),
+            "Host: 127.0.0.1\r\n".to_string(),
+            format!("Host: localhost:{port}\r\n"),
+            format!("Host: attacker.example.org:{port}\r\n"),
+            format!("Host: 127.0.0.1:{}\r\n", port.wrapping_add(1)),
+            format!("Host: 127.0.0.1:{port}\r\nHost: attacker.example.org\r\n"),
+        ] {
+            assert_eq!(loopback.get(START_PATH, &host), 421, "{host}");
+            assert_eq!(
+                loopback.get(&format!("/callback?state={STATE}&token=t"), &host),
+                421,
+                "{host}"
+            );
+        }
+        assert!(loopback.waits());
+        // none of them was the first start page, nor a second one
+        assert_eq!(loopback.get(START_PATH, &loopback.host()), 302);
+        assert_eq!(
+            loopback.get(START_PATH, &format!("Host: localhost:{port}\r\n")),
+            421
+        );
+        // the page after the callback wants the host too
+        let host = loopback.host();
+        let callback = format!("/callback?state={STATE}&token=t");
+        assert_eq!(loopback.get(&callback, &host), 302);
+        assert_eq!(
+            loopback.get(DONE_PATH, &format!("Host: localhost:{port}\r\n")),
+            404
+        );
+        assert_eq!(loopback.get(DONE_PATH, &host), 200);
+        assert_eq!(loopback.end(), Ok("t".to_string()));
+    }
+
+    #[test]
+    fn a_start_page_that_is_no_navigation_changes_nothing() {
+        let loopback = Loopback::start();
+        let host = loopback.host();
+        for fetch in [
+            "Sec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\n",
+            "Sec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n",
+            "Sec-Fetch-Mode: no-cors\r\n",
+            "Sec-Fetch-Dest: image\r\n",
+            // a frame is no page of its own
+            "Sec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: iframe\r\n",
+        ] {
+            assert_eq!(loopback.get(START_PATH, &format!("{host}{fetch}")), 403);
+        }
+        assert!(loopback.waits());
+        assert_eq!(
+            loopback.get(START_PATH, &format!("{host}{NAVIGATION}")),
+            302
+        );
+        // nor after the start: the sign-in goes on
+        let fetch = "Sec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\n";
+        assert_eq!(loopback.get(START_PATH, &format!("{host}{fetch}")), 403);
+        let callback = format!("/callback?state={STATE}&token=t");
+        assert_eq!(loopback.get(&callback, &format!("{host}{fetch}")), 403);
+        assert!(loopback.waits());
+        assert_eq!(loopback.signs_in(), Ok("t".to_string()));
+    }
+
+    #[test]
+    fn a_navigation_to_the_start_page_signs_in() {
+        let loopback = Loopback::start();
+        let host = loopback.host();
+        assert_eq!(
+            loopback.get(START_PATH, &format!("{host}{NAVIGATION}")),
+            302
+        );
+        assert_eq!(loopback.signs_in(), Ok("t".to_string()));
+    }
+
+    #[test]
+    fn a_browser_without_sec_fetch_signs_in() {
+        let loopback = Loopback::start();
+        assert_eq!(loopback.get(START_PATH, &loopback.host()), 302);
+        assert_eq!(loopback.signs_in(), Ok("t".to_string()));
+    }
+
+    #[test]
+    fn a_second_navigation_to_the_start_page_still_ends_the_sign_in() {
+        let loopback = Loopback::start();
+        let host = format!("{}{NAVIGATION}", loopback.host());
+        assert_eq!(loopback.get(START_PATH, &host), 302);
+        assert_eq!(loopback.get(START_PATH, &host), 409);
+        assert_eq!(loopback.end(), Err(LoginError::Interfered));
+    }
 
     #[test]
     fn the_start_page_with_a_secret_is_the_only_start_page() {

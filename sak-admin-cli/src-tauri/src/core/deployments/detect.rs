@@ -1,6 +1,7 @@
 //! the settings a deploy takes from the deployment when they are not given: from the running
 //! deployment (`GET /v1/deployment`), else what this machine kept (`~/.sak/<name>/config.json`),
-//! else its dns records (root domain and dns mode only)
+//! else its dns records (root domain and dns mode only). The dns records win over the running
+//! deployment for the root domain and the dns mode
 
 use super::input::{DeploymentRequest, acme_directory};
 use crate::core::deployments::model::{AcmeCa, DiscoveredDeployment, DnsMode, UserMode};
@@ -78,6 +79,19 @@ pub struct Detected {
     pub smtp: Option<DetectedSmtp>,
     /// why the running deployment could not be read
     pub unread: Option<SakadminError>,
+    /// the root domain and the dns mode the running deployment answers when they differ from its
+    /// dns records, which win: a deploy that would take them stops (`complete`). Root on the server
+    /// must not move the records of the deployment to another zone
+    #[serde(skip)]
+    pub differing: Option<RunningDomain>,
+}
+
+/// the root domain and the dns mode as the running deployment answers them, `Detected::differing`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningDomain {
+    pub root_domain: String,
+    /// as answered, maybe no dns mode
+    pub dns_mode: String,
 }
 
 /// the detected mail server, with its password when the source has it. Debug hides the password
@@ -108,13 +122,34 @@ impl fmt::Debug for DetectedSmtp {
 }
 
 impl Detected {
-    pub(super) fn from_running(running: crate::core::config::DeploymentSettings) -> Self {
+    /// the settings the running deployment answers; the root domain and the dns mode of its dns
+    /// records (`labeled`, `DiscoveredDeployment::domain`) win. Without records, e.g. after a create
+    /// that stopped before them or when they were deleted, those of the answer count
+    pub(super) fn from_running(
+        running: crate::core::config::DeploymentSettings,
+        labeled: Option<(String, DnsMode)>,
+    ) -> Self {
         let user_mode = UserMode::parse(&running.user_mode);
         let multi = user_mode == Some(UserMode::Multi);
+        let answered_mode = DnsMode::parse(&running.dns_mode);
+        let differing = labeled
+            .as_ref()
+            .filter(|(root_domain, dns_mode)| {
+                *root_domain != running.root_domain || Some(*dns_mode) != answered_mode
+            })
+            .map(|_| RunningDomain {
+                root_domain: running.root_domain.clone(),
+                dns_mode: running.dns_mode.clone(),
+            });
+        let (root_domain, dns_mode) = match labeled {
+            Some((root_domain, dns_mode)) => (root_domain, Some(dns_mode)),
+            None => (running.root_domain, answered_mode),
+        };
         Detected {
             source: Some(SettingsSource::Running),
-            dns_mode: DnsMode::parse(&running.dns_mode),
-            root_domain: Some(running.root_domain),
+            dns_mode,
+            root_domain: Some(root_domain),
+            differing,
             acme_ca: Some(acme_ca_of(running.acme_ca.as_deref())),
             user_mode,
             admin_email: running.admin_email.filter(|_| multi),
@@ -219,13 +254,46 @@ pub(super) fn completed_from(
     }
 }
 
+/// the running deployment answers a root domain or dns mode that the deploy would take but that
+/// its dns records do not have
+fn check_differing(
+    deployment: &DeploymentRequest,
+    detected: &Detected,
+) -> Result<(), SakadminError> {
+    let Some(running) = &detected.differing else {
+        return Ok(());
+    };
+    let root_domain = detected.root_domain.as_deref().unwrap_or_default();
+    let dns_mode = detected.dns_mode.map(DnsMode::as_str).unwrap_or_default();
+    let taken = (deployment.root_domain.is_none() && running.root_domain != root_domain)
+        || (deployment.dns_mode.is_none() && running.dns_mode != dns_mode);
+    if !taken {
+        return Ok(());
+    }
+    Err(SakadminError::new(
+        t!(
+            "common.deployments.running_domain_differs",
+            name = deployment.name.trim(),
+            running_domain = running.root_domain,
+            running_mode = running.dns_mode,
+            domain = root_domain,
+            mode = dns_mode
+        ),
+        ErrorKind::Failed,
+    )
+    .with_hint(Hint::RootDomain))
+}
+
 /// a deploy completed from `detected` where a value is not given. A given `smtp_password` wins.
-/// A password that is set but not detected must be given: a deploy without it removes it
+/// A password that is set but not detected must be given: a deploy without it removes it. A root
+/// domain or dns mode that is not given while the running deployment answers another one than its
+/// dns records is an error (`Detected::differing`)
 pub(super) fn complete(
     mut deployment: DeploymentRequest,
     detected: &Detected,
     smtp_password: &str,
 ) -> Result<DeploymentRequest, SakadminError> {
+    check_differing(&deployment, detected)?;
     if deployment.dns_mode.is_none() {
         deployment.dns_mode = detected.dns_mode;
     }

@@ -1,8 +1,7 @@
 //! the one run that goes on: its cancel, and the lock of its repository
 
-use crate::core::restic::Restic;
+use crate::core::restic::{Restic, Take, read_all};
 use crate::core::run::{RunError, failed};
-use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -104,6 +103,16 @@ impl Run {
     /// a command of restic in this run that `cancel` stops, e.g. forget or prune of the expiry: its
     /// output, or `Cancelled`
     pub(crate) fn output(&self, command: &mut Command) -> Result<Output, RunError> {
+        self.output_taking(command, &mut |_| false)
+    }
+
+    /// `output` with what `take` leaves of the standard error (`restic::read_all`), e.g. without the
+    /// files a restore skipped
+    pub(crate) fn output_taking(
+        &self,
+        command: &mut Command,
+        take: Take,
+    ) -> Result<Output, RunError> {
         if self.cancelled() {
             return Err(RunError::Cancelled);
         }
@@ -112,52 +121,26 @@ impl Run {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(failed)?;
-        let read = |pipe: Option<Box<dyn Read + Send>>| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                if let Some(mut pipe) = pipe {
-                    let _ = pipe.read_to_end(&mut bytes);
-                }
-                bytes
-            })
-        };
-        let stdout = read(
-            child
-                .stdout
-                .take()
-                .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
-        );
-        let stderr = read(
-            child
-                .stderr
-                .take()
-                .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
-        );
+        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let child = Arc::new(Mutex::new(child));
         *self.runs.0.child.lock().unwrap() = Some(child.clone());
         // a cancel that came while it started
         if self.cancelled() {
             let _ = child.lock().unwrap().kill();
         }
-        let status = loop {
-            if let Some(status) = child.lock().unwrap().try_wait().map_err(failed)? {
-                break status;
+        let output = read_all(stdout, stderr, take, || {
+            loop {
+                if let Some(status) = child.lock().unwrap().try_wait().map_err(failed)? {
+                    break Ok(status);
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        });
         *self.runs.0.child.lock().unwrap() = None;
-        let (stdout, stderr) = (
-            stdout.join().unwrap_or_default(),
-            stderr.join().unwrap_or_default(),
-        );
         if self.cancelled() {
             return Err(RunError::Cancelled);
         }
-        Ok(Output {
-            status,
-            stdout,
-            stderr,
-        })
+        output
     }
 }
 

@@ -1,6 +1,7 @@
 package io.pelle.sak.backend.files
 
 import io.pelle.sak.api.storage.model.internal.BlobContent
+import org.w3c.dom.Element
 import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -8,12 +9,15 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.imageio.ImageIO
+import javax.imageio.ImageReader
+import javax.imageio.metadata.IIOMetadata
 import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.MemoryCacheImageInputStream
 
 // what the headers of the images the file storage takes tell, read without decoding the image
 internal object ImageMetadata {
-    // width and height, null when the image can not be read
+    // width and height, null when the image can not be read. Of a gif the extent of its logical screen and
+    // of all its frames (SEC-51), null for one of more than MAX_GIF_FRAMES frames
     fun size(
         image: BlobContent,
         contentType: String,
@@ -33,12 +37,55 @@ internal object ImageMetadata {
     private fun imageIoSize(input: ImageInputStream): Pair<Int, Int>? {
         val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
         try {
-            reader.input = input
-            return reader.getWidth(0) to reader.getHeight(0)
+            reader.setInput(input, false, false)
+            return if (reader.formatName.equals("gif", ignoreCase = true)) gifSize(reader) else reader.getWidth(0) to reader.getHeight(0)
         } finally {
             reader.dispose()
         }
     }
+
+    // the most frames of a gif the storage takes. A frame read here is only its metadata, its data is skipped
+    // and never decoded; the cap keeps the reads of a gif of many tiny frames (some 10 bytes each, so up to a
+    // million in DEFAULT_MAX_SIZE) short. An animation of 1000 frames runs more than a minute at 15 frames a
+    // second, more than a photo of an app or a gif of the web needs
+    const val MAX_GIF_FRAMES = 1000
+
+    // the largest extent of the logical screen and of each frame (its position plus its size): ImageIO tells
+    // the size of frame 0 only, a client draws the logical screen and each frame. The frames are found one by one,
+    // at most MAX_GIF_FRAMES + 1 of them, never all of a long gif (getNumImages(true) would read up to its end)
+    private fun gifSize(reader: ImageReader): Pair<Int, Int>? {
+        val screen = node(reader.streamMetadata ?: return null, GIF_STREAM, "LogicalScreenDescriptor") ?: return null
+        var width = screen.int("logicalScreenWidth") ?: return null
+        var height = screen.int("logicalScreenHeight") ?: return null
+        var frame = 0
+        while (true) {
+            val metadata =
+                try {
+                    reader.getImageMetadata(frame)
+                } catch (_: IndexOutOfBoundsException) {
+                    break
+                }
+            if (++frame > MAX_GIF_FRAMES) return null
+            val descriptor = node(metadata, GIF_IMAGE, "ImageDescriptor") ?: return null
+            width = maxOf(width, (descriptor.int("imageLeftPosition") ?: return null) + (descriptor.int("imageWidth") ?: return null))
+            height = maxOf(height, (descriptor.int("imageTopPosition") ?: return null) + (descriptor.int("imageHeight") ?: return null))
+        }
+        return if (frame == 0) null else width to height
+    }
+
+    private const val GIF_STREAM = "javax_imageio_gif_stream_1.0"
+    private const val GIF_IMAGE = "javax_imageio_gif_image_1.0"
+
+    private fun node(
+        metadata: IIOMetadata,
+        format: String,
+        name: String,
+    ): Element? {
+        val children = (metadata.getAsTree(format) as Element).getElementsByTagName(name)
+        return if (children.length == 0) null else children.item(0) as Element
+    }
+
+    private fun Element.int(name: String): Int? = getAttribute(name).toIntOrNull()
 
     // the canvas of an extended webp, or the frame of a lossy or lossless one
     private fun webpSize(image: BlobContent): Pair<Int, Int>? {

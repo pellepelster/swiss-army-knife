@@ -4,8 +4,10 @@
 //! (ui/errors.js) shows the message of any code; a code it does something else for is `Handling::Act`.
 //! `mismatches` tests that each of these is in a script of the page, and that the page has no other
 
+#[cfg(feature = "sign-in")]
 use crate::api::{ApiError, ApiErrorMessage};
 use crate::command_tests::scripts;
+#[cfg(feature = "sign-in")]
 use rust_i18n::t;
 use serde::Serialize;
 use serde_json::Value;
@@ -120,6 +122,7 @@ impl ErrorResponse {
 }
 
 /// the errors of the api as they are, so the page shows each at its field (UX-15)
+#[cfg(feature = "sign-in")]
 impl From<ApiError> for ErrorResponse {
     fn from(error: ApiError) -> Self {
         match error {
@@ -135,6 +138,7 @@ impl From<ApiError> for ErrorResponse {
     }
 }
 
+#[cfg(feature = "sign-in")]
 impl From<ApiErrorMessage> for ErrorItem {
     fn from(ApiErrorMessage { code, message }: ApiErrorMessage) -> Self {
         // an instance can not make the page do what only a code of the app does
@@ -254,6 +258,7 @@ mod tests {
     }
 
     /// what the api answers (API-1) reaches the page as it is, each error with its code
+    #[cfg(feature = "sign-in")]
     #[test]
     fn the_errors_of_the_api_keep_their_codes_and_none_is_one_of_the_app() {
         let answer = r#"[

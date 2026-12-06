@@ -125,7 +125,7 @@ fn derive_alone<T>(derive: impl FnOnce() -> T) -> T {
     })
 }
 
-/// `N` bytes of the master key for `purpose`, wiped when they go (SEC-24)
+/// `N` bytes of the master key for `purpose`, wiped when they go
 fn expand<const N: usize>(
     name: &str,
     password: &str,
@@ -268,7 +268,7 @@ pub fn backup_key(name: &str, password: &str) -> Result<BackupKey, String> {
 }
 
 /// the age identity of 32 secret bytes (`AGE-SECRET-KEY-1…`, bech32); the texts it is made of are
-/// wiped when they go (SEC-24), the identity wipes itself
+/// wiped when they go, the identity wipes itself
 fn age_identity(secret: &[u8; 32]) -> Result<BackupKey, String> {
     use std::str::FromStr;
     let hrp = bech32::Hrp::parse("age-secret-key-").map_err(|e| e.to_string())?;
@@ -363,7 +363,7 @@ fn put_mpint(buffer: &mut Vec<u8>, bytes: &[u8]) {
 /// and no kdf, one key, its public blob, then the private section with the check values, the key,
 /// the comment and the padding
 ///
-/// Every buffer with the key is wiped (SEC-24), and has the room for all of it from the start: one
+/// Every buffer with the key is wiped, and has the room for all of it from the start: one
 /// that grows leaves a copy behind that nothing wipes
 fn encode_private_key(key: &SigningKey, comment: &str) -> Zeroizing<String> {
     const LINE: usize = 70;

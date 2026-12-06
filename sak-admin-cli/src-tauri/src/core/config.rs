@@ -7,6 +7,7 @@ use crate::core::keys::ApiKey;
 use reqwest::redirect::Policy;
 use reqwest::{Client, StatusCode};
 use rust_i18n::t;
+use sak_desktop_shared::body;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -206,8 +207,8 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(
             .to_string()
         })?;
     match response.status() {
-        status if status.is_success() => response
-            .json::<T>()
+        // a few fields, never more than the limit of a small answer (SEC-61)
+        status if status.is_success() => body::json::<T>(response, body::SMALL_JSON)
             .await
             .map_err(|error| t!("common.config.unreadable", error = error.to_string()).to_string()),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -551,6 +552,32 @@ mod tests {
             )
             .await,
             Err(t!("common.config.refused").to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn settings_larger_than_a_small_answer_are_not_read() {
+        let mut large = settings(serde_json::Value::Null);
+        large["name"] = serde_json::Value::String("x".repeat(body::SMALL_JSON));
+        let server = backend(200, large).await;
+        let error = fetch_from(
+            &server.uri(),
+            &key(),
+            Transport::PlainHttp,
+            Trust::Public,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error,
+            t!(
+                "common.config.unreadable",
+                error = body::BodyError::TooLarge {
+                    limit: body::SMALL_JSON
+                }
+                .to_string()
+            )
         );
     }
 

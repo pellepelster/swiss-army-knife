@@ -29,6 +29,9 @@ sealed interface ResticBackupPlanSaveResult {
 
     // the user has another backup plan of the name
     data object Exists : ResticBackupPlanSaveResult
+
+    // the backup plan belongs to another computer: a plan stays with its computer (BK-12)
+    data object OtherMachine : ResticBackupPlanSaveResult
 }
 
 // the backup plans of restic, the only way to them; it checks the values (BACKUP-5, BACKUP-6),
@@ -82,6 +85,7 @@ class ResticBackupPlanService(
             listOfNotNull(
                 ErrorMessage(ResticTexts.INVALID_NAME).takeUnless { isDnsLabel(checked.name) },
                 ErrorMessage(ResticTexts.INVALID_HOST).takeUnless { HOST.matches(checked.host) },
+                ErrorMessage(ResticTexts.INVALID_MACHINE).takeUnless { MACHINE.matches(checked.machine) },
                 ErrorMessage(ResticTexts.NO_PATHS).takeIf { checked.paths.isEmpty() },
                 ErrorMessage(ResticTexts.TOO_MANY_PATHS, "max" to MAX_PATHS).takeIf { checked.paths.size > MAX_PATHS },
                 ErrorMessage(ResticTexts.DOUBLE_PATH).takeIf { checked.paths.toSet().size != checked.paths.size },
@@ -96,6 +100,7 @@ class ResticBackupPlanService(
             ResticBackupPlanWriteResult.NotFound -> ResticBackupPlanSaveResult.NotFound
             ResticBackupPlanWriteResult.UnknownRepository -> ResticBackupPlanSaveResult.UnknownRepository
             ResticBackupPlanWriteResult.NameTaken -> ResticBackupPlanSaveResult.Exists
+            ResticBackupPlanWriteResult.OtherMachine -> ResticBackupPlanSaveResult.OtherMachine
         }
     }
 
@@ -121,6 +126,9 @@ class ResticBackupPlanService(
 
         // a host name as the computer has it: letters, digits, '-', '_' and '.', as restic takes it for --host
         private val HOST = Regex("^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$")
+
+        // the machine id of a computer as the app makes it: 128 bits of a hash, in lower case hex (BK-12)
+        private val MACHINE = Regex("^[0-9a-f]{32}$")
 
         const val MAX_PATHS = 100
 

@@ -11,11 +11,11 @@ card:
   color: "Color"
   labels: "Labels"
   labels_full: "A note has at most %{max} labels."
-  discover: "Discover the text"
+  discover: "Recognize the text"
   photo:
-    discover: "Discover the text in photo %{number}"
+    discover: "Recognize the text in photo %{number}"
   recording:
-    discover: "Discover the text in recording %{number}"
+    discover: "Recognize the text in recording %{number}"
 colors:
   yellow: "yellow"
   pink: "pink"
@@ -30,7 +30,7 @@ errors:
   microphone: "The microphone could not be used."
   recording_not_stored: "The recording could not be stored."
   no_text_in_recording: "There is no text in the recording."
-  not_discovered: "The text could not be discovered."
+  not_discovered: "The text could not be recognized."
   not_created: "The note could not be created."
   no_text_in_photo: "There is no text in the photo."
 stop_recording: "Stop recording"
@@ -46,5 +46,5 @@ no_list: "You have no list of notes yet, sign in again to get one."
 settings:
   ai:
     label: "Use AI"
-    description: "Uses an external AI to discover the text in a photo or recording you choose."
+    description: "Uses an external AI to recognize the text in a photo or recording you choose."
   label: "Notes"

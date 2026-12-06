@@ -11,9 +11,9 @@ app_link_body: |
 
   install the apps of %{app} on your Android phone with the following links:
 
-  Grocery lists: %{grocery}
-  Notes: %{notes}
-  Todo lists: %{todo}
+  SAK Grocery List: %{grocery}
+  SAK Notes: %{notes}
+  SAK Todo: %{todo}
 
   Then sign in to them with this e-mail address.
 is_admin: "This address belongs to an admin, it cannot be added as a user."

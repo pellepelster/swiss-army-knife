@@ -6,6 +6,7 @@
 pub mod api;
 pub mod checks;
 pub mod excludes;
+pub mod machine;
 pub mod passwords;
 pub mod plans;
 pub mod presets;

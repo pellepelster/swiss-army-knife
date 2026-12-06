@@ -113,8 +113,14 @@ backend:
       de: "Ein Repository mit dem Namen %{name} gibt es schon."
     first_repository: { en: "My Backups", de: "Meine Backups" }
     invalid_host:
-      en: "A host name must have at most 253 letters, digits, '.', '-' and '_'."
-      de: "Ein Hostname darf höchstens 253 Buchstaben, Ziffern, '.', '-' und '_' haben."
+      en: "A host name must have at most 253 characters: letters, digits, '.', '-' and '_'."
+      de: "Ein Hostname darf höchstens 253 Zeichen haben: Buchstaben, Ziffern, '.', '-' und '_'."
+    invalid_machine:
+      en: "A machine ID has 32 characters: digits and the letters a to f."
+      de: "Eine Machine-ID hat 32 Zeichen: Ziffern und die Buchstaben a bis f."
+    other_machine:
+      en: "This plan belongs to another computer; change it there."
+      de: "Dieser Plan gehört zu einem anderen Computer; ändere ihn dort."
     no_paths: { en: "A plan must have at least one path.", de: "Ein Plan muss mindestens einen Pfad haben." }
     too_many_paths: { en: "A plan can have at most %{max} paths.", de: "Ein Plan kann höchstens %{max} Pfade haben." }
     double_path: { en: "A path must be in a plan only once.", de: "Ein Pfad darf in einem Plan nur einmal vorkommen." }
@@ -192,10 +198,10 @@ backend:
       en: "A recording must be at most %{max} minutes long."
       de: "Eine Aufnahme darf höchstens %{max} Minuten lang sein."
     too_many_discoveries:
-      en: "Too many texts were read, please try again later."
+      en: "Too much text was recognized, please try again later."
       de: "Es wurde zu oft Text erkannt, bitte versuche es später erneut."
     not_discoverable:
-      en: "Text is only discovered in images and recordings."
+      en: "Text is only recognized in images and recordings."
       de: "Text wird nur in Bildern und Aufnahmen erkannt."
     no_api_key:
       en: "No OpenRouter API key is set in the settings."
@@ -204,7 +210,7 @@ backend:
       en: "The AI is turned off for this app in your settings."
       de: "Die KI ist für diese App in deinen Einstellungen ausgeschaltet."
     discovery_failed:
-      en: "The text could not be discovered, please try again later."
+      en: "The text could not be recognized, please try again later."
       de: "Der Text konnte nicht erkannt werden, bitte versuche es später erneut."
   labels:
     invalid_name:
@@ -216,8 +222,8 @@ backend:
       enabled:
         label: { en: "AI features", de: "KI-Funktionen" }
         description:
-          en: "Lets the apps send data to AI providers, for example a photo or a recording to discover its text. Providers that collect the data are not used."
-          de: "Lässt die Apps Daten an KI-Anbieter senden, zum Beispiel ein Foto oder eine Aufnahme, um ihren Text zu erkennen. Anbieter, die die Daten sammeln, werden nicht genutzt."
+          en: "Lets the apps send data to AI providers, for example a photo or a recording to recognize its text. Providers that store the data or train with it are not used."
+          de: "Lässt die Apps Daten an KI-Anbieter senden, zum Beispiel ein Foto oder eine Aufnahme, um ihren Text zu erkennen. Anbieter, die die Daten speichern oder damit trainieren, werden nicht genutzt."
       api_key:
         label: { en: "API key", de: "API-Schlüssel" }
         description:
@@ -225,10 +231,10 @@ backend:
           de: "Der Schlüssel des OpenRouter-Kontos für die KI-Funktionen."
       vision_model:
         label: { en: "Vision model", de: "Bildmodell" }
-        description: { en: "The model that transcribes text in photos.", de: "Das Modell, das Text in Fotos erkennt." }
+        description: { en: "The model that recognizes text in photos.", de: "Das Modell, das Text auf Fotos erkennt." }
       speech_model:
         label: { en: "Speech model", de: "Sprachmodell" }
-        description: { en: "The model that transcribes recordings.", de: "Das Modell, das Aufnahmen in Text umwandelt." }
+        description: { en: "The model that recognizes the text of recordings.", de: "Das Modell, das den Text von Aufnahmen erkennt." }
       label: { en: "AI", de: "KI" }
       description: { en: "Configure all AI features", de: "Alle KI-Funktionen einrichten" }
     key_refused: { en: "OpenRouter does not accept the API key.", de: "OpenRouter nimmt den API-Schlüssel nicht an." }
@@ -331,9 +337,9 @@ backend:
 
         install the apps of %{app} on your Android phone with the following links:
 
-        Grocery lists: %{grocery}
-        Notes: %{notes}
-        Todo lists: %{todo}
+        SAK Grocery List: %{grocery}
+        SAK Notes: %{notes}
+        SAK Todo: %{todo}
 
         Then sign in to them with this e-mail address.
       de: |
@@ -341,9 +347,9 @@ backend:
 
         installiere die Apps von %{app} mit den folgenden Links auf deinem Android-Handy:
 
-        Einkaufslisten: %{grocery}
-        Notizen: %{notes}
-        Aufgabenlisten: %{todo}
+        SAK Grocery List: %{grocery}
+        SAK Notes: %{notes}
+        SAK Todo: %{todo}
 
         Melde dich dort dann mit dieser E-Mail-Adresse an.
     is_admin:
@@ -411,7 +417,7 @@ web:
     releases: { en: "All releases on GitHub", de: "Alle Releases auf GitHub" }
   app:
     notes: { en: "Notes", de: "Notizen" }
-    notes_description: { en: "Post-its from text, images or audio", de: "Post-its aus Text, Bildern oder Audio" }
+    notes_description: { en: "Notes from text, photos or recordings", de: "Notizen aus Text, Fotos oder Aufnahmen" }
     grocery: { en: "Grocery", de: "Einkaufslisten" }
     grocery_description: { en: "Shopping lists, sharable or private", de: "Einkaufslisten, teilbar oder privat" }
     todo: { en: "Todo", de: "Aufgaben" }
@@ -475,16 +481,16 @@ web:
     page_title: { en: "Signing in", de: "Anmeldung läuft" }
     grocery_title: { en: "Sign in to the grocery app", de: "In der Einkaufslisten-App anmelden" }
     grocery_text:
-      en: "This link signs you in to the grocery app. Open it on the phone with the app."
-      de: "Dieser Link meldet dich in der Einkaufslisten-App an. Öffne ihn auf dem Handy mit der App."
+      en: "This link signs you in to SAK Grocery List. Open it on the phone with the app."
+      de: "Dieser Link meldet dich in SAK Grocery List an. Öffne ihn auf dem Handy mit der App."
     notes_title: { en: "Sign in to the notes app", de: "In der Notizen-App anmelden" }
     notes_text:
-      en: "This link signs you in to the notes app. Open it on the phone with the app."
-      de: "Dieser Link meldet dich in der Notizen-App an. Öffne ihn auf dem Handy mit der App."
+      en: "This link signs you in to SAK Notes. Open it on the phone with the app."
+      de: "Dieser Link meldet dich in SAK Notes an. Öffne ihn auf dem Handy mit der App."
     todo_title: { en: "Sign in to the todo app", de: "In der Aufgaben-App anmelden" }
     todo_text:
-      en: "This link signs you in to the todo app. Open it on the phone with the app."
-      de: "Dieser Link meldet dich in der Aufgaben-App an. Öffne ihn auf dem Handy mit der App."
+      en: "This link signs you in to SAK Todo. Open it on the phone with the app."
+      de: "Dieser Link meldet dich in SAK Todo an. Öffne ihn auf dem Handy mit der App."
     open_in_app: { en: "Open in the app", de: "In der App öffnen" }
     failed_title: { en: "Sign-in failed", de: "Anmeldung fehlgeschlagen" }
     request_new: { en: "Request a new one", de: "Fordere einen neuen an" }
@@ -544,8 +550,8 @@ web:
     all_users: { en: "All users", de: "Alle Benutzer" }
     create_user: { en: "Add user", de: "Benutzer hinzufügen" }
     intro:
-      en: "The admins come from the configuration of the SAK instance. A user signs in with a link by e-mail and uses the notes, the grocery lists and the todo lists."
-      de: "Die Admins sind in der Konfiguration der SAK-Instanz festgelegt. Ein Benutzer meldet sich mit einem Link per E-Mail an und nutzt die Notizen, die Einkaufslisten und die Aufgabenlisten."
+      en: "The admins come from the configuration of the SAK instance. A user signs in with a link by e-mail and uses Notes, Grocery and Todo."
+      de: "Die Admins sind in der Konfiguration der SAK-Instanz festgelegt. Ein Benutzer meldet sich mit einem Link per E-Mail an und nutzt Notizen, Einkaufslisten und Aufgaben."
     column:
       email: { en: "E-mail", de: "E-Mail" }
       role: { en: "Role", de: "Rolle" }
@@ -626,11 +632,11 @@ android:
   update: { en: "Update", de: "Aktualisieren" }
   update_check: { en: "Check for updates", de: "Nach Updates suchen" }
   update_later: { en: "Later", de: "Später" }
-  update_checking: { en: "Checking for updates…", de: "Suche nach Updates…" }
+  update_checking: { en: "Checking for updates…", de: "Es wird nach Updates gesucht…" }
   update_current: { en: "The app is up-to-date, version %{version}.", de: "Die App ist aktuell, Version %{version}." }
   update_app_no_release:
-    en: "This build of the app is no release, it is not updated."
-    de: "Dieser Build der App ist kein Release, er wird nicht aktualisiert."
+    en: "This version of the app is not a release, it gets no updates."
+    de: "Diese Version der App ist kein Release, sie bekommt keine Updates."
   update_deployment_no_release:
     en: "Your SAK instance does not run a release, so there is no update for the app."
     de: "Auf deiner SAK-Instanz läuft kein Release, es gibt kein Update für die App."
@@ -771,17 +777,20 @@ admin_cli:
         en: "%{path} could not be written: %{error}"
         de: "%{path} konnte nicht geschrieben werden: %{error}"
       not_read: { en: "%{path} could not be read: %{error}", de: "%{path} konnte nicht gelesen werden: %{error}" }
-      started: { en: "Backing up %{name} from root@%{host}…", de: "Sichere %{name} von root@%{host}…" }
+      started: { en: "Backing up %{name} from root@%{host}…", de: "%{name} wird von root@%{host} gesichert…" }
       restore_started:
         en: "Restoring %{name} on root@%{host} from %{path}…"
-        de: "Stelle %{name} auf root@%{host} aus %{path} wieder her…"
+        de: "%{name} wird auf root@%{host} aus %{path} wiederhergestellt…"
+      too_large:
+        en: "The server sent more than %{max} TiB, more than the largest data volume holds. sakadmin stopped the backup."
+        de: "Der Server hat mehr als %{max} TiB gesendet, mehr als auf das größte Daten-Volume passt. sakadmin hat das Backup abgebrochen."
       not_decrypted:
         en: "%{path} does not decrypt with the password of the SAK instance, or is damaged or not complete: %{error}"
         de: "%{path} lässt sich mit dem Passwort der SAK-Instanz nicht entschlüsseln oder ist beschädigt oder unvollständig: %{error}"
     checks:
       container_runtime:
         name: { en: "Verify container runtime", de: "Container-Laufzeit prüfen" }
-        running: { en: "Verifying container runtime…", de: "Prüfe die Container-Laufzeit…" }
+        running: { en: "Verifying container runtime…", de: "Die Container-Laufzeit wird geprüft…" }
         done: { en: "Found %{text}", de: "%{text} gefunden" }
         passed: { en: "%{runtime} %{version}", de: "%{runtime} %{version}" }
         not_cleaned:
@@ -799,7 +808,7 @@ admin_cli:
           de: "`%{command}` hat nicht innerhalb von %{seconds} Sekunden geantwortet und wurde beendet."
       image:
         name: { en: "Pull the latest tool image", de: "Neuestes Image laden" }
-        running: { en: "Pulling the latest tool image…", de: "Lade das neueste Image…" }
+        running: { en: "Pulling the latest tool image…", de: "Das neueste Image wird geladen…" }
         done: { en: "Pulled %{text}", de: "Geladen: %{text}" }
         passed: { en: "%{image}", de: "%{image}" }
         not_pulled:
@@ -820,7 +829,7 @@ admin_cli:
           de: "Auch die Docker-API konnte es nicht laden: %{error}"
       provider_tokens:
         name: { en: "Verify the provider API tokens", de: "Provider-Tokens prüfen" }
-        running: { en: "Verifying provider API tokens…", de: "Prüfe die Provider-Tokens…" }
+        running: { en: "Verifying provider API tokens…", de: "Die Provider-Tokens werden geprüft…" }
         done: { en: "All cloud provider API tokens are valid", de: "Alle Cloud-Provider-Tokens sind gültig" }
         passed: { en: "The API tokens of %{variables} are valid", de: "Die Tokens von %{variables} sind gültig" }
         invalid:
@@ -850,15 +859,15 @@ admin_cli:
           de: "Der zur Prüfung des Tokens erstellte SSH-Key %{name} konnte nicht gelöscht werden, lösche ihn in der Hetzner Cloud Console: %{error}"
     provision:
       no_events_address:
-        en: "The endpoint for the events of the playbook got no address on this machine."
-        de: "Der Endpunkt für die Ereignisse des Playbooks hat auf diesem Rechner keine Adresse bekommen."
+        en: "sakadmin could not open a local port to follow the setup of the server."
+        de: "sakadmin konnte keinen lokalen Port öffnen, um die Einrichtung des Servers zu verfolgen."
       markers_failed:
-        en: "Reading the markers of the roles on the server ended with exit code %{code}."
-        de: "Die Markierungen der Rollen auf dem Server ließen sich nicht lesen (Exit-Code %{code})."
+        en: "sakadmin could not read which steps of the setup are done (exit code %{code})."
+        de: "sakadmin konnte nicht lesen, welche Schritte der Einrichtung fertig sind (Exit-Code %{code})."
       no_runtime:
         en: "No container runtime to run ansible in: docker or podman is needed."
         de: "Keine Container-Laufzeit für Ansible: docker oder podman wird gebraucht."
-      running: { en: "Provisioning server %{name} (%{host})…", de: "Richte Server %{name} (%{host}) ein…" }
+      running: { en: "Provisioning server %{name} (%{host})…", de: "Server %{name} (%{host}) wird eingerichtet…" }
       not_started:
         en: "%{runtime} could not run the tool image: %{error}"
         de: "%{runtime} konnte das Image nicht starten: %{error}"
@@ -925,9 +934,12 @@ admin_cli:
       deploy_without_root_domain:
         en: "The SAK instance %{name} has no root domain on its resources."
         de: "Die SAK-Instanz %{name} hat keine Root-Domain auf ihren Ressourcen."
+      running_domain_differs:
+        en: "The server of %{name} tells the root domain %{running_domain} and the DNS mode %{running_mode}, but its DNS records in the project have the root domain %{domain} and the DNS mode %{mode}. sakadmin takes these two settings only from the DNS records. Make sure that nobody changed the server. Nothing was changed."
+        de: "Der Server von %{name} meldet die Root-Domain %{running_domain} und den DNS-Modus %{running_mode}, aber seine DNS-Einträge im Projekt haben die Root-Domain %{domain} und den DNS-Modus %{mode}. sakadmin übernimmt diese zwei Einstellungen nur aus den DNS-Einträgen. Prüfe, dass niemand den Server verändert hat. Es wurde nichts geändert."
       records_in_the_way:
-        en: "The names of the SAK instance are used by records of another owner: %{records}"
-        de: "Die Namen der SAK-Instanz sind schon durch Einträge eines anderen Besitzers belegt: %{records}"
+        en: "DNS records of another owner use the host names of the SAK instance: %{records}"
+        de: "DNS-Einträge eines anderen Besitzers nutzen die Hostnamen der SAK-Instanz: %{records}"
       smtp_password_needed:
         en: "The mail server of the running SAK instance has a password its backend does not reveal."
         de: "Der Mailserver der laufenden SAK-Instanz hat ein Passwort, das ihr Backend nicht verrät."
@@ -945,7 +957,7 @@ admin_cli:
         de: "Die SAK-Instanz %{name} und ihre Daten sind gelöscht, ihre Einstellungen auf diesem Computer aber nicht. Lösche die Datei selbst: %{error}"
       waiting_for_api:
         en: "Waiting for the SAK instance to answer at %{url}…"
-        de: "Warte, bis die SAK-Instanz unter %{url} antwortet…"
+        de: "Es wird gewartet, bis die SAK-Instanz unter %{url} antwortet…"
       not_owned:
         en: "%{error}. SAK changes and deletes only resources with the label sak.pelle.io/name and the password hash of the SAK instance; nothing was changed."
         de: "%{error}. SAK ändert und löscht nur Ressourcen mit dem Label sak.pelle.io/name und dem Passwort-Hash der SAK-Instanz; es wurde nichts geändert."
@@ -968,8 +980,8 @@ admin_cli:
         en: "The e-mail address of the admin is not valid, it must look like admin@example.org."
         de: "Die E-Mail-Adresse des Admins ist ungültig, sie muss wie admin@example.org aussehen."
       admin_email_single:
-        en: "A single user SAK instance has no e-mail login, its admin signs in with the password."
-        de: "Eine SAK-Instanz mit einem Benutzer hat keine Anmeldung per E-Mail, ihr Admin meldet sich mit dem Passwort an."
+        en: "A single-user SAK instance sends no login link, its admin signs in with the password."
+        de: "Eine SAK-Instanz mit einem Benutzer verschickt keinen Login-Link, ihr Admin meldet sich mit dem Passwort an."
       unnamed: { en: "an entry without a SAK name", de: "ein Eintrag ohne SAK-Namen" }
       no_zones:
         en: "The project has no DNS zone. Create the zone of the root domain first, SAK does not create it."
@@ -1083,7 +1095,7 @@ admin_cli:
         en: "The mail server %{host} answers on port %{port} without TLS. Tick STARTTLS for this port, or use the port for TLS without STARTTLS, usually 465."
         de: "Der Mailserver %{host} antwortet auf Port %{port} ohne TLS. Setze für diesen Port den Haken bei STARTTLS, oder nimm den Port für TLS ohne STARTTLS, meist 465."
       tls: { en: "TLS with the mail server %{host} failed: %{error}", de: "TLS mit dem Mailserver %{host} ist fehlgeschlagen: %{error}" }
-      refused: { en: "The mail server %{host} refused: %{error}", de: "Der Mailserver %{host} hat abgelehnt: %{error}" }
+      refused: { en: "The mail server %{host} refused the login or the e-mail: %{error}", de: "Der Mailserver %{host} hat die Anmeldung oder die E-Mail abgelehnt: %{error}" }
       failed:
         en: "The mail server %{host} does not fit the settings: %{error}"
         de: "Der Mailserver %{host} passt nicht zu den Einstellungen: %{error}"
@@ -1168,7 +1180,7 @@ admin_cli:
         de: "Der Server hat nicht innerhalb von %{minutes} Minuten geantwortet, sakadmin wartet nicht mehr. Was der Server begonnen hat, kann dort noch zu Ende laufen."
       connecting:
         en: "Asking the server of %{name} at root@%{host}…"
-        de: "Frage den Server von %{name} unter root@%{host}…"
+        de: "Der Server von %{name} unter root@%{host} wird gefragt…"
       pending:
         en: "A reboot of %{name} is pending: %{reasons}."
         de: "Ein Neustart von %{name} steht an: %{reasons}."
@@ -1203,8 +1215,8 @@ admin_cli:
         en: "No SAK instance found. Create one with sakadmin deploy."
         de: "Keine SAK-Instanz gefunden. Erstelle eine mit sakadmin deploy."
     mail:
-      reading: { en: "Reading the mail server of %{name}…", de: "Lese den Mailserver von %{name}…" }
-      sending: { en: "Sending a test e-mail to %{to} from %{from}…", de: "Sende eine Test-E-Mail von %{from} an %{to}…" }
+      reading: { en: "Reading the mail server of %{name}…", de: "Der Mailserver von %{name} wird gelesen…" }
+      sending: { en: "Sending a test e-mail to %{to} from %{from}…", de: "Eine Test-E-Mail wird von %{from} an %{to} gesendet…" }
       no_smtp:
         en: "The SAK instance %{name} has no mail server: set one with --smtp-host."
         de: "Die SAK-Instanz %{name} hat keinen Mailserver: Gib einen mit --smtp-host an."
@@ -1261,7 +1273,7 @@ admin_cli:
     done: { en: "The SAK instance %{name} is up-to-date.", de: "Die SAK-Instanz %{name} ist aktuell." }
     ssh_connecting:
       en: "Connecting to root@%{host}, the server of %{name}…"
-      de: "Verbinde mit root@%{host}, dem Server von %{name}…"
+      de: "Die Verbindung mit root@%{host}, dem Server von %{name}, wird hergestellt…"
     ssh_ended: { en: "ssh ended with exit code %{code}.", de: "ssh endete mit Exit-Code %{code}." }
     ssh_config_written:
       en: "ssh configuration of %{name} written. Connect with: ssh -F \"%{config}\" %{name}"
@@ -1306,13 +1318,13 @@ admin_cli:
         de: "Das Fenster kann nicht danach fragen: rolle sie einmal mit sakadmin deploy und SAK_SMTP_PASSWORD aus."
       smtp_from: { en: "Correct the sender address in the form.", de: "Korrigiere die Absenderadresse im Formular." }
       reboot:
-        en: "A reboot is pending: Maintenance, Reboot reboots the server."
-        de: "Ein Neustart steht an: Wartung, Neu starten startet den Server neu."
+        en: "A reboot is pending: choose Maintenance, then Reboot."
+        de: "Ein Neustart steht an: Wähle Wartung, dann Neu starten."
     quit: { en: "Quit", de: "Beenden" }
     update:
       restart_while_running:
-        en: "A SAK instance is being changed, restart when it is done."
-        de: "Eine SAK-Instanz wird gerade geändert, starte neu, wenn das fertig ist."
+        en: "A SAK instance is being changed. Restart sakadmin when that is done."
+        de: "Eine SAK-Instanz wird gerade geändert. Starte sakadmin neu, wenn das fertig ist."
     # the window closed while a create, deploy, destroy or maintenance runs (app.js)
     close:
       title: { en: "Quit sakadmin?", de: "sakadmin beenden?" }
@@ -1333,7 +1345,7 @@ admin_cli:
       add: { en: "Add token", de: "Token hinzufügen" }
       checking:
         en: "Checking the token, an ssh key is created and deleted again…"
-        de: "Prüfe das Token, ein SSH-Key wird erstellt und wieder gelöscht…"
+        de: "Das Token wird geprüft, ein SSH-Key wird erstellt und wieder gelöscht…"
     cancel: { en: "Cancel", de: "Abbrechen" }
     next: { en: "Next", de: "Weiter" }
     back: { en: "Back", de: "Zurück" }
@@ -1343,7 +1355,7 @@ admin_cli:
         en: "No SAK instance found. Create one with the button at the top."
         de: "Keine SAK-Instanz gefunden. Erstelle eine mit dem Knopf oben."
       create: { en: "Create SAK instance", de: "SAK-Instanz erstellen" }
-      loading: { en: "Looking for SAK instances at the providers…", de: "Suche SAK-Instanzen bei den Providern…" }
+      loading: { en: "Looking for SAK instances at the providers…", de: "SAK-Instanzen werden bei den Providern gesucht…" }
     deployment:
       edit_config: { en: "Config…", de: "Konfiguration…" }
       changed_since_check:
@@ -1352,14 +1364,14 @@ admin_cli:
       maintenance: { en: "Maintenance", de: "Wartung" }
       destroy: { en: "Destroy", de: "Löschen" }
       check: { en: "Check", de: "Prüfen" }
-      checking: { en: "Checking the SAK instance…", de: "Prüfe die SAK-Instanz…" }
+      checking: { en: "Checking the SAK instance…", de: "Die SAK-Instanz wird geprüft…" }
       changes: { en: "Resources with changes: %{count}", de: "Ressourcen mit Änderungen: %{count}" }
       up_to_date: { en: "Everything is up-to-date.", de: "Alles ist aktuell." }
       not_checked:
         en: "This plan is no longer the newest one. Plan or check the SAK instance again."
         de: "Dieser Plan ist nicht mehr der neueste. Plane oder prüfe die SAK-Instanz erneut."
       config:
-        loading: { en: "Reading the settings…", de: "Lese die Einstellungen…" }
+        loading: { en: "Reading the settings…", de: "Die Einstellungen werden gelesen…" }
         source_running:
           en: "The settings as the running SAK instance reports them."
           de: "Die Einstellungen laut der laufenden SAK-Instanz."
@@ -1389,19 +1401,19 @@ admin_cli:
       update: { en: "Update", de: "Aktualisieren" }
       restart_services: { en: "Restart services", de: "Dienste neu starten" }
       reboot: { en: "Reboot", de: "Neu starten" }
-      running_status: { en: "Asking the server…", de: "Frage den Server…" }
-      running_update: { en: "Upgrading the packages of the server…", de: "Aktualisiere die Pakete des Servers…" }
+      running_status: { en: "Asking the server…", de: "Der Server wird gefragt…" }
+      running_update: { en: "Upgrading the packages of the server…", de: "Die Pakete des Servers werden aktualisiert…" }
       running_restart_services:
         en: "Restarting the services using old libraries…"
-        de: "Starte die Dienste mit alten Bibliotheken neu…"
+        de: "Die Dienste mit alten Bibliotheken werden neu gestartet…"
       running_reboot:
         en: "Stopping the SAK instance and rebooting its server…"
-        de: "Stoppe die SAK-Instanz und starte ihren Server neu…"
+        de: "Die SAK-Instanz wird gestoppt und ihr Server neu gestartet…"
       finished: { en: "Finished.", de: "Fertig." }
     password:
       title: { en: "Password", de: "Passwort" }
       intro: { en: "The password of the SAK instance", de: "Das Passwort der SAK-Instanz" }
-      checking: { en: "Checking the password…", de: "Prüfe das Passwort…" }
+      checking: { en: "Checking the password…", de: "Das Passwort wird geprüft…" }
       right: { en: "The password is valid.", de: "Das Passwort stimmt." }
       show: { en: "Show the password", de: "Passwort zeigen" }
       hide: { en: "Hide the password", de: "Passwort verbergen" }
@@ -1455,9 +1467,9 @@ admin_cli:
         de: "sakadmin sendet sie über den Mailserver oben von %{from}, so wie die SAK-Instanz ihre Login-Links senden wird."
       smtp_test_to: { en: "Send to", de: "Senden an" }
       smtp_test_send: { en: "Send", de: "Senden" }
-      smtp_sending: { en: "Sending the test e-mail…", de: "Sende die Test-E-Mail…" }
+      smtp_sending: { en: "Sending the test e-mail…", de: "Die Test-E-Mail wird gesendet…" }
       smtp_hint:
-        en: "The login links are sent with it. Without STARTTLS the connection uses implicit TLS (usually port 465)."
+        en: "The login links are sent with it. Without STARTTLS the connection uses TLS from the start (usually port 465)."
         de: "Damit werden die Login-Links verschickt. Ohne STARTTLS wird direkt TLS verwendet (meist Port 465)."
       user_mode: { en: "User mode", de: "Benutzermodus" }
       user_mode_single: { en: "Single user", de: "Ein Benutzer" }
@@ -1475,8 +1487,8 @@ admin_cli:
       smtp_starttls: { en: "Upgrade the connection with STARTTLS", de: "Verbindung mit STARTTLS absichern" }
       smtp_from: { en: "Sender address", de: "Absenderadresse" }
       smtp_from_hint:
-        en: "The login links come from it, noreply@<root domain> unless you change it. Many mail servers only send from an address of their account or of a verified domain."
-        de: "Von ihr kommen die Login-Links, noreply@<Root-Domain>, wenn du sie nicht änderst. Viele Mailserver senden nur von einer Adresse ihres Kontos oder einer bestätigten Domain."
+        en: "The login links come from it, noreply@<root domain> unless you change it. Many mail servers only send from an address of your account there or of a verified domain."
+        de: "Von ihr kommen die Login-Links, noreply@<Root-Domain>, wenn du sie nicht änderst. Viele Mailserver senden nur von einer Adresse deines Kontos dort oder einer bestätigten Domain."
       delete_data:
         en: "Also delete the data volume, with everything stored on it"
         de: "Auch das Daten-Volume löschen, mit allem, was darauf gespeichert ist"
@@ -1499,7 +1511,7 @@ admin_cli:
       plan: { en: "Plan", de: "Planen" }
       planning:
         en: "Planning: comparing the resources with the project…"
-        de: "Plane: vergleiche die Ressourcen mit dem Projekt…"
+        de: "Planung: Die Ressourcen werden mit dem Projekt verglichen…"
     confirm:
       title: { en: "Destroy %{name}?", de: "%{name} löschen?" }
       text:
@@ -1522,14 +1534,14 @@ admin_cli:
       title_destroy: { en: "Destroying %{name}", de: "%{name} wird gelöscht" }
       deploying:
         en: "Deploying… A server that must change is replaced. The data volume and the IP addresses stay."
-        de: "Rolle aus… Ein Server, der sich ändern muss, wird ersetzt. Das Daten-Volume und die IP-Adressen bleiben."
+        de: "Wird ausgerollt… Ein Server, der sich ändern muss, wird ersetzt. Das Daten-Volume und die IP-Adressen bleiben."
       destroy: { en: "Destroy", de: "Löschen" }
       destroying:
         en: "Destroying the SAK instance, its data volume stays…"
-        de: "Lösche die SAK-Instanz, ihr Daten-Volume bleibt…"
+        de: "Die SAK-Instanz wird gelöscht, ihr Daten-Volume bleibt…"
       destroying_with_data:
         en: "Destroying the SAK instance and its data volume…"
-        de: "Lösche die SAK-Instanz und ihr Daten-Volume…"
+        de: "Die SAK-Instanz und ihr Daten-Volume werden gelöscht…"
       destroyed:
         en: "The SAK instance is destroyed, its data volume stays."
         de: "Die SAK-Instanz ist gelöscht, ihr Daten-Volume bleibt."
@@ -1538,7 +1550,7 @@ admin_cli:
         de: "Die SAK-Instanz und ihr Daten-Volume sind gelöscht."
       creating:
         en: "Creating the SAK instance, this takes a few minutes…"
-        de: "Erstelle die SAK-Instanz, das dauert ein paar Minuten…"
+        de: "Die SAK-Instanz wird erstellt, das dauert ein paar Minuten…"
       provisioning:
         failed: { en: "failed at %{task}: %{message}", de: "fehlgeschlagen bei %{task}: %{message}" }
       provisioned:
@@ -1598,9 +1610,9 @@ grocery:
     # the items the AI reads in a photo, confirmed before they are added (GROCERY-16)
     discover:
       label:
-        en: "Add items from a photo, read by AI at OpenRouter"
+        en: "Add items from a photo, recognized by AI at OpenRouter"
         de: "Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)"
-      reading: { en: "Reading the photo…", de: "Foto wird gelesen…" }
+      reading: { en: "Recognizing the photo…", de: "Foto wird erkannt…" }
       title: { en: "Items in the photo", de: "Artikel auf dem Foto" }
       hint:
         en: "Correct the items and leave out the ones not to buy."
@@ -1667,16 +1679,16 @@ grocery:
       en: "There is no such photo, or you cannot see it."
       de: "Dieses Foto gibt es nicht, oder du kannst es nicht sehen."
     too_many_discoveries:
-      en: "Too many photos were read, please try again later."
-      de: "Es wurden zu viele Fotos gelesen, bitte versuche es später erneut."
+      en: "Too many photos were recognized, please try again later."
+      de: "Es wurden zu viele Fotos erkannt, bitte versuche es später erneut."
     discovery_failed:
-      en: "The items in the photo could not be discovered, please try again later."
+      en: "The items in the photo could not be recognized, please try again later."
       de: "Die Artikel auf dem Foto konnten nicht erkannt werden, bitte versuche es später erneut."
     settings:
       ai:
         label: { en: "Use AI", de: "KI verwenden" }
         description:
-          en: "Uses an external AI to discover the items in a photo of a recipe or shopping list you choose."
+          en: "Uses an external AI to recognize the items in a photo of a recipe or shopping list you choose."
           de: "Erkennt mit einer externen KI die Artikel auf einem Foto eines Rezepts oder Einkaufszettels, das du auswählst."
       label: { en: "Grocery", de: "Einkaufslisten" }
   web:
@@ -1979,7 +1991,7 @@ notes:
       ai:
         label: { en: "Use AI", de: "KI verwenden" }
         description:
-          en: "Uses an external AI to discover the text in a photo or recording you choose."
+          en: "Uses an external AI to recognize the text in a photo or recording you choose."
           de: "Erkennt mit einer externen KI den Text auf einem Foto oder in einer Aufnahme, die du auswählst."
       label: { en: "Notes", de: "Notizen" }
   common:
@@ -1995,11 +2007,11 @@ notes:
       color: { en: "Color", de: "Farbe" }
       labels: { en: "Labels", de: "Labels" }
       labels_full: { en: "A note has at most %{max} labels.", de: "Eine Notiz hat höchstens %{max} Labels." }
-      discover: { en: "Discover the text", de: "Text erkennen" }
+      discover: { en: "Recognize the text", de: "Text erkennen" }
       photo:
-        discover: { en: "Discover the text in photo %{number}", de: "Text in Foto %{number} erkennen" }
+        discover: { en: "Recognize the text in photo %{number}", de: "Text auf Foto %{number} erkennen" }
       recording:
-        discover: { en: "Discover the text in recording %{number}", de: "Text in Aufnahme %{number} erkennen" }
+        discover: { en: "Recognize the text in recording %{number}", de: "Text in Aufnahme %{number} erkennen" }
     colors:
       yellow: { en: "yellow", de: "gelb" }
       pink: { en: "pink", de: "rosa" }
@@ -2016,7 +2028,7 @@ notes:
         en: "The recording could not be stored."
         de: "Die Aufnahme konnte nicht gespeichert werden."
       no_text_in_recording: { en: "There is no text in the recording.", de: "In der Aufnahme wurde kein Text erkannt." }
-      not_discovered: { en: "The text could not be discovered.", de: "Der Text konnte nicht erkannt werden." }
+      not_discovered: { en: "The text could not be recognized.", de: "Der Text konnte nicht erkannt werden." }
       not_created: { en: "The note could not be created.", de: "Die Notiz konnte nicht erstellt werden." }
       no_text_in_photo: { en: "There is no text in the photo.", de: "Auf dem Foto wurde kein Text erkannt." }
     stop_recording: { en: "Stop recording", de: "Aufnahme beenden" }
@@ -2101,7 +2113,7 @@ notes:
       en: "No AI is set up for this SAK instance."
       de: "Für diese SAK-Instanz ist keine KI eingerichtet."
     discover_turn_on:
-      en: "Turn on the AI in your settings to discover the text with the robot."
+      en: "Turn on the AI in your settings to recognize the text with the robot."
       de: "Schalte die KI in deinen Einstellungen ein, um den Text mit dem Roboter zu erkennen."
     delete_note: { en: "Delete note", de: "Notiz löschen" }
     note_menu: { en: "Menu of the note", de: "Menü der Notiz" }
@@ -2337,6 +2349,18 @@ sak_backup:
         de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
       file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
       file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
+    # which computer this is: its machine ID (core/machine.rs, BK-12)
+    same_host_name:
+      en: "That computer has the same host name as this one."
+      de: "Jener Computer hat denselben Hostnamen wie dieser."
+    other_computer_same_name: { en: "Another computer named %{host}", de: "Ein anderer Computer namens %{host}" }
+    no_machine:
+      en: "SAK Restic Backup cannot read the ID of this computer, which tells it apart from others: %{error}"
+      de: "SAK Restic Backup kann die ID dieses Computers nicht lesen, die ihn von anderen unterscheidet: %{error}"
+    # a path of a plan that restic cannot get as it is (core/plans.rs)
+    path_unusable:
+      en: "%{path} cannot be in a plan: its name is not valid text or has a line break."
+      de: "%{path} kann nicht in einem Plan sein: Sein Name ist kein gültiger Text oder hat einen Zeilenumbruch."
     checks:
       restic:
         name: { en: "Find restic", de: "restic suchen" }
@@ -2372,10 +2396,11 @@ sak_backup:
       not_in_place:
         en: "%{path} cannot be put back where it was on this computer, nothing was restored. Restore the plan to a folder instead."
         de: "%{path} kann auf diesem Computer nicht dorthin zurückgeschrieben werden, wo es war, es wurde nichts wiederhergestellt. Stelle den Plan stattdessen in einen Ordner wieder her."
-      # `restic unlock` without --remove-all leaves a lock that is in use
+      # after one `restic unlock` (DA-83): it removes the lock of a restic of this computer that no
+      # longer runs, one of another computer only when it is 30 minutes old
       locked:
-        en: "The repository is locked by another restic (%{by}). Try again when it is done. If it no longer runs, its lock was left behind: `restic unlock` removes it, but no lock that is in use. Do not use --remove-all."
-        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn es nicht mehr läuft, ist seine Sperre übrig geblieben: `restic unlock` entfernt sie, aber keine Sperre, die benutzt wird. Verwende nicht --remove-all."
+        en: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped, its lock goes 15 minutes after it stopped on this computer, 30 minutes on another one."
+        de: "Das Repository ist durch ein anderes restic gesperrt (%{by}). Versuche es erneut, wenn es fertig ist. Wenn dieses restic gestoppt wurde, geht seine Sperre 15 Minuten danach weg, wenn es auf diesem Computer lief, 30 Minuten, wenn es auf einem anderen lief."
       expire_failed:
         en: "The backup is done, but the older snapshots could not be deleted: %{error}"
         de: "Das Backup ist fertig, aber die älteren Snapshots konnten nicht gelöscht werden: %{error}"
@@ -2450,12 +2475,12 @@ sak_backup:
     delete: { en: "Delete", de: "Löschen" }
     cancel: { en: "Cancel", de: "Abbrechen" }
     save: { en: "Save", de: "Speichern" }
-    saving: { en: "Saving…", de: "Speichere…" }
+    saving: { en: "Saving…", de: "Wird gespeichert…" }
     name: { en: "Name", de: "Name" }
     name_hint: { en: "Lower case letters, digits and -, e.g. laptop", de: "Kleinbuchstaben, Ziffern und -, z. B. laptop" }
     invalid_name:
-      en: "A name has at most 63 lower case letters, digits and -, and starts and ends with a letter or a digit."
-      de: "Ein Name besteht aus höchstens 63 Kleinbuchstaben, Ziffern und - und beginnt und endet mit einem Buchstaben oder einer Ziffer."
+      en: "A name has at most 63 characters: lower case letters, digits and -. It starts and ends with a letter or a digit."
+      de: "Ein Name hat höchstens 63 Zeichen: Kleinbuchstaben, Ziffern und -. Er beginnt und endet mit einem Buchstaben oder einer Ziffer."
     load_failed: { en: "Could not load: %{error}", de: "Laden fehlgeschlagen: %{error}" }
     save_failed: { en: "Could not save: %{error}", de: "Speichern fehlgeschlagen: %{error}" }
     repositories:
@@ -2470,7 +2495,7 @@ sak_backup:
         de: "Die Beschreibung braucht einen Buchstaben oder eine Ziffer."
       total: { en: "Together they take %{size} on the SAK instance.", de: "Zusammen belegen sie %{size} auf der SAK-Instanz." }
       create: { en: "Create repository", de: "Repository erstellen" }
-      loading: { en: "Loading the repositories…", de: "Lade die Repositorys…" }
+      loading: { en: "Loading the repositories…", de: "Die Repositorys werden geladen…" }
       empty:
         en: "No repositories yet. Create one on this SAK instance to back up into it."
         de: "Noch keine Repositorys. Erstelle eins auf dieser SAK-Instanz, um dorthin zu sichern."
@@ -2503,7 +2528,7 @@ sak_backup:
       create: { en: "Create plan", de: "Plan erstellen" }
       edit: { en: "Edit plan", de: "Plan bearbeiten" }
       open: { en: "Edit", de: "Bearbeiten" }
-      loading: { en: "Loading the plans…", de: "Lade die Pläne…" }
+      loading: { en: "Loading the plans…", de: "Die Pläne werden geladen…" }
       empty:
         en: "No plans yet. Create one to choose what to back up and where to."
         de: "Noch keine Pläne. Erstelle einen, um auszuwählen, was wohin gesichert wird."
@@ -2539,8 +2564,8 @@ sak_backup:
       keep_monthly: { en: "Monthly", de: "Monatlich" }
       keep_yearly: { en: "Yearly", de: "Jährlich" }
       keep_hint:
-        en: "After each backup, the older snapshots of this plan are deleted: of each day, week, month or year the newest stays, as many as given. Leave every field empty to keep them all."
-        de: "Nach jedem Backup werden die älteren Snapshots dieses Plans gelöscht: Von jedem Tag, jeder Woche, jedem Monat oder Jahr bleibt der neueste, so viele wie angegeben. Sind alle Felder leer, bleiben alle erhalten."
+        en: "After each backup, the older snapshots of this plan are deleted. For each day, week, month or year the newest snapshot stays, for as many as given. Leave every field empty to keep them all."
+        de: "Nach jedem Backup werden die älteren Snapshots dieses Plans gelöscht. Für jeden Tag, jede Woche, jeden Monat oder jedes Jahr bleibt der neueste Snapshot, für so viele wie angegeben. Sind alle Felder leer, bleiben alle erhalten."
       invalid_keep: { en: "Each number is from 1 to 1000, or empty.", de: "Jede Zahl liegt zwischen 1 und 1000, oder bleibt leer." }
       remove_path: { en: "Remove %{path}", de: "%{path} entfernen" }
       run: { en: "Back up now", de: "Jetzt sichern" }
@@ -2552,8 +2577,8 @@ sak_backup:
         de: "Ein anderes Backup, eine Wiederherstellung oder eine Löschung läuft."
       run_skipped_more: { en: "and %{count} more", de: "und %{count} weitere" }
       run_elsewhere:
-        en: "Another sakbackup, e.g. the command line, is using this repository. Try again when it is done."
-        de: "Ein anderes sakbackup arbeitet mit diesem Repository, z. B. die Kommandozeile. Versuche es erneut, wenn es fertig ist."
+        en: "SAK Restic Backup uses this repository at the moment, e.g. on the command line. Try again when that is done."
+        de: "SAK Restic Backup arbeitet gerade mit diesem Repository, z. B. auf der Kommandozeile. Versuche es erneut, wenn das fertig ist."
       run_password: { en: "Password of the repository", de: "Passwort des Repositorys" }
       run_password_repeat: { en: "Repeat the password", de: "Passwort wiederholen" }
       run_password_hint:
@@ -2573,7 +2598,7 @@ sak_backup:
       restore_other_computer:
         en: "You can only restore a plan of %{host} on that computer."
         de: "Einen Plan von %{host} kannst du nur dort wiederherstellen."
-      restoring: { en: "Restoring %{name}…", de: "Stelle %{name} wieder her…" }
+      restoring: { en: "Restoring %{name}…", de: "%{name} wird wiederhergestellt…" }
       restored: { en: "Restored %{name} where its files were.", de: "%{name} wurde dort wiederhergestellt, wo seine Dateien waren." }
       restored_to:
         en: "Restored %{name} below %{target}, each file with its full path."
@@ -2583,12 +2608,12 @@ sak_backup:
       restore_skipped:
         en: "%{count} files could not be written, the others are restored:"
         de: "%{count} Dateien konnten nicht geschrieben werden, die anderen sind wiederhergestellt:"
-      no_snapshot: { en: "There is no snapshot to restore yet: back it up first.", de: "Es gibt noch keinen Snapshot zum Wiederherstellen: Sichere zuerst." }
+      no_snapshot: { en: "There is no snapshot to restore yet: run the plan first.", de: "Es gibt noch keinen Snapshot zum Wiederherstellen: Führe zuerst den Plan aus." }
       run_cancel: { en: "Cancel", de: "Abbrechen" }
       run_back: { en: "Back", de: "Zurück" }
-      run_initializing: { en: "Creating the repository…", de: "Erstelle das Repository…" }
-      run_starting: { en: "Starting restic…", de: "Starte restic…" }
-      run_skipped_label: { en: "What was skipped", de: "Was übersprungen wurde" }
+      run_initializing: { en: "Creating the repository…", de: "Das Repository wird erstellt…" }
+      run_starting: { en: "Starting restic…", de: "restic wird gestartet…" }
+      run_log_label: { en: "What restic does", de: "Was restic macht" }
       run_progress_label: { en: "Progress of the backup", de: "Fortschritt des Backups" }
       run_progress:
         en: "%{files} of %{total} files, %{done} of %{size}"
@@ -2596,7 +2621,7 @@ sak_backup:
       run_done:
         en: "Backed up: %{new} new and %{changed} changed files, %{added} added."
         de: "Gesichert: %{new} neue und %{changed} geänderte Dateien, %{added} hinzugefügt."
-      run_expiring: { en: "Deleting the snapshots the plan no longer keeps…", de: "Lösche die Snapshots, die der Plan nicht mehr behält…" }
+      run_expiring: { en: "Deleting the snapshots the plan no longer keeps…", de: "Die Snapshots, die der Plan nicht mehr behält, werden gelöscht…" }
       run_removed: { en: "%{count} older snapshots were deleted.", de: "%{count} ältere Snapshots wurden gelöscht." }
       run_no_password: { en: "Enter the password.", de: "Gib das Passwort ein." }
       run_wrong_kept:
@@ -2637,7 +2662,7 @@ sak_backup:
         en: "Listed with the password of SAK_BACKUP_REPO_PASSWORD."
         de: "Aufgelistet mit dem Passwort aus SAK_BACKUP_REPO_PASSWORD."
       show: { en: "Show snapshots", de: "Snapshots anzeigen" }
-      loading: { en: "Reading the snapshots…", de: "Lese die Snapshots…" }
+      loading: { en: "Reading the snapshots…", de: "Die Snapshots werden gelesen…" }
       no_repository: { en: "No repositories yet.", de: "Noch keine Repositorys." }
       not_initialized:
         en: "%{repository} has no backup yet."
@@ -2648,9 +2673,9 @@ sak_backup:
       copied: { en: "ID %{id} copied.", de: "ID %{id} kopiert." }
       delete_title: { en: "Delete the snapshot %{id}", de: "Snapshot %{id} löschen" }
       delete_confirm:
-        en: "The snapshot of %{time} and the data no other snapshot needs are deleted from %{repository}. It cannot be restored afterwards."
-        de: "Der Snapshot vom %{time} und die Daten, die kein anderer Snapshot braucht, werden aus %{repository} gelöscht. Du kannst ihn danach nicht mehr wiederherstellen."
-      deleting: { en: "Deleting the snapshot %{id}…", de: "Lösche den Snapshot %{id}…" }
+        en: "The snapshot of %{time} and the data no other snapshot needs are deleted from %{repository}. This cannot be undone."
+        de: "Der Snapshot vom %{time} und die Daten, die kein anderer Snapshot braucht, werden aus %{repository} gelöscht. Das kann nicht rückgängig gemacht werden."
+      deleting: { en: "Deleting the snapshot %{id}…", de: "Der Snapshot %{id} wird gelöscht…" }
       deleted: { en: "The snapshot %{id} is deleted.", de: "Der Snapshot %{id} ist gelöscht." }
       delete_failed: { en: "The snapshot could not be deleted: %{error}", de: "Der Snapshot konnte nicht gelöscht werden: %{error}" }
       unknown: { en: "The repository has no snapshot with this ID.", de: "Das Repository hat keinen Snapshot mit dieser ID." }
@@ -2675,7 +2700,7 @@ sak_backup:
     plan_created:
       en: "Created the plan %{name} of %{host}; it backs up into %{repository}."
       de: "Plan %{name} für %{host} erstellt; er sichert in %{repository}."
-    initializing: { en: "Creating the repository…", de: "Erstelle das Repository…" }
+    initializing: { en: "Creating the repository…", de: "Das Repository wird erstellt…" }
     progress:
       en: "%{percent}% · %{files} of %{total} files, %{done} of %{size}"
       de: "%{percent} % · %{files} von %{total} Dateien, %{done} von %{size}"
@@ -2700,14 +2725,14 @@ sak_backup:
     plan_other_computer:
       en: "This plan belongs to the computer %{host}; change or delete it there."
       de: "Dieser Plan gehört zum Computer %{host}; ändere oder lösche ihn dort."
-    expiring: { en: "Deleting the snapshots the plan no longer keeps…", de: "Lösche die Snapshots, die der Plan nicht mehr behält…" }
+    expiring: { en: "Deleting the snapshots the plan no longer keeps…", de: "Die Snapshots, die der Plan nicht mehr behält, werden gelöscht…" }
     removed: { en: "Deleted %{count} older snapshots.", de: "%{count} ältere Snapshots gelöscht." }
     unknown_snapshot: { en: "The repository has no snapshot with this ID.", de: "Das Repository hat keinen Snapshot mit dieser ID." }
     cancelled: { en: "The run was cancelled.", de: "Der Lauf wurde abgebrochen." }
     running: { en: "Another backup or a restore is running.", de: "Ein anderes Backup oder eine andere Wiederherstellung läuft." }
     running_elsewhere:
-      en: "Another sakbackup is using this repository. Try again when it is done."
-      de: "Ein anderes sakbackup arbeitet gerade mit diesem Repository. Versuche es erneut, wenn es fertig ist."
+      en: "SAK Restic Backup uses this repository at the moment, e.g. in its window. Try again when that is done."
+      de: "SAK Restic Backup arbeitet gerade mit diesem Repository, z. B. in seinem Fenster. Versuche es erneut, wenn das fertig ist."
     needs_init:
       en: "The repository has no backup yet. Run the backup again to create it with a password."
       de: "Das Repository hat noch kein Backup. Starte das Backup erneut, um es mit einem Passwort zu erstellen."
@@ -2718,6 +2743,8 @@ sak_backup:
     restored_partly:
       en: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
       de: "Neuesten Snapshot von %{plan} unter %{target} wiederhergestellt, aber %{count} Dateien konnten nicht geschrieben werden."
+    # after the first 1000 files a restore skipped (core/restic.rs: Skipped)
+    skipped_more: { en: "Skipped: %{count} more files.", de: "Übersprungen: %{count} weitere Dateien." }
     unknown_repository: { en: "You have no repository %{name}.", de: "Du hast kein Repository %{name}." }
     unknown_plan: { en: "You have no plan %{name}.", de: "Du hast keinen Plan %{name}." }
     not_signed_in:
@@ -2753,6 +2780,14 @@ desktop_shared:
   # the checks at the start of a desktop app (checks.rs) and its update (update.rs), %{app} is its
   # name: sakadmin, sakbackup
   common:
+    # an answer of a SAK instance larger than the app reads (body.rs, api.rs, SEC-61)
+    body:
+      too_large:
+        en: "The answer is larger than %{max} KiB. The app reads no more than that."
+        de: "Die Antwort ist größer als %{max} KiB. Mehr liest die App nicht."
+      too_many_items:
+        en: "The list has more than %{max} items. The app reads no more than that."
+        de: "Die Liste hat mehr als %{max} Einträge. Mehr liest die App nicht."
     checks:
       not_finished: { en: "A check did not finish: %{error}", de: "Eine Prüfung wurde nicht abgeschlossen: %{error}" }
       splash_not_updated:
@@ -2761,7 +2796,7 @@ desktop_shared:
     update:
       checking:
         en: "Asking %{receiver} for the newest release of %{app}…"
-        de: "Frage %{receiver} nach dem neuesten Release von %{app}…"
+        de: "%{receiver} wird nach dem neuesten Release von %{app} gefragt…"
       no_release:
         en: "This %{app} (%{version}) is not a release, so there is nothing to compare it with."
         de: "Dieses %{app} (%{version}) ist kein Release, es gibt keine Version zum Vergleichen."
@@ -2775,7 +2810,7 @@ desktop_shared:
         de: "%{app} %{newest} ist verfügbar (installiert: %{current}). Es wurde mit einem Paket installiert: Lade das neue .deb oder .rpm von der Release-Seite herunter und installiere es."
       installing:
         en: "Downloading %{app} %{version} from %{receiver}…"
-        de: "Lade %{app} %{version} von %{receiver} herunter…"
+        de: "%{app} %{version} wird von %{receiver} heruntergeladen…"
       installed:
         en: "%{app} was updated from %{current} to %{newest}. Start %{app} again to use the new version."
         de: "%{app} wurde von %{current} auf %{newest} aktualisiert. Starte %{app} erneut, um die neue Version zu verwenden."
@@ -2813,7 +2848,7 @@ desktop_shared:
       restart: { en: "Restart", de: "Neu starten" }
       restart_hint: { en: "Restart to use %{app} %{version}.", de: "Starte neu, um %{app} %{version} zu verwenden." }
     login:
-      signing_out: { en: "Signing out…", de: "Abmeldung läuft…" }
+      signing_out: { en: "Signing out…", de: "Wird abgemeldet…" }
       sign_out_title: { en: "The sign-in may still be in the keychain", de: "Die Anmeldung ist vielleicht noch im Schlüsselbund" }
       sign_out_failed:
         en: "You are signed out, but the sign-in could not be removed from the keychain. The app may sign in again at its next start. Error: %{error}"
@@ -2893,8 +2928,8 @@ desktop_shared:
           en: "The SAK instance did not answer. Sign in again, or try later."
           de: "Die SAK-Instanz hat nicht geantwortet. Melde dich erneut an oder versuche es später."
         changed:
-          en: "The SAK address points to a different API than at your last sign-in. Sign in again."
-          de: "Die SAK-Adresse verweist auf eine andere API als bei deiner letzten Anmeldung. Melde dich erneut an."
+          en: "The SAK address leads to another SAK instance than at your last sign-in. Sign in again."
+          de: "Die SAK-Adresse führt zu einer anderen SAK-Instanz als bei deiner letzten Anmeldung. Melde dich erneut an."
   # the texts of the command lines of the desktop apps
   cli:
     refused: { en: "The SAK instance refused it (%{status}).", de: "Die SAK-Instanz hat es abgelehnt (%{status})." }

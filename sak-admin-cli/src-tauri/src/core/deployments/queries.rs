@@ -101,8 +101,9 @@ impl DeploymentManager {
     }
 
     /// the settings a deploy can take from a deployment: what it answers (`GET /v1/deployment`,
-    /// signed with the api key); else what this machine kept (`~/.sak/<name>/config.json`), else
-    /// the root domain and dns mode of its dns records. Why it did not answer is `unread`
+    /// signed with the api key), but the root domain and dns mode of its dns records when it has
+    /// them; else what this machine kept (`~/.sak/<name>/config.json`), else the root domain and
+    /// dns mode of its dns records. Why it did not answer is `unread`
     pub async fn detected(
         &self,
         tokens: Tokens,
@@ -112,7 +113,7 @@ impl DeploymentManager {
         let deployment = self.find(&tokens, name).await?;
         verify_password(&deployment, &deployment.name, password)?;
         Ok(match deployment_settings_of(&deployment, password).await {
-            Ok(running) => Detected::from_running(running),
+            Ok(running) => Detected::from_running(running, deployment.domain.clone()),
             Err(error) => Detected {
                 unread: Some(error),
                 ..local_settings(&deployment.name, password)

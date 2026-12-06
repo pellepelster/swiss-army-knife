@@ -2,7 +2,7 @@
   "id": "/notes",
   "name": "SAK Notes",
   "short_name": "SAK Notes",
-  "description": "Post-its from text, images or audio",
+  "description": "Notes from text, photos or recordings",
   "start_url": "/notes",
   "scope": "/",
   "display": "standalone",

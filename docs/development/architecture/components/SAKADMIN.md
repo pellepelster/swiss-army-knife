@@ -21,8 +21,9 @@ it. It is one binary with two faces, the sakadmin ui and the sakadmin cli (`DESK
   by the user only: the settings of the last create or deploy (`config.json`, encrypted with age to a key derived from
   the password) and the backups (`backups/`, `SAKADMIN-6`). The files of a run are deleted when the run ends. All else is
   derived from the name and the password, or read from the deployment: a deploy takes its settings from the running
-  deployment, else from `config.json`, else from the DNS records. So two machines with the same password manage the same
-  deployment.
+  deployment, else from `config.json`, else from the DNS records. The root domain and the DNS mode come from the DNS
+  records of the deployment when it has some: a running deployment that tells others stops the deploy (SEC-16). So two
+  machines with the same password manage the same deployment.
 - `SAKADMIN-2` **Plan, then apply.** `sak-cloud` declares the resources, compares them with the provider and applies
   them in the order of their dependencies. A plan stops before any change when a resource belongs to someone else or
   must be replaced but must stay. Only the server and its ssh key may be replaced.

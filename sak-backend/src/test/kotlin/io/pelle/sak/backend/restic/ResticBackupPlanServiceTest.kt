@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 
+// a machine id as sakbackup makes it (BK-12)
+private const val MACHINE = "0123456789abcdef0123456789abcdef"
+
 private const val ANNA = "anna@example.org"
 
 private const val BERT = "bert@example.org"
@@ -38,7 +41,8 @@ class ResticBackupPlanServiceTest {
             host: String = "annas-laptop",
             paths: List<String> = listOf("/home/anna/Documents"),
             keep: ResticKeep = ResticKeep(),
-        ) = plans.create(ANNA, ResticBackupPlanValues(name, laptop, host, paths, keep))
+            machine: String = MACHINE,
+        ) = plans.create(ANNA, ResticBackupPlanValues(name, laptop, host, machine, paths, keep))
 
         plan(host = " annas-laptop.local ", paths = listOf(" /home/anna/Documents ")).shouldBeInstanceOf<ResticBackupPlanSaveResult.Saved>().plan.let {
             it.host shouldBe "annas-laptop.local"
@@ -46,6 +50,10 @@ class ResticBackupPlanServiceTest {
         }
         errors(plan(name = "Documents!")) shouldBe listOf("restic.invalid_name")
         listOf("", "-laptop", "lap top", "a".repeat(254)).forEach { host -> errors(plan(name = "x", host = host)) shouldBe listOf("restic.invalid_host") }
+        // the machine id the app makes, 32 hex digits in lower case; none is no plan (BK-12)
+        listOf("", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "${MACHINE}0", "g".repeat(32)).forEach { machine ->
+            errors(plan(name = "x", machine = machine)) shouldBe listOf("restic.invalid_machine")
+        }
         errors(plan(name = "x", paths = emptyList())) shouldBe listOf("restic.no_paths")
         errors(plan(name = "x", paths = listOf("/a", "/a"))) shouldBe listOf("restic.double_path")
         // as restic keeps them in a snapshot (BK-11)
@@ -70,7 +78,7 @@ class ResticBackupPlanServiceTest {
         fun values(
             name: String,
             repository: Int = laptop,
-        ) = ResticBackupPlanValues(name, repository, "annas-laptop", listOf("/home/anna"), ResticKeep())
+        ) = ResticBackupPlanValues(name, repository, "annas-laptop", MACHINE, listOf("/home/anna"), ResticKeep())
         val documents = plans.create(ANNA, values("documents")).shouldBeInstanceOf<ResticBackupPlanSaveResult.Saved>().plan
         plans.create(ANNA, values("music")).shouldBeInstanceOf<ResticBackupPlanSaveResult.Saved>()
 
@@ -89,7 +97,7 @@ class ResticBackupPlanServiceTest {
         val laptop = repository()
         val documents =
             plans
-                .create(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/home/anna"), ResticKeep()))
+                .create(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/home/anna"), ResticKeep()))
                 .shouldBeInstanceOf<ResticBackupPlanSaveResult.Saved>()
                 .plan
 
@@ -105,7 +113,7 @@ class ResticBackupPlanServiceTest {
     fun `a backup plan keeps its excludes as written, with comments, within their limits`() {
         val laptop = repository()
         fun plan(excludes: ResticExcludes) =
-            plans.create(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/home/anna"), ResticKeep(), excludes))
+            plans.create(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/home/anna"), ResticKeep(), excludes))
 
         // the line ends of windows, spaces at the ends and blank lines at the end go; comments and blank
         // lines between stay
@@ -117,13 +125,13 @@ class ResticBackupPlanServiceTest {
         plans.plan(ANNA, saved.id)!!.excludes shouldBe saved.excludes
 
         val tooMany = ErrorMessage(ResticTexts.TOO_MANY_EXCLUDES, "max" to 1000, "bytes" to 65536)
-        plans.update(ANNA, saved.id, ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/home/anna"), ResticKeep(), ResticExcludes((1..1001).joinToString("\n") { "p$it" }))) shouldBe
+        plans.update(ANNA, saved.id, ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/home/anna"), ResticKeep(), ResticExcludes((1..1001).joinToString("\n") { "p$it" }))) shouldBe
             ResticBackupPlanSaveResult.Invalid(listOf(tooMany))
         plan(ResticExcludes("x".repeat(65537))) shouldBe ResticBackupPlanSaveResult.Invalid(listOf(tooMany))
         plan(ResticExcludes("node_modules\u0000")) shouldBe ResticBackupPlanSaveResult.Invalid(listOf(ErrorMessage(ResticTexts.INVALID_EXCLUDE)))
         // a tab is a character of a name, no control character
         plans
-            .update(ANNA, saved.id, ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/home/anna"), ResticKeep(), ResticExcludes("a\tb")))
+            .update(ANNA, saved.id, ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/home/anna"), ResticKeep(), ResticExcludes("a\tb")))
             .shouldBeInstanceOf<ResticBackupPlanSaveResult.Saved>()
             .plan.excludes shouldBe ResticExcludes("a\tb")
     }

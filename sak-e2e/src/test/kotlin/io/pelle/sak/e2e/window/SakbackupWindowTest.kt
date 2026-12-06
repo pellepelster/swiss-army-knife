@@ -69,25 +69,33 @@ class SakbackupWindowTest {
     }
 
     @Test
-    fun `a running backup with a path wider than the window keeps its page and its cancel button in the window`() {
+    fun `a running backup logs its files as in a terminal, a path wider than the window wraps, and the log fills the page`() {
         browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
             val page = context.openWindow()
             // the run stays at its first event, a file with a very long path
             page.evaluate("() => { window.__sakHold = { run_backup: 1 }; }")
             page.locator("#nav button[data-page=plans]").click()
             page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
-            val file = page.locator("#run-file")
+            val log = page.locator("#run-log")
+            val file = log.locator(".run-log-file").last()
             assertThat(file).isVisible()
             assertThat(file).containsText("a-file-with-a-long-name.sqlite")
+            // a terminal: no marks before the lines, dark in light mode too
+            assertThat(log).hasCSS("list-style-type", "none")
+            assertThat(log).not().hasCSS("background-color", "rgba(0, 0, 0, 0)")
             assertThat(page.locator("#run-numbers")).containsText("40387 of 490015 files")
             // the numbers are not read out; the line of the start is gone once the backup runs
             assertThat(page.locator("#run-status")).hasText("")
-            // the path is cut within the page, the page and its button stay in the window
+            // the path wraps within the page, the page and its button stay in the window
             val width = page.evaluate("() => window.innerWidth").toString().toDouble()
             val run = page.locator(".run-page").boundingBox()!!
             check(run.x + run.width <= width) { "the run page ends at ${run.x + run.width} of $width" }
-            check(page.evaluate("() => { const f = document.getElementById('run-file'); return f.scrollWidth > f.clientWidth; }") == true) { "the path is not cut" }
+            check(log.evaluate("(l) => l.scrollWidth <= l.clientWidth") == true) { "the path does not wrap" }
             assertThat(page.locator("#run-close")).isInViewport()
+            // the log takes the height that is left, down to the button
+            val close = page.locator("#run-close").boundingBox()!!
+            val box = log.boundingBox()!!
+            check(close.y - (box.y + box.height) < 80) { "the log ends at ${box.y + box.height}, the button starts at ${close.y}" }
             page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(java.nio.file.Paths.get("build/sakbackup-run-long-path.png")))
         }
     }
@@ -110,11 +118,15 @@ class SakbackupWindowTest {
             val page = context.openWindow()
             page.backUp()
             page.waitForFunction("() => window.__sakRun")
-            val list = page.locator("#run-skipped")
-            assertThat(list).isHidden()
+            val list = page.locator("#run-log")
+            // the log is there while the run goes on, also before its first line
+            assertThat(list).isVisible()
+            assertThat(list.locator("li")).hasCount(0)
             page.evaluate("() => { for (let i = 1; i <= 200; i++) window.__sakRun.skips('/home/anna/folder/' + i + '.key could not be read'); }")
             assertThat(list.locator("li")).hasCount(200)
-            assertThat(list).hasAttribute("aria-label", "What was skipped")
+            assertThat(list).hasAttribute("aria-label", "What restic does")
+            // what was skipped is red
+            assertThat(list.locator(".run-log-skipped")).hasCount(200)
 
             fun fits(what: String) {
                 assertThat(page.locator("#run-close")).isInViewport(LocatorAssertions.IsInViewportOptions().setRatio(1.0))
@@ -130,7 +142,7 @@ class SakbackupWindowTest {
             // with the keyboard to the first one, where another one does not move it
             list.focus()
             page.keyboard().press("Home")
-            page.waitForFunction("() => document.getElementById('run-skipped').scrollTop === 0")
+            page.waitForFunction("() => document.getElementById('run-log').scrollTop === 0")
             page.evaluate("() => window.__sakRun.skips('/home/anna/one more.key')")
             assertThat(list.locator("li")).hasCount(201)
             check(list.evaluate("(l) => l.scrollTop") == 0) { "the list moved away from what is read" }
@@ -170,7 +182,7 @@ class SakbackupWindowTest {
             val plans = page.locator("#nav button[data-page=plans]")
             plans.click()
             page.locator("#plans-list button", com.microsoft.playwright.Page.LocatorOptions().setHasText("Back up now")).first().click()
-            assertThat(page.locator("#run-file")).isVisible()
+            assertThat(page.locator("#run-log .run-log-file").last()).isVisible()
             // back on the list while the run is held at 9%
             plans.click()
             val row = page.locator("#plans-list li").first()
@@ -514,7 +526,7 @@ class SakbackupWindowTest {
             context.answering(
                 """
                 (() => {
-                  const plan = (id, name) => ({ id, name, repositoryId: 1, host: 'annas-laptop', paths: ['/home/anna'] });
+                  const plan = (id, name) => ({ id, name, repositoryId: 1, host: 'annas-laptop', machine: '0123456789abcdef0123456789abcdef', paths: ['/home/anna'] });
                   const snapshot = (shortId, planId) => ({
                     id: shortId.repeat(8), shortId, time: '2026-11-30T10:00:00+01:00', hostname: 'annas-laptop',
                     paths: ['/home/anna'], tags: [], summary: null, planId,
@@ -665,7 +677,7 @@ class SakbackupWindowTest {
             assertThat(page.locator("#page-run")).isVisible()
             assertThat(page.locator("#run-status"))
                 .hasText("The restore failed, but some files may already have been restored. no space left")
-            assertThat(page.locator("#run-skipped li")).hasText("/home/anna/private.key: permission denied")
+            assertThat(page.locator("#run-log li")).hasText("/home/anna/private.key: permission denied")
             assertThat(page.locator("#run-close")).hasText("Back")
         }
     }
@@ -840,7 +852,7 @@ class SakbackupWindowTest {
             val page = context.openWindow()
             page.backUp()
             page.waitForFunction("() => window.__sakSkip !== undefined")
-            val lines = page.locator("#run-skipped li")
+            val lines = page.locator("#run-log li")
             page.evaluate("() => window.__sakSkip(0, 1000)")
             assertThat(lines).hasCount(1000)
             assertThat(lines.first()).containsText("/home/anna/0")
@@ -897,7 +909,7 @@ class SakbackupWindowTest {
                 """
                 (() => {
                   const { invoke } = window.__TAURI__.core;
-                  return { plans: async () => (await invoke('plans')).map((plan, at) => ({ ...plan, host: 'annas-server' })) };
+                  return { plans: async () => (await invoke('plans')).map((plan, at) => ({ ...plan, host: 'annas-server', machine: 'fedcba9876543210fedcba9876543210' })) };
                 })()
                 """.trimIndent(),
             )
@@ -911,6 +923,29 @@ class SakbackupWindowTest {
             assertThat(cancel).hasAttribute("title", "This plan can only be changed on its own computer.")
             page.locator("#excludes-done").click()
             assertThat(page.locator("#excludes-dialog")).isHidden()
+        }
+    }
+
+    @Test
+    fun `a plan of another computer of the same host name says so and is not changed here`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            // the plan home of another machine, whose host name is the one of this computer (BK-12)
+            context.answering(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  return { plans: async () => (await invoke('plans')).map((plan) => ({ ...plan, machine: 'fedcba9876543210fedcba9876543210' })) };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("plans")
+            val row = page.locator("#plans-list > li").first()
+            assertThat(row).containsText("Another computer named annas-laptop")
+            assertThat(row.locator(".row-actions > button").first()).isDisabled()
+            row.locator(".row-body").click()
+            assertThat(page.locator("#plan-submit")).isDisabled()
+            assertThat(page.locator("#plan-name")).isDisabled()
         }
     }
 
@@ -1145,8 +1180,8 @@ class SakbackupWindowTest {
         val page = context.openWindow()
         page.backUp()
         page.evaluate("() => { window.__sakRun.reads('/home/anna/private.txt'); window.__sakRun.skips('/home/anna/private.key'); }")
-        assertThat(page.locator("#run-file")).containsText("private.txt")
-        assertThat(page.locator("#run-skipped")).containsText("private.key")
+        assertThat(page.locator("#run-log .run-log-file").last()).containsText("private.txt")
+        assertThat(page.locator("#run-log .run-log-skipped")).containsText("private.key")
         // no sign-out while it runs
         assertThat(page.locator("#sign-out")).isDisabled()
         assertThat(page.locator("#sign-out")).hasAttribute("title", "You can sign out when the backup or the restore is done.")
@@ -1176,7 +1211,7 @@ class SakbackupWindowTest {
                     start.click()
                     assertThat(page.locator("#page-run")).isVisible()
                     page.evaluate("() => window.__sakRun.reads('/home/anna/next.txt')")
-                    assertThat(page.locator("#run-file")).containsText("next.txt")
+                    assertThat(page.locator("#run-log .run-log-file").last()).containsText("next.txt")
                     page.evaluate("() => window.__sakRun.done()")
                     assertThat(page.locator("#run-status")).containsText("Backed up")
                     assertThat(page.locator("#sign-out")).isEnabled()
@@ -1226,6 +1261,257 @@ class SakbackupWindowTest {
                     check(page.evaluate("() => window.__sakRuns") == 1)
                 }
             }
+        }
+    }
+
+    // rust answers `answers` (javascript, by the command) instead of the fixtures; each call, also one
+    // that fails, is in window.__sakInvoked with its arguments
+    private fun com.microsoft.playwright.BrowserContext.recording(answers: String) =
+        addInitScript(
+            """
+            (() => {
+              const { invoke, Channel } = window.__TAURI__.core;
+              const answers = $answers;
+              window.__sakInvoked = [];
+              window.__TAURI__.core.invoke = async (command, args = {}) => {
+                window.__sakInvoked.push({ command, args: JSON.parse(JSON.stringify(args, (key, value) => value instanceof Channel ? undefined : value)) });
+                return answers[command] ? answers[command](args) : invoke(command, args);
+              };
+            })();
+            """.trimIndent(),
+        )
+
+    // the calls of `command` with their arguments, as JSON
+    private fun com.microsoft.playwright.Page.invoked(command: String) =
+        evaluate("(command) => JSON.stringify(window.__sakInvoked.filter((call) => call.command === command).map((call) => call.args))", command).toString()
+
+    // an answer that throws the errors of rust named in `failures` one after the other, then answers `then`
+    private fun failingThen(
+        vararg failures: String,
+        then: String,
+    ) = """
+        (() => {
+          const failures = [${failures.joinToString(",") { "'$it'" }}];
+          return async () => {
+            if (failures.length > 0) throw window.__sakErrors[failures.shift()];
+            return $then;
+          };
+        })()
+        """.trimIndent()
+
+    private val restored = "({ skipped: [] })"
+
+    @Test
+    fun `a restore where the files were is asked first with its text, and a cancel restores nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: async () => $restored })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            val dialog = page.locator("#confirm-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#confirm-dialog-title")).hasText("Restore")
+            assertThat(page.locator("#confirm-dialog-message")).hasText(
+                "The newest snapshot of home is written back where its files were: changed files get their content from the snapshot, " +
+                    "missing ones come back, files added since stay.",
+            )
+            assertThat(page.locator("#confirm-dialog-submit")).hasText("Restore")
+            assertThat(page.locator("#confirm-dialog-cancel")).hasText("Cancel")
+            // the safe answer has the focus
+            assertThat(page.locator("#confirm-dialog-cancel")).isFocused()
+
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#page-plans")).isVisible()
+            page.waitForTimeout(200.0)
+            check(page.invoked("restore_backup") == "[]") { page.invoked("restore_backup") }
+
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#run-status")).hasText("Restored home where its files were.")
+            check(page.invoked("restore_backup") == """[{"id":3,"target":null,"password":null,"remember":false}]""") { page.invoked("restore_backup") }
+        }
+    }
+
+    @Test
+    fun `a restore to a folder asks for the folder only, and without a folder restores nothing`() {
+        for (folder in listOf(null, "/home/anna/restored")) {
+            browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+                val picked = if (folder == null) "null" else "'$folder'"
+                context.recording("({ pick_folder: async () => $picked, restore_backup: async () => $restored })")
+                val page = context.openWindow()
+                page.open("plans")
+                page.choose("#plans-list", "Restore to a folder…")
+                page.waitForFunction("() => window.__sakInvoked.some((call) => call.command === 'pick_folder')")
+                // the files where they were stay as they are: no question of the restore where they were
+                assertThat(page.locator("#confirm-dialog")).hasCount(0)
+                if (folder == null) {
+                    page.waitForTimeout(200.0)
+                    assertThat(page.locator("#page-plans")).isVisible()
+                    check(page.invoked("restore_backup") == "[]") { page.invoked("restore_backup") }
+                } else {
+                    assertThat(page.locator("#run-status")).hasText("Restored home below $folder, each file with its full path.")
+                    check(page.invoked("restore_backup") == """[{"id":3,"target":"$folder","password":null,"remember":false}]""") {
+                        page.invoked("restore_backup")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a restore that needs a password asks for it and restores with it, a cancel of the dialog restores nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: ${failingThen("noPassword", "wrongPassword", then = restored)} })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+
+            val dialog = page.locator("#password-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#password-dialog-title")).hasText("Restore")
+            assertThat(page.locator("#password-dialog-hint")).hasText("home")
+            assertThat(page.locator("#password-dialog-submit")).hasText("Restore")
+            assertThat(page.locator("#password-dialog-error")).hasText("")
+            assertThat(page.locator("#password-dialog-repeat")).isHidden()
+            page.locator("#password-dialog-password").fill("wrong")
+            page.locator("#password-dialog-submit").click()
+            // refused: asked again with why
+            assertThat(page.locator("#password-dialog-error")).hasText("This is not the password of the repository.")
+            assertThat(page.locator("#password-dialog-password")).hasValue("")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-remember").check()
+            page.locator("#password-dialog-submit").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#run-status")).hasText("Restored home where its files were.")
+            check(
+                page.invoked("restore_backup") ==
+                    """[{"id":3,"target":null,"password":null,"remember":false},{"id":3,"target":null,"password":"wrong","remember":false},""" +
+                    """{"id":3,"target":null,"password":"secret","remember":true}]""",
+            ) { page.invoked("restore_backup") }
+        }
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ restore_backup: async () => { throw window.__sakErrors.noPassword; } })")
+            val page = context.openWindow()
+            page.open("plans")
+            page.choose("#plans-list", "Restore")
+            page.locator("#confirm-dialog-submit").click()
+            page.locator("#password-dialog-password").fill("typed but not sent")
+            page.locator("#password-dialog-cancel").click()
+            assertThat(page.locator("#password-dialog")).isHidden()
+            // back on the list, nothing said and nothing restored
+            assertThat(page.locator("#page-plans")).isVisible()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#run-status")).hasText("")
+            check(page.invoked("restore_backup") == """[{"id":3,"target":null,"password":null,"remember":false}]""") { page.invoked("restore_backup") }
+        }
+    }
+
+    // two snapshots of the plan home in My Backups
+    private val twoSnapshots =
+        """
+        ({
+          initialized: true,
+          snapshots: ['a', 'b'].map((id) => ({
+            id: id.repeat(64), shortId: id.repeat(8), time: '2026-11-23T08:00:00Z', hostname: 'annas-laptop', paths: ['/home/anna'], tags: [], planId: 3, summary: null,
+          })),
+        })
+        """.trimIndent()
+
+    @Test
+    fun `snapshots that need a password are listed after the dialog, a cancel of the dialog lists nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ snapshots: ${failingThen("noPassword", "wrongPassword", then = twoSnapshots)} })")
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+
+            val dialog = page.locator("#password-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#password-dialog-title")).hasText("Show snapshots")
+            assertThat(page.locator("#password-dialog-hint")).hasText("My Backups")
+            assertThat(page.locator("#password-dialog-submit")).hasText("Show snapshots")
+            page.locator("#password-dialog-password").fill("wrong")
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#password-dialog-error")).hasText("This is not the password of the repository.")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-submit").click()
+            assertThat(dialog).isHidden()
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            check(
+                page.invoked("snapshots") ==
+                    """[{"repositoryId":1,"password":null,"remember":false},{"repositoryId":1,"password":"wrong","remember":false},""" +
+                    """{"repositoryId":1,"password":"secret","remember":false}]""",
+            ) { page.invoked("snapshots") }
+        }
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording("({ snapshots: async () => { throw window.__sakErrors.noPassword; } })")
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            page.locator("#password-dialog-cancel").click()
+            assertThat(page.locator("#password-dialog")).isHidden()
+            assertThat(page.locator("#snapshots-submit")).isEnabled()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#snapshots-status")).hasText("")
+            assertThat(page.locator("#snapshots-list > li")).hasCount(0)
+            check(page.invoked("snapshots") == """[{"repositoryId":1,"password":null,"remember":false}]""") { page.invoked("snapshots") }
+        }
+    }
+
+    @Test
+    fun `the delete of a snapshot is asked first with its time and repository, and a cancel deletes nothing`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            context.recording(
+                """
+                ({
+                  snapshots: async () => $twoSnapshots,
+                  delete_snapshot: ${failingThen("noPassword", then = "null")},
+                })
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("snapshots")
+            page.locator("#snapshots-submit").click()
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            // the time as the row shows it, in the locale of the browser
+            val time = page.evaluate("() => new Date('2026-11-23T08:00:00Z').toLocaleString()").toString()
+            assertThat(page.locator("#snapshots-list > li").first()).containsText(time)
+
+            page.choose("#snapshots-list", "Delete")
+            val dialog = page.locator("#confirm-dialog")
+            assertThat(dialog).isVisible()
+            assertThat(page.locator("#confirm-dialog-title")).hasText("Delete the snapshot aaaaaaaa")
+            assertThat(page.locator("#confirm-dialog-message")).hasText(
+                "The snapshot of $time and the data no other snapshot needs are deleted from My Backups. This cannot be undone.",
+            )
+            assertThat(page.locator("#confirm-dialog-submit")).hasText("Delete")
+            assertThat(page.locator("#confirm-dialog-submit")).hasClass(java.util.regex.Pattern.compile("\\bbtn-danger\\b"))
+            assertThat(page.locator("#confirm-dialog-cancel")).isFocused()
+
+            page.locator("#confirm-dialog-cancel").click()
+            assertThat(dialog).isHidden()
+            page.waitForTimeout(200.0)
+            assertThat(page.locator("#snapshots-list > li")).hasCount(2)
+            assertThat(page.locator("#snapshots-status")).hasText("")
+            check(page.invoked("delete_snapshot") == "[]") { page.invoked("delete_snapshot") }
+
+            // confirmed: with the password the dialog asks for
+            page.choose("#snapshots-list", "Delete")
+            page.locator("#confirm-dialog-submit").click()
+            assertThat(page.locator("#password-dialog-title")).hasText("Delete")
+            assertThat(page.locator("#password-dialog-hint")).hasText("My Backups")
+            page.locator("#password-dialog-password").fill("secret")
+            page.locator("#password-dialog-submit").click()
+            assertThat(page.locator("#snapshots-status")).hasText("The snapshot aaaaaaaa is deleted.")
+            assertThat(page.locator("#snapshots-list > li")).hasCount(1)
+            val id = "a".repeat(64)
+            check(
+                page.invoked("delete_snapshot") ==
+                    """[{"repositoryId":1,"snapshotId":"$id","password":null,"remember":false},""" +
+                    """{"repositoryId":1,"snapshotId":"$id","password":"secret","remember":false}]""",
+            ) { page.invoked("delete_snapshot") }
         }
     }
 }

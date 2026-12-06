@@ -2,13 +2,13 @@
 //! instance (restic.rs); the paths go to its standard input. Nothing of it is kept after
 //! the run
 
-use crate::core::api::own_host;
+use crate::core::api::{NotOwn, own_machine};
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Choice, Chosen, Given, PasswordStore, Source, run_with};
 use crate::core::progress::{Pace, Parsed, Rate, Said, parse};
 use crate::core::repository::Repository;
 use crate::core::restic::{
-    Hidden, Keep, Plan, Restic, SAK_TAG, give_paths, uncancelled, unread, warning_of,
+    Hidden, Keep, Plan, Restic, SAK_TAG, Skipped, give_paths, uncancelled, unread, warning_of,
 };
 use crate::core::runs::{Run, Runs};
 use sak_desktop_shared::api::ApiError;
@@ -48,8 +48,66 @@ pub enum RunEvent {
     },
     /// a path restic could not read, e.g. one that is gone; the run goes on
     Skipped { message: String },
+    /// how many paths restic could not read after the first `Skipped::SHOWN`, which the window
+    /// gets as a number only (`SkippedLimit`)
+    SkippedMore { count: u64 },
     /// restic removes the snapshots the plan no longer keeps (BACKUP-8)
     Expiring,
+}
+
+/// what of the events of a backup crosses ipc to the window: the first `Skipped::SHOWN` paths that
+/// were skipped one by one, then how many more, at most once a second (BK-14)
+#[derive(Clone)]
+pub struct SkippedLimit(Arc<Mutex<Beyond>>);
+
+struct Beyond {
+    shown: usize,
+    count: u64,
+    told: u64,
+    pace: Pace,
+}
+
+impl Default for SkippedLimit {
+    fn default() -> Self {
+        SkippedLimit(Arc::new(Mutex::new(Beyond {
+            shown: 0,
+            count: 0,
+            told: 0,
+            pace: Pace::once_a_second(),
+        })))
+    }
+}
+
+impl SkippedLimit {
+    /// what goes on of `event`: none of a path past the limit, unless the count of them is due
+    pub fn pass(&self, event: RunEvent) -> Option<RunEvent> {
+        if !matches!(event, RunEvent::Skipped { .. }) {
+            return Some(event);
+        }
+        let mut beyond = self.0.lock().unwrap();
+        if beyond.shown < Skipped::SHOWN {
+            beyond.shown += 1;
+            return Some(event);
+        }
+        beyond.count += 1;
+        match beyond.pace.due(Instant::now()) {
+            true => Some(beyond.tell()),
+            false => None,
+        }
+    }
+
+    /// the count of the paths past the limit when it changed since it was told; at the end of a run
+    pub fn rest(&self) -> Option<RunEvent> {
+        let mut beyond = self.0.lock().unwrap();
+        (beyond.count > beyond.told).then(|| beyond.tell())
+    }
+}
+
+impl Beyond {
+    fn tell(&mut self) -> RunEvent {
+        self.told = self.count;
+        RunEvent::SkippedMore { count: self.count }
+    }
 }
 
 /// what a run that ended added, as restic sums it up
@@ -106,14 +164,20 @@ pub enum RunError {
     /// no password was given
     NoPassword,
     /// the backup is one of another computer (BACKUP-5)
-    OtherComputer { host: String },
+    OtherComputer { host: String, same_name: bool },
+    /// the machine ID of this computer can not be read (BACKUP-5)
+    NoMachine { error: String },
     /// another run goes on
     Running,
     /// another sakbackup runs restic on the repository, e.g. the command line next to the window
     RunningElsewhere,
     /// restic could not lock the repository: the process `by` has it, another restic than the one
-    /// of a sakbackup (`RunningElsewhere`), or one that ended without removing its lock
-    Locked { by: String },
+    /// of a sakbackup (`RunningElsewhere`), or one that ended without removing its lock. `age`: since
+    /// when the lock was made or renewed, as restic says it
+    Locked {
+        by: String,
+        age: Option<std::time::Duration>,
+    },
     /// the repository has no snapshot of the backup plan to restore, or none at all
     NoSnapshot,
     /// the path of a snapshot can not be put back where it was on this computer, e.g. one of a share
@@ -142,6 +206,20 @@ pub enum RunError {
 /// the texts of `RunError` that the window and the command line share and put together the same way
 pub(crate) mod texts {
     use rust_i18n::t;
+
+    /// the text of a plan of another computer, `said`; and that it has the host name of this one,
+    /// when it has (BK-12)
+    pub fn other_computer(said: &str, same_name: bool) -> String {
+        match same_name {
+            true => format!("{said} {}", t!("common.same_host_name")),
+            false => said.to_string(),
+        }
+    }
+
+    /// the text of a machine ID that can not be read
+    pub fn no_machine(error: &str) -> String {
+        t!("common.no_machine", error = error).to_string()
+    }
 
     pub fn old_restic(version: &str) -> String {
         let minimum = crate::core::restic::MINIMUM;
@@ -186,6 +264,15 @@ impl From<ApiError> for RunError {
     }
 }
 
+impl From<NotOwn> for RunError {
+    fn from(not_own: NotOwn) -> Self {
+        match not_own {
+            NotOwn::Other { host, same_name } => RunError::OtherComputer { host, same_name },
+            NotOwn::NoMachine(error) => RunError::NoMachine { error },
+        }
+    }
+}
+
 /// what restic needs for a backup plan of this computer: its repository, the host and the paths, and whether the repository has no backup yet
 pub(crate) struct Prepared {
     pub id: u64,
@@ -214,7 +301,9 @@ impl Prepared {
 /// the backup plan `id` of this computer, ready for restic; only one of this computer (BACKUP-5)
 pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepared, RunError> {
     let plan = crate::core::api::plan(sessions, id).await?;
-    let host = own_host(&plan).map_err(|host| RunError::OtherComputer { host })?;
+    let machine = own_machine(&plan)?;
+    // restic tells the snapshots of two computers of one host name apart (BK-12)
+    let host = crate::core::machine::restic_host(&crate::core::api::host(), &machine);
     let repository = plan["repositoryId"]
         .as_u64()
         .ok_or_else(|| failed("the SAK instance answered a plan without a repository"))?;
@@ -374,8 +463,17 @@ fn backup(
         return Err(RunError::Cancelled);
     }
     let runs = &run.runs;
-    let result = run_restic_now(runs, restic, plan, init, on_event);
-    *runs.0.child.lock().unwrap() = None;
+    // the repository is there after a first try that was locked (DA-83)
+    let mut first = init;
+    let result = restic.unlocked(|| {
+        if run.cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        let result = run_restic_now(runs, restic, plan, first, on_event.clone());
+        first = false;
+        *runs.0.child.lock().unwrap() = None;
+        result
+    });
     if result.is_err() && run.cancelled() {
         restic.unlock();
         return Err(RunError::Cancelled);
@@ -524,6 +622,36 @@ pub(crate) fn failed(error: impl std::fmt::Display) -> RunError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_gets_the_first_skipped_paths_then_how_many_more() {
+        let limit = SkippedLimit::default();
+        let skipped = || RunEvent::Skipped {
+            message: "/a".to_string(),
+        };
+        let passed = (0..Skipped::SHOWN + 5000)
+            .filter_map(|_| limit.pass(skipped()))
+            .collect::<Vec<_>>();
+        let each = passed
+            .iter()
+            .filter(|event| matches!(event, RunEvent::Skipped { .. }));
+        assert_eq!(each.count(), Skipped::SHOWN);
+        // the first count at once, then no more than one a second
+        assert!(matches!(
+            passed[Skipped::SHOWN],
+            RunEvent::SkippedMore { count: 1 }
+        ));
+        assert!(passed.len() < Skipped::SHOWN + 5, "{}", passed.len());
+        assert!(matches!(
+            limit.rest(),
+            Some(RunEvent::SkippedMore { count: 5000 })
+        ));
+        assert!(limit.rest().is_none());
+        assert!(matches!(
+            limit.pass(RunEvent::Expiring),
+            Some(RunEvent::Expiring)
+        ));
+    }
 
     #[test]
     fn a_new_repository_is_initialized_only_when_asked_never_with_a_kept_password() {

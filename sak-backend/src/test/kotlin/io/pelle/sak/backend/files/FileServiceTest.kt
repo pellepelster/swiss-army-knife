@@ -248,6 +248,86 @@ class FileServiceTest {
     }
 
     @Test
+    fun `takes a gif only when its logical screen and every frame fit into 2048 pixels (SEC-51)`() {
+        val large = service(maxSize = 10_000_000)
+        large.store(gif(20, 10, Frame(0, 0, 20, 10), Frame(5, 2, 10, 8), Frame(0, 0, 20, 10)).inputStream(), "pelle@pelle.io")
+            .shouldBeInstanceOf<FileStoreResult.Stored>().file.contentType shouldBe "image/gif"
+        large.store(gif(2048, 2048, Frame(0, 0, 4, 4), Frame(2044, 2044, 4, 4)).inputStream(), "pelle@pelle.io")
+            .shouldBeInstanceOf<FileStoreResult.Stored>()
+        // ImageIO tells the size of frame 0 only
+        large.store(gif(65535, 65535, Frame(0, 0, 4, 4)).inputStream(), "pelle@pelle.io") shouldBe FileStoreResult.IMAGE_TOO_LARGE
+        large.store(gif(4, 4, Frame(0, 0, 4, 4), Frame(0, 0, 3000, 4)).inputStream(), "pelle@pelle.io") shouldBe FileStoreResult.IMAGE_TOO_LARGE
+        large.store(gif(4, 4, Frame(0, 0, 4, 4), Frame(0, 2046, 4, 4)).inputStream(), "pelle@pelle.io") shouldBe FileStoreResult.IMAGE_TOO_LARGE
+    }
+
+    @Test
+    fun `takes a gif of at most MAX_GIF_FRAMES frames`() {
+        val large = service(maxSize = 10_000_000)
+        val frame = Frame(0, 0, 4, 4)
+        large.store(gif(4, 4, *Array(ImageMetadata.MAX_GIF_FRAMES) { frame }).inputStream(), "pelle@pelle.io")
+            .shouldBeInstanceOf<FileStoreResult.Stored>()
+        large.store(gif(4, 4, *Array(ImageMetadata.MAX_GIF_FRAMES + 1) { frame }).inputStream(), "pelle@pelle.io") shouldBe
+            FileStoreResult.UNSUPPORTED_TYPE
+    }
+
+    @Test
+    fun `takes an animated gif of the gif writer of ImageIO`() {
+        val writer = ImageIO.getImageWritersByFormatName("gif").next()
+        val bytes = java.io.ByteArrayOutputStream()
+        ImageIO.createImageOutputStream(bytes).use { output ->
+            writer.output = output
+            writer.prepareWriteSequence(null)
+            listOf(Color.ORANGE, Color.BLUE).forEach { color ->
+                val image = java.awt.image.BufferedImage(30, 20, java.awt.image.BufferedImage.TYPE_INT_RGB)
+                image.createGraphics().apply {
+                    this.color = color
+                    fillRect(0, 0, 30, 20)
+                    dispose()
+                }
+                writer.writeToSequence(javax.imageio.IIOImage(image, null, null), null)
+            }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+        service(maxSize = 10_000_000).store(bytes.toByteArray().inputStream(), "pelle@pelle.io").shouldBeInstanceOf<FileStoreResult.Stored>()
+    }
+
+    private class Frame(
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val height: Int,
+    )
+
+    // a gif89a of the logical screen and the frames, each of one pixel of data: the storage reads only the
+    // descriptors, never the data
+    private fun gif(
+        width: Int,
+        height: Int,
+        vararg frames: Frame,
+    ): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun short(value: Int) = out.write(byteArrayOf(value.toByte(), (value shr 8).toByte()))
+        out.write("GIF89a".toByteArray())
+        short(width)
+        short(height)
+        // a global color table of two colors
+        out.write(byteArrayOf(0x80.toByte(), 0, 0, 0, 0, 0, -1, -1, -1))
+        frames.forEach { frame ->
+            out.write(0x2C)
+            short(frame.left)
+            short(frame.top)
+            short(frame.width)
+            short(frame.height)
+            out.write(0)
+            // lzw of code size 2: clear, pixel 0, end
+            out.write(byteArrayOf(2, 2, 0x44, 0x01, 0))
+        }
+        out.write(0x3B)
+        return out.toByteArray()
+    }
+
+    @Test
     fun `can not tell the length of a recording whose header leaves its frames open`() {
         val pcm = javax.sound.sampled.AudioFormat(16_000f, 16, 1, true, false)
         val unknownRate = javax.sound.sampled.AudioFormat(javax.sound.sampled.AudioFormat.Encoding.PCM_SIGNED, -1f, 16, 1, 2, -1f, false)

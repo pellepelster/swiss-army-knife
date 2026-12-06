@@ -69,7 +69,7 @@ export const TEXTS = {
     create_title: 'Benutzer hinzufügen · Benutzer',
     all_users: 'Alle Benutzer',
     create_user: 'Benutzer hinzufügen',
-    intro: 'Die Admins sind in der Konfiguration der SAK-Instanz festgelegt. Ein Benutzer meldet sich mit einem Link per E-Mail an und nutzt die Notizen, die Einkaufslisten und die Aufgabenlisten.',
+    intro: 'Die Admins sind in der Konfiguration der SAK-Instanz festgelegt. Ein Benutzer meldet sich mit einem Link per E-Mail an und nutzt Notizen, Einkaufslisten und Aufgaben.',
     column: {
       email: 'E-Mail',
       role: 'Rolle',
@@ -148,7 +148,7 @@ export const TEXTS = {
   },
   app: {
     notes: 'Notizen',
-    notes_description: 'Post-its aus Text, Bildern oder Audio',
+    notes_description: 'Notizen aus Text, Fotos oder Aufnahmen',
     grocery: 'Einkaufslisten',
     grocery_description: 'Einkaufslisten, teilbar oder privat',
     todo: 'Aufgaben',
@@ -199,11 +199,11 @@ export const TEXTS = {
   signin: {
     page_title: 'Anmeldung läuft',
     grocery_title: 'In der Einkaufslisten-App anmelden',
-    grocery_text: 'Dieser Link meldet dich in der Einkaufslisten-App an. Öffne ihn auf dem Handy mit der App.',
+    grocery_text: 'Dieser Link meldet dich in SAK Grocery List an. Öffne ihn auf dem Handy mit der App.',
     notes_title: 'In der Notizen-App anmelden',
-    notes_text: 'Dieser Link meldet dich in der Notizen-App an. Öffne ihn auf dem Handy mit der App.',
+    notes_text: 'Dieser Link meldet dich in SAK Notes an. Öffne ihn auf dem Handy mit der App.',
     todo_title: 'In der Aufgaben-App anmelden',
-    todo_text: 'Dieser Link meldet dich in der Aufgaben-App an. Öffne ihn auf dem Handy mit der App.',
+    todo_text: 'Dieser Link meldet dich in SAK Todo an. Öffne ihn auf dem Handy mit der App.',
     open_in_app: 'In der App öffnen',
     failed_title: 'Anmeldung fehlgeschlagen',
     request_new: 'Fordere einen neuen an',
@@ -286,7 +286,7 @@ export const TEXTS = {
     },
     discover: {
       label: 'Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)',
-      reading: 'Foto wird gelesen…',
+      reading: 'Foto wird erkannt…',
       title: 'Artikel auf dem Foto',
       hint: 'Korrigiere die Artikel und lass die weg, die du nicht kaufen willst.',
       none: 'Auf dem Foto wurden keine Artikel erkannt.',
@@ -498,7 +498,7 @@ export const TEXTS = {
       labels_full: 'Eine Notiz hat höchstens %{max} Labels.',
       discover: 'Text erkennen',
       photo: {
-        discover: 'Text in Foto %{number} erkennen',
+        discover: 'Text auf Foto %{number} erkennen',
         alt: 'Foto %{number} von Notiz %{note}',
         remove: 'Foto %{number} aus der Notiz entfernen',
       },

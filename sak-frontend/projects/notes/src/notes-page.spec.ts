@@ -316,7 +316,7 @@ describe('NotesPage', () => {
   });
 
   it('discovers the text in a photo into the note', async () => {
-    button('Discover the text in photo 1', notes()[2]).click();
+    button('Recognize the text in photo 1', notes()[2]).click();
     http
       .expectOne({ method: 'POST', url: `/api/v1/files/${FILE_ID}/discover/text` })
       .flush({ text: 'Total 12.50' });
@@ -331,8 +331,8 @@ describe('NotesPage', () => {
   it('offers to discover the text only while the backend says it can, for every user (AN-26)', async () => {
     TestBed.inject(NotesStore).discoverAvailable.set(false);
     await fixture.whenStable();
-    expect(button('Discover the text in photo 1', notes()[2])).toBeUndefined();
-    expect(button('Discover the text in recording 1', notes()[2])).toBeUndefined();
+    expect(button('Recognize the text in photo 1', notes()[2])).toBeUndefined();
+    expect(button('Recognize the text in recording 1', notes()[2])).toBeUndefined();
   });
 
   it('set up but not turned on by the user, the robot leads to their settings (PRIVACY-2)', async () => {
@@ -340,7 +340,7 @@ describe('NotesPage', () => {
     store.discoverAvailable.set(false);
     store.aiConfigured.set(true);
     await fixture.whenStable();
-    expect(button('Discover the text in photo 1', notes()[2])).toBeUndefined();
+    expect(button('Recognize the text in photo 1', notes()[2])).toBeUndefined();
     const link = notes()[2].querySelector<HTMLAnchorElement>('a[data-testid=turn-on-ai]')!;
     expect(link.getAttribute('aria-label')).toBe('Turn on the AI in my settings');
     expect(link.getAttribute('href')).toBe('/user/settings');
@@ -369,7 +369,7 @@ describe('NotesPage', () => {
     await fixture.whenStable();
     expect(pause).toHaveBeenCalled();
 
-    button('Discover the text in recording 1', note).click();
+    button('Recognize the text in recording 1', note).click();
     http
       .expectOne({ method: 'POST', url: '/api/v1/files/8/discover/text' })
       .flush({ text: 'on the way home' });

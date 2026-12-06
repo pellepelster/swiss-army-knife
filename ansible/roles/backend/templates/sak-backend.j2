@@ -326,10 +326,17 @@ backup() {
   # place, so a link keeps the file of this moment. The files of the provisioning are no data
   step "linking the files"
   install -d -m 0750 -o root -g {{ backend_group }} "$staging/backend"
-  cp -al {{ backend_data_path | quote }} "$staging/backend/data"
-  rm -f "$staging/backend/data/sak.db" "$staging/backend/data/sak.db-wal" "$staging/backend/data/sak.db-shm"
-  # the repositories of restic are backups themselves, a backup leaves them out (BACKUP-4)
-  rm -rf "$staging/backend/data/restic"
+  # owner and mode of backend_data_path, as the role makes it
+  install -d -m 0750 -o {{ backend_user }} -g {{ backend_group }} "$staging/backend/data"
+  for entry in {{ backend_data_path | quote }}/* {{ backend_data_path | quote }}/.[!.]*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in
+      # the repositories of restic are backups themselves, a backup leaves them out (BACKUP-4);
+      # not linked at all, a repository can have very many files. The database is the copy above
+      restic | sak.db | sak.db-wal | sak.db-shm) ;;
+      *) cp -al "$entry" "$staging/backend/data/" ;;
+    esac
+  done
   mv "$staging/database/sak.db" "$staging/backend/data/sak.db"
   rmdir "$staging/database"
   for entry in "$data"/* "$data"/.[!.]*; do

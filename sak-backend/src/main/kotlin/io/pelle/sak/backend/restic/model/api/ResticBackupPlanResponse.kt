@@ -9,6 +9,8 @@ data class ResticBackupPlanResponse(
     val name: String,
     val repositoryId: Int,
     val host: String,
+    // the machine id of the computer, empty for a plan made before there were machine ids (BK-12)
+    val machine: String,
     val paths: List<String>,
     val createdAt: String,
     // missing until it is changed

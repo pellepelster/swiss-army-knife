@@ -35,6 +35,9 @@ zeroize = "1.8"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # the host name a backup belongs to (BACKUP-5)
 gethostname = "1.1.0"
+# the machine ID, a hash of the ID of the system (core/machine.rs); the checksums of the releases of
+# restic of the tests (core/run/versions)
+sha2 = "0.11.1"
 # the command line (cli.rs): its arguments, and the password of a repository typed without echo
 clap = { version = "4", features = ["derive", "env"] }
 rpassword = "7.5.5"
@@ -44,7 +47,7 @@ unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 rust-i18n = "4.2.4"
 # the sign-in through the browser, the texts and the desktop entry, shared with sakadmin
-sak-desktop-shared = { path = "../../sak-desktop-shared" }
+sak-desktop-shared = { path = "../../sak-desktop-shared", features = ["sign-in"] }
 
 # whether a signal is ignored (cli/signals.rs)
 [target.'cfg(unix)'.dependencies]
@@ -58,8 +61,7 @@ gio = "0.22.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # the files of random content the tests back up
 getrandom = "0.4.3"
-# the releases of restic of the tests: their checksums, and the zip of windows (core/run/versions)
-sha2 = "0.11.1"
+# the releases of restic of the tests: the zip of windows (core/run/versions)
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 # the SAK instance of the tests of the backup plans (core/plans.rs)
 wiremock = "0.6.5"

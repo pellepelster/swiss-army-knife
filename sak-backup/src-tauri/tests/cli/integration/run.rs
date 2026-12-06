@@ -28,7 +28,7 @@ fn a_snapshot_is_listed_and_deleted_the_other_one_stays() {
     assert_eq!(after, [before[0].clone()]);
     // the newest is what a restore brings back
     std::fs::remove_dir_all(&documents).unwrap();
-    instance.run(&["restore", "documents"]);
+    instance.run(&["restore", "documents", "--in-place"]);
     assert_eq!(
         std::fs::read_to_string(documents.join("letter.txt")).unwrap(),
         "Dear restic, again"
@@ -66,7 +66,7 @@ fn a_run_keeps_the_snapshots_its_plan_keeps_and_removes_the_older_ones() {
     assert_eq!(snapshots(), 2);
     // the newest stays
     std::fs::remove_dir_all(&documents).unwrap();
-    instance.run(&["restore", "documents"]);
+    instance.run(&["restore", "documents", "--in-place"]);
     assert_eq!(
         std::fs::read_to_string(documents.join("letter.txt")).unwrap(),
         "Dear restic, 3"
@@ -142,7 +142,7 @@ fn an_empty_snapshot_fails_the_run_and_removes_nothing() {
         instance.run(&["snapshot", "delete", id, "--repo", "my-backups"]);
     }
     std::fs::remove_dir_all(&documents).unwrap();
-    instance.run(&["restore", "documents"]);
+    instance.run(&["restore", "documents", "--in-place"]);
     assert!(documents.join("letter.txt").is_file());
 }
 
@@ -255,7 +255,7 @@ fn a_plan_with_a_path_that_is_gone_backs_up_expires_and_restores_the_others() {
         1
     );
     std::fs::remove_dir_all(&documents).unwrap();
-    instance.run(&["restore", "both"]);
+    instance.run(&["restore", "both", "--in-place"]);
     assert_same(&files, &documents);
     assert!(!music.exists());
 }

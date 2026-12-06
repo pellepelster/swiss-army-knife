@@ -13,7 +13,9 @@ weight: 10
 and `BK-22` that are no longer listed; the fixed ones are in the history of git. The repositories can be kept on the
 volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or the blob store of S3): what is said of
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
-of the repository, so the second of two writes of a config is refused.
+of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
+empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
+once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -60,69 +62,12 @@ later.
 
 Fix: a limit of bytes per repository or user, checked with the usage and the length of an upload.
 
-### `BK-10` A restore from the command line overwrites in place without asking (read)
-
-`sakbackup restore <plan>` without `--target` restores in place (on windows one restore for each drive) and asks
-nothing; the window asks first.
-
-Fix: the command line needs `--target` or `--in-place`.
-
-### `BK-12` The computer is told by its host name only (suspected for the locks)
-
-Two computers of one name show, change and run each other's plans (`BACKUP-5`); each plan keeps and restores only
-its own snapshots, whoever runs it. restic may take the lock of the other computer for stale and prune during its
-backup.
-
-Fix: an id of the computer of its own (e.g. the machine id) with the plan; a warning when plans of two computers
-share a name.
-
-### `BK-14` What a run skipped crosses ipc without a limit (read)
-
-The page shows at most 1000 skipped paths and "and n more", and a backup keeps only the first and the last 100 lines
-of standard error. But:
-
-- restore: `Runs::output` reads all of standard error, every "ignoring error for" line goes into a list, and all of
-  the list goes over ipc; a read-only target of a million files is hundreds of megabytes
-- backup: each skipped path is an event of its own over ipc
-
-Fix: a restore reads standard error line by line and keeps the first lines and a count of the rest; a backup sends
-the skipped paths up to the limit of the page and then a count.
-
 ## Could fix
-
-### `BK-20` An upload restic repeats is refused (read; that restic fails then is suspected)
-
-restic sends a file again when the answer was lost and gets 403 for the file that is there.
-
-Fix: for a file named by its hash, 200 when the one there has the size.
-
-### `BK-21` A backup of the deployment links every file of the repositories first (read)
-
-`cp -al` of `backend/data` makes a hard link for each pack, then `rm -rf` removes them: no loss, but slow and many
-inodes.
-
-Fix: leave `restic` out when linking.
 
 ### `BK-22` Small things of sakbackup (read)
 
-- an empty entry of `PATH` is the current directory: `./restic` would get the token and the password; skip entries
-  that are not absolute
-- the other `RESTIC_*` variables of the user and the proxies reach restic (`RESTIC_CACHE_DIR`, `RESTIC_CACERT`, …):
-  an environment of known variables only (see also `DA-87`)
+- the proxies of the user and the variables of restic that tune it (`RESTIC_CACHE_DIR`, `RESTIC_COMPRESSION`, …)
+  reach restic, the other `RESTIC_*` no longer do: an environment of known variables only
 - the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
   `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go
-- progress lines of restic may come 60 times a second (suspected), sakbackup passes on one a second but reads them
-  all: `RESTIC_PROGRESS_FPS`
-- the answers of the api are read without a limit of size (`api.rs`, see also `SEC-61`)
-
-## Tests that are missing
-
-By risk; each names what to assert and where.
-
-1. two `POST config` at once leave one config, the second one is refused (backend)
-2. a backup of a second computer during a prune ends with `restic check` fine (sakbackup e2e)
-3. the command line when it fails: an ambiguous snapshot, no restic (restic is also looked for in `/usr/bin`, so a
-   test needs a machine without it) (sakbackup e2e)
-4. the window of sakbackup (`SakbackupWindowTest`): the password dialogs of a restore and of the snapshots; the
-   messages of the confirmations of a restore and a delete, and that a cancel there stops the action

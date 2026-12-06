@@ -5,14 +5,15 @@
 //! computer sees; the paths go to its standard input, the excludes in a file only the user reads
 
 use crate::core::api::REPOSITORIES;
+use crate::core::progress::Said;
 use crate::core::run::{RunError, failed};
 use sak_desktop_shared::api;
-use sak_desktop_shared::encoding::random_hex;
+use sak_desktop_shared::encoding::{lines, random_hex};
 use sak_desktop_shared::process::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, set_creation_flags};
 use sak_desktop_shared::session::SessionManager;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{ChildStderr, ChildStdout, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -20,18 +21,40 @@ use zeroize::Zeroizing;
 
 /// restic of this computer: on the path, or where the packages of linux and macOS put it
 pub(crate) fn program() -> Option<PathBuf> {
+    find_program(std::env::var_os("PATH"))
+}
+
+/// restic in an absolute directory of `path` or of the packages. An empty or relative entry of the
+/// path is a directory of the moment, e.g. the current one: a `./restic` there would get the token
+/// and the password (BK-22)
+fn find_program(path: Option<std::ffi::OsString>) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "restic.exe"
     } else {
         "restic"
     };
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+    path.map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
-        .chain(["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from))
+        .filter(|dir| dir.is_absolute())
+        .chain(package_dirs())
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// where the packages of linux and macOS put restic. A build of the tests takes the ones of
+/// `SAK_BACKUP_TEST_PACKAGES` instead, none when it is empty, so that a test finds no restic also
+/// on a machine that has one
+fn package_dirs() -> Vec<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dirs) = std::env::var_os("SAK_BACKUP_TEST_PACKAGES") {
+        return std::env::split_paths(&dirs)
+            .filter(|dir| dir.is_absolute())
+            .collect();
+    }
+    ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .map(PathBuf::from)
+        .to_vec()
 }
 
 /// the oldest restic all integration tests pass with: an older one restores no folder of a snapshot
@@ -68,6 +91,30 @@ pub(crate) async fn supported_program() -> Result<PathBuf, RunError> {
         _ => Ok(program),
     }
 }
+
+/// the variables of restic of the user that restic still gets: they tune it, and change neither
+/// what it backs up, restores or deletes nor where it connects to
+const KEPT_VARIABLES: [&str; 4] = [
+    "RESTIC_CACHE_DIR",
+    "RESTIC_COMPRESSION",
+    "RESTIC_PACK_SIZE",
+    "RESTIC_READ_CONCURRENCY",
+];
+
+/// every `RESTIC_*` of `names` but `KEPT_VARIABLES` (DA-87): e.g. `RESTIC_HOST` filters the
+/// snapshots, an expiry then removes nothing and a restore finds none; `RESTIC_PASSWORD_FILE` would
+/// win over the password. Case is ignored, as windows does
+fn removed_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    names
+        .filter(|name| {
+            let name = name.to_string_lossy().to_ascii_uppercase();
+            name.starts_with("RESTIC_") && !KEPT_VARIABLES.contains(&name.as_str())
+        })
+        .collect()
+}
+
+/// how often restic tells its progress, a second
+const PROGRESS_FPS: &str = "4";
 
 /// whether restic starts in a process group of its own
 static OWN_GROUP: AtomicBool = AtomicBool::new(false);
@@ -110,6 +157,62 @@ pub(crate) fn creation_flags(own_group: bool, console: bool) -> u32 {
 /// runs a command of restic that no cancel stops
 pub(crate) fn uncancelled(command: &mut Command) -> Result<Output, RunError> {
     command.output().map_err(failed)
+}
+
+/// gets each line of the standard error of a command first: the ones it takes are not in the
+/// output (`read_all`)
+pub(crate) type Take<'a> = &'a mut (dyn FnMut(&str) -> bool + Send);
+
+/// runs a command with what `take` leaves of its standard error, e.g. a restore (`Restic::restore`)
+pub(crate) type RunTaking<'a> = &'a dyn Fn(&mut Command, Take) -> Result<Output, RunError>;
+
+/// `uncancelled` with what `take` leaves of the standard error
+#[cfg(test)]
+pub(crate) fn uncancelled_taking(command: &mut Command, take: Take) -> Result<Output, RunError> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    read_all(stdout, stderr, take, || child.wait().map_err(failed))
+}
+
+/// the output of a started command until `wait` gives its end: all of its standard output, of its
+/// standard error the lines `take` does not take, the first and the last ones (`Said`). Neither
+/// grows with what restic says of each file (BK-14)
+pub(crate) fn read_all(
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
+    take: Take,
+    wait: impl FnOnce() -> Result<std::process::ExitStatus, RunError>,
+) -> Result<Output, RunError> {
+    std::thread::scope(|scope| {
+        let stdout = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = stdout {
+                let _ = std::io::Read::read_to_end(&mut pipe, &mut bytes);
+            }
+            bytes
+        });
+        let stderr = scope.spawn(move || {
+            let mut said = Said::default();
+            for line in stderr.into_iter().flat_map(lines) {
+                if !take(&line) {
+                    said.push(line);
+                }
+            }
+            said.text()
+        });
+        let status = wait();
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        Ok(Output {
+            status: status?,
+            stdout,
+            stderr: stderr.into_bytes(),
+        })
+    })
 }
 
 /// how long the removal of the lock of a stopped restic may take (`Restic::unlock`)
@@ -180,16 +283,15 @@ impl Restic<'_> {
     /// to give them, which would win over them; without the session of the command line
     pub fn command(&self) -> Command {
         let mut command = without_session(Command::new(self.program));
-        for variable in [
-            "RESTIC_REPOSITORY_FILE",
-            "RESTIC_PASSWORD_FILE",
-            "RESTIC_PASSWORD_COMMAND",
-        ] {
+        for variable in removed_variables(std::env::vars_os().map(|(name, _)| name)) {
             command.env_remove(variable);
         }
         command
             .env("RESTIC_REPOSITORY", self.repository)
             .env("RESTIC_PASSWORD", self.password)
+            // restic tells its progress up to 60 times a second, a run passes on one a second
+            // (`Pace`); more than one a second, so that one is ready each time
+            .env("RESTIC_PROGRESS_FPS", PROGRESS_FPS)
             .stdin(Stdio::null());
         let own_group = OWN_GROUP.load(Ordering::SeqCst);
         #[cfg(unix)]
@@ -261,28 +363,88 @@ impl Restic<'_> {
         folder: Option<&str>,
         only: &[String],
         target: &Path,
-        run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
-    ) -> Result<Vec<String>, RunError> {
+        run: RunTaking,
+    ) -> Result<Skipped, RunError> {
         let from = match folder {
             Some(folder) => format!("{snapshot}:/{folder}"),
             None => snapshot.to_string(),
         };
-        let mut command = self.command();
-        command.args(["restore", &from, "--target"]).arg(target);
-        for only in only {
-            command.args(["--include", only]);
+        self.unlocked(|| {
+            let mut command = self.command();
+            command.args(["restore", &from, "--target"]).arg(target);
+            for only in only {
+                command.args(["--include", only]);
+            }
+            let (hidden, mut skipped) = (self.hidden(), Skipped::default());
+            let output = run(&mut command, &mut |line| {
+                let file = skipped_file(line);
+                if let Some(file) = file {
+                    skipped.push(hidden.hide(file));
+                }
+                file.is_some()
+            })?;
+            let stderr = self.said(&output.stderr);
+            // restic ends with "There were <n> errors" when it skipped files
+            if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
+                return Ok(skipped);
+            }
+            if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
+                return Err(RunError::NoSnapshot);
+            }
+            Err(error_of(&stderr))
+        })
+    }
+
+    /// `attempt`, and once more after `unlock` when restic found the repository locked by a lock
+    /// older than `LEFT_LOCK_AGE`: the one a killed restic left, e.g. after a shutdown or a power cut
+    /// (DA-83). A younger one stays and is said: restic takes the lock of a process of the same host
+    /// name that is not running here for one left, also when it runs on another computer of that
+    /// name (BK-12), and that one may prune while this one backs up
+    pub fn unlocked<T>(
+        &self,
+        mut attempt: impl FnMut() -> Result<T, RunError>,
+    ) -> Result<T, RunError> {
+        match attempt() {
+            Err(RunError::Locked { age: Some(age), .. }) if age >= LEFT_LOCK_AGE => {
+                self.unlock();
+                attempt()
+            }
+            done => done,
         }
-        let output = run(&mut command)?;
-        let stderr = self.said(&output.stderr);
-        let skipped = skipped(&stderr);
-        // restic ends with "There were <n> errors" when it skipped files
-        if output.status.success() || (!skipped.is_empty() && stderr.contains("There were")) {
-            return Ok(skipped);
+    }
+}
+
+/// the files a run skipped, each with why: the first `SHOWN`, then only how many more (BK-14)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Skipped {
+    pub first: Vec<String>,
+    pub more: usize,
+}
+
+impl Skipped {
+    /// as many as the window lists (ui/run.js: MAX_SKIPPED)
+    pub const SHOWN: usize = 1000;
+
+    pub fn push(&mut self, file: String) {
+        match self.first.len() < Self::SHOWN {
+            true => self.first.push(file),
+            false => self.more += 1,
         }
-        if stderr.contains("no snapshot found") || stderr.contains("no matching ID found") {
-            return Err(RunError::NoSnapshot);
+    }
+
+    pub fn extend(&mut self, other: Skipped) {
+        for file in other.first {
+            self.push(file);
         }
-        Err(error_of(&stderr))
+        self.more += other.more;
+    }
+
+    pub fn count(&self) -> usize {
+        self.first.len() + self.more
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count() == 0
     }
 }
 
@@ -311,13 +473,9 @@ pub(crate) const SAK_TAG: &str = "sak";
 /// what the tag of the snapshots of a backup plan starts with, its id follows
 pub(crate) const PLAN_TAG: &str = "sak-plan-";
 
-/// the files a restore skipped, each with why, from what restic wrote to its standard error
-fn skipped(stderr: &str) -> Vec<String> {
-    stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("ignoring error for "))
-        .map(String::from)
-        .collect()
+/// the file a restore skipped, with why, of a line of its standard error
+fn skipped_file(line: &str) -> Option<&str> {
+    line.strip_prefix("ignoring error for ")
 }
 
 /// how many of the last, daily, weekly, monthly and yearly snapshots of a backup plan a run keeps;
@@ -376,20 +534,24 @@ impl Restic<'_> {
         if options.is_empty() {
             return Ok(0);
         }
-        let output = run(self
-            .command()
-            .args(["forget", "--json", "--group-by", "", "--tag"])
-            .arg(plan.tag())
-            .args(options))?;
-        if !output.status.success() {
-            return Err(error_of(&self.said(&output.stderr)));
-        }
+        let succeeded = |command: &mut Command| {
+            self.unlocked(|| {
+                let output = run(command)?;
+                match output.status.success() {
+                    true => Ok(output),
+                    false => Err(error_of(&self.said(&output.stderr))),
+                }
+            })
+        };
+        let output = succeeded(
+            self.command()
+                .args(["forget", "--json", "--group-by", "", "--tag"])
+                .arg(plan.tag())
+                .args(&options),
+        )?;
         let removed = removed(&self.said(&output.stdout));
         if removed > 0 {
-            let output = run(self.command().arg("prune"))?;
-            if !output.status.success() {
-                return Err(error_of(&self.said(&output.stderr)));
-            }
+            succeeded(self.command().arg("prune"))?;
         }
         Ok(removed)
     }
@@ -483,15 +645,72 @@ pub(crate) fn error_of(stderr: &str) -> RunError {
         return RunError::WrongPassword;
     }
     if let Some(by) = stderr.lines().find_map(locked_by) {
-        return RunError::Locked { by };
+        let age = stderr.lines().find_map(lock_age);
+        return RunError::Locked { by, age };
     }
+    // a crash of restic ends with the stack trace of go, whose last line is a file of its runtime:
+    // the reason is before it, else the line of the panic (DA-87)
+    let (before, trace) = match stderr.lines().position(starts_trace) {
+        Some(at) => (
+            stderr.lines().take(at).collect::<Vec<_>>(),
+            stderr.lines().nth(at),
+        ),
+        None => (stderr.lines().collect(), None),
+    };
     // a hint may follow the reason
-    let lines = || stderr.lines().rev().map(str::trim);
+    let lines = || before.iter().rev().map(|line| line.trim());
     let reason = lines()
         .find(|line| line.starts_with("Fatal: ") || line.starts_with("unable to "))
         .or_else(|| lines().find(|line| !line.is_empty()))
+        .or(trace.map(str::trim))
         .unwrap_or("restic failed");
     failed(reason.trim_start_matches("Fatal: "))
+}
+
+/// whether the line starts the report of a crash of go: `panic: …`, `fatal error: …` or the
+/// first goroutine
+fn starts_trace(line: &str) -> bool {
+    line.starts_with("panic: ")
+        || line.starts_with("fatal error: ")
+        || (line.starts_with("goroutine ") && line.trim_end().ends_with(':'))
+}
+
+/// the age of a lock from which on nobody uses it: restic renews a lock in use every 5 minutes, the
+/// rest is room for clocks that differ between computers
+pub(crate) const LEFT_LOCK_AGE: Duration = Duration::from_secs(15 * 60);
+
+/// since when the lock restic could not get was made or renewed, from the line that says so:
+/// `lock was created at 2026-11-30 13:01:00 (1h2m3.5s ago)`, a duration as go writes it
+fn lock_age(line: &str) -> Option<Duration> {
+    let rest = line.trim().strip_prefix("lock was created at ")?;
+    let duration = rest.rsplit_once('(')?.1.strip_suffix(" ago)")?;
+    go_duration(duration)
+}
+
+/// a duration as go writes it, e.g. `1h2m3.048590414s`, `490ms` or `0s`
+pub(crate) fn go_duration(text: &str) -> Option<Duration> {
+    let mut total = 0f64;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let number_end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.'))?;
+        let number: f64 = rest[..number_end].parse().ok()?;
+        rest = &rest[number_end..];
+        let unit_end = rest
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(rest.len());
+        let seconds = match &rest[..unit_end] {
+            "h" => 3600.0,
+            "m" => 60.0,
+            "s" => 1.0,
+            "ms" => 1e-3,
+            "us" | "µs" => 1e-6,
+            "ns" => 1e-9,
+            _ => return None,
+        };
+        total += number * seconds;
+        rest = &rest[unit_end..];
+    }
+    Some(Duration::from_secs_f64(total))
 }
 
 /// the process that has the lock restic could not get, `PID 7 on laptop`, from the line that says
@@ -679,6 +898,82 @@ mod tests {
     }
 
     #[test]
+    fn restic_gets_no_variable_of_restic_of_the_user_but_those_that_tune_it() {
+        let names = [
+            "RESTIC_HOST",
+            "RESTIC_PASSWORD_FILE",
+            "RESTIC_REPOSITORY_FILE",
+            "RESTIC_PASSWORD_COMMAND",
+            "RESTIC_REST_USERNAME",
+            "restic_cacert",
+            "RESTIC_CACHE_DIR",
+            "RESTIC_COMPRESSION",
+            "RESTIC_PACK_SIZE",
+            "RESTIC_READ_CONCURRENCY",
+            "HOME",
+            "HTTPS_PROXY",
+        ];
+        let removed = removed_variables(names.iter().map(std::ffi::OsString::from));
+        assert_eq!(
+            removed,
+            [
+                "RESTIC_HOST",
+                "RESTIC_PASSWORD_FILE",
+                "RESTIC_REPOSITORY_FILE",
+                "RESTIC_PASSWORD_COMMAND",
+                "RESTIC_REST_USERNAME",
+                "restic_cacert",
+            ]
+        );
+    }
+
+    #[test]
+    fn restic_tells_its_progress_a_few_times_a_second() {
+        let restic = Restic {
+            program: Path::new("restic"),
+            repository: "rest:https://7:t@api.example.org/restic/7/",
+            password: "t",
+        };
+        let command = restic.command();
+        let fps = command
+            .get_envs()
+            .find(|(name, _)| *name == "RESTIC_PROGRESS_FPS")
+            .and_then(|(_, value)| value);
+        assert_eq!(fps, Some(std::ffi::OsStr::new(PROGRESS_FPS)));
+    }
+
+    // the relative path is built for unix, a path of windows has a drive of its own
+    #[cfg(unix)]
+    #[test]
+    fn restic_is_found_in_an_absolute_directory_of_the_path_only() {
+        let name = "restic";
+        let dir = std::env::temp_dir().join(format!("sakbackup-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join(name);
+        std::fs::write(&program, "").unwrap();
+        // the same directory, relative to the current one
+        let current = std::env::current_dir().unwrap();
+        let up = current.components().count() - 1;
+        let relative: PathBuf =
+            std::iter::repeat_n(std::path::Component::ParentDir.as_os_str(), up)
+                .chain(dir.components().skip(1).map(|part| part.as_os_str()))
+                .collect();
+        assert!(relative.is_relative() && current.join(&relative).join(name).is_file());
+
+        let found = find_program(Some(std::env::join_paths([&dir]).unwrap()));
+        let relative_found = find_program(Some(std::env::join_paths([&relative]).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(program));
+        // at most the one of a package
+        assert!(
+            relative_found
+                .as_deref()
+                .is_none_or(|found| found.is_absolute() && !found.starts_with(&dir)),
+            "{relative_found:?}"
+        );
+    }
+
+    #[test]
     fn restic_has_no_window_and_still_its_group_on_windows() {
         for (own_group, console, flags) in [
             (false, false, 0x0800_0000),
@@ -760,7 +1055,7 @@ exit 1
             format!(
                 "restore {:?}",
                 restic
-                    .restore("f7dfa4f1", None, &[], &work, &uncancelled)
+                    .restore("f7dfa4f1", None, &[], &work, &uncancelled_taking)
                     .unwrap_err()
             ),
             format!(
@@ -812,13 +1107,14 @@ exit 1
         let stderr = "restoring <Snapshot 47159aa1 of [/home/anna/x] by anna@h> to /\n\
             ignoring error for /home/anna/x/.git/objects/ab/cd: open /home/anna/x/.git/objects/ab/cd: permission denied\n\
             Summary: Restored 10 files/dirs (4 B) in 0:00\nFatal: There were 1 errors\n";
+        let skipped: Vec<&str> = stderr.lines().filter_map(skipped_file).collect();
         assert_eq!(
-            skipped(stderr),
+            skipped,
             [
                 "/home/anna/x/.git/objects/ab/cd: open /home/anna/x/.git/objects/ab/cd: permission denied"
             ]
         );
-        assert!(skipped("Fatal: wrong password").is_empty());
+        assert_eq!(skipped_file("Fatal: wrong password"), None);
     }
 
     #[test]
@@ -834,6 +1130,29 @@ exit 1
             3
         );
         assert_eq!(removed("not json"), 0);
+    }
+
+    #[test]
+    fn the_age_of_a_lock_is_read_as_go_writes_it() {
+        let line = |age: &str| format!("lock was created at 2026-11-30 13:01:00 ({age} ago)");
+        for (age, seconds) in [
+            ("490ms", 0.49),
+            ("3.048590414s", 3.048590414),
+            ("2m3.5s", 123.5),
+            ("1h2m0s", 3720.0),
+            ("0s", 0.0),
+        ] {
+            let read = lock_age(&line(age)).unwrap();
+            assert!(
+                (read.as_secs_f64() - seconds).abs() < 1e-6,
+                "{age}: {read:?}"
+            );
+        }
+        assert_eq!(lock_age("lock was created at 2026-11-30 13:01:00"), None);
+        assert_eq!(lock_age(&line("soon")), None);
+        assert_eq!(lock_age("storage ID c00e5e35"), None);
+        assert!(lock_age(&line("15m0s")).unwrap() >= LEFT_LOCK_AGE);
+        assert!(lock_age(&line("14m59s")).unwrap() < LEFT_LOCK_AGE);
     }
 
     #[test]
@@ -872,6 +1191,7 @@ exit 1
         };
         let expected = RunError::Locked {
             by: "PID 201080 on fry".to_string(),
+            age: Some(Duration::from_nanos(3_048_590_414)),
         };
         for stderr in [
             locked(""),
@@ -906,6 +1226,20 @@ exit 1
             // none of them: the last line
             ("one\n  two  \n\n", "two"),
             ("\n", "restic failed"),
+            // a crash: the error before the stack trace, not its last line (DA-87)
+            (
+                "failed to load snapshot 1a2b3c4d: ciphertext verification failed\npanic: runtime error: invalid memory address or nil pointer dereference\n[signal SIGSEGV: segmentation violation]\n\ngoroutine 1 [running]:\nmain.runRestore()\n\t/restic/cmd/restic/cmd_restore.go:180 +0x1d\nruntime.goexit()\n\truntime/asm_amd64.s:1695 +0x1\n",
+                "failed to load snapshot 1a2b3c4d: ciphertext verification failed",
+            ),
+            // a crash with nothing before it: the panic
+            (
+                "panic: runtime error: index out of range [3] with length 3\n\ngoroutine 7 [running]:\nruntime.goexit()\n\truntime/asm_amd64.s:1695 +0x1\n",
+                "panic: runtime error: index out of range [3] with length 3",
+            ),
+            (
+                "Fatal: unable to load index: broken\nfatal error: concurrent map writes\n\ngoroutine 9 [running]:\n\truntime/asm_amd64.s:1695\n",
+                "unable to load index: broken",
+            ),
         ] {
             assert_eq!(
                 error_of(stderr),

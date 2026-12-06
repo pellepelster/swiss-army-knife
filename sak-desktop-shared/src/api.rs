@@ -63,9 +63,11 @@ pub async fn call(
             },
         });
     }
-    let text = response.text().await.map_err(failed)?;
+    let body = crate::body::bytes(response, crate::body::API_JSON)
+        .await
+        .map_err(failed)?;
     if !status.is_success() {
-        let errors = serde_json::from_str::<ApiErrorResponse>(&text)
+        let errors = serde_json::from_slice::<ApiErrorResponse>(&body)
             .map(|answer| answer.errors)
             .unwrap_or_default();
         return Err(ApiError::Refused {
@@ -73,19 +75,24 @@ pub async fn call(
             errors,
         });
     }
-    if text.is_empty() {
+    if body.is_empty() {
         return Ok(Value::Null);
     }
-    serde_json::from_str(&text).map_err(|error| ApiError::Failed {
+    serde_json::from_slice(&body).map_err(|error| ApiError::Failed {
         message: error.to_string(),
     })
 }
 
-/// every item of a list of the api (API-2), page by page
+/// the most pages `all` asks for, 10 000 items: a user has some repositories and backup plans, a
+/// few for each computer, and a list of the api has no more than such things. A server that
+/// answers page after page beyond it gets an error, not a loop without end (SEC-61)
+const MAX_PAGES: usize = 100;
+
+/// every item of a list of the api (API-2), page by page, at most `MAX_PAGES`
 pub async fn all(sessions: &SessionManager, path: &str) -> Result<Vec<Value>, ApiError> {
     const LIMIT: u64 = 100;
     let mut items = Vec::new();
-    loop {
+    for _ in 0..MAX_PAGES {
         let separator = if path.contains('?') { '&' } else { '?' };
         let page = call(
             sessions,
@@ -102,13 +109,16 @@ pub async fn all(sessions: &SessionManager, path: &str) -> Result<Vec<Value>, Ap
             return Ok(items);
         }
     }
+    Err(ApiError::Failed {
+        message: t!("common.body.too_many_items", max = MAX_PAGES as u64 * LIMIT).to_string(),
+    })
 }
 
 /// with its causes, so the user reads why the request failed (no name, no certificate, refused);
-/// without the url, it names only the address the user typed anyway
-fn failed(error: reqwest::Error) -> ApiError {
+/// without the url, it names only the address the user typed anyway. Or the body was too large
+fn failed(error: impl Into<crate::body::BodyError>) -> ApiError {
     ApiError::Failed {
-        message: crate::errors::with_causes(&error.without_url()),
+        message: error.into().to_string(),
     }
 }
 
@@ -397,6 +407,48 @@ mod tests {
                 serde_json::json!(2),
                 serde_json::json!(3)
             ]
+        );
+    }
+
+    /// a server that answers each page with an item and a total it never reaches
+    #[tokio::test(flavor = "multi_thread")]
+    async fn all_asks_for_no_more_than_the_most_pages() {
+        let (sessions, server) = signed_in().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/examples"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [1], "pagination": { "offset": 0, "limit": 100, "total": u64::MAX }
+            })))
+            .mount(&server)
+            .await;
+        assert_eq!(
+            all(&sessions, "examples").await,
+            Err(ApiError::Failed {
+                message: "The list has more than 10000 items. The app reads no more than that."
+                    .to_string()
+            })
+        );
+        let sent = server.received_requests().await.unwrap();
+        let pages = sent.iter().filter(|r| r.url.path() == "/api/v1/examples");
+        assert_eq!(pages.count(), MAX_PAGES);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_answer_larger_than_the_limit_fails() {
+        let (sessions, server) = signed_in().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/examples"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_bytes(vec![b' '; crate::body::API_JSON + 1]),
+            )
+            .mount(&server)
+            .await;
+        assert_eq!(
+            call(&sessions, reqwest::Method::GET, "examples", None).await,
+            Err(ApiError::Failed {
+                message: "The answer is larger than 16384 KiB. The app reads no more than that."
+                    .to_string()
+            })
         );
     }
 }

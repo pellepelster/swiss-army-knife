@@ -5,7 +5,7 @@
 use super::errors::{self, RunResponse};
 use crate::core::passwords::{DeletedRepository, Given, KeptState, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
-use crate::core::run::RunEvent;
+use crate::core::run::{RunEvent, SkippedLimit};
 use crate::core::runs::{self, Runs};
 use crate::core::snapshots::Snapshots;
 use crate::core::{api, passwords, presets, restore, run, snapshots};
@@ -19,9 +19,28 @@ use tauri::State;
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
 
+/// this computer as the page needs it (BACKUP-5): its host name, its machine ID, by which a plan is
+/// one of it, and the host restic gives its snapshots; neither of the two when the ID can not be read
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThisComputer {
+    host: String,
+    machine: Option<String>,
+    restic_host: Option<String>,
+}
+
 #[tauri::command]
-pub fn host() -> String {
-    api::host()
+pub fn this_computer() -> ThisComputer {
+    let host = api::host();
+    let machine = crate::core::machine::machine().ok();
+    let restic_host = machine
+        .as_deref()
+        .map(|machine| crate::core::machine::restic_host(&host, machine));
+    ThisComputer {
+        host,
+        machine,
+        restic_host,
+    }
 }
 
 #[tauri::command]
@@ -158,15 +177,22 @@ pub async fn run_backup(
         typed: password,
         remember,
     };
-    // the progress in the icon of the tray too, which shows no run again however it ends
+    // the progress in the icon of the tray too, which shows no run again however it ends. Not every
+    // path that was skipped (BK-14)
+    let limit = SkippedLimit::default();
     let summary = run::back_up(&sessions, &runs, &passwords, id, given, init, {
-        let app = app.clone();
+        let (app, limit, on_event) = (app.clone(), limit.clone(), on_event.clone());
         move |event| {
             super::tray::progress(&app, &event);
-            let _ = on_event.send(event);
+            if let Some(event) = limit.pass(event) {
+                let _ = on_event.send(event);
+            }
         }
     })
     .await;
+    if let Some(rest) = limit.rest() {
+        let _ = on_event.send(rest);
+    }
     super::tray::idle(&app);
     Ok(summary?.into())
 }
@@ -206,10 +232,54 @@ pub fn add_exclude_preset(excludes: String, id: String) -> String {
     }
 }
 
-/// the excludes of a file the user picked (core/excludes.rs)
+/// the excludes of a file the user picked (core/excludes.rs): an absolute path of a regular file,
+/// as the dialog of `pick_paths` gives it, of at most the size a plan takes (SEC-61). A fifo would
+/// block the read, a device has no end: the page gets no other file than one a user could pick
 #[tauri::command]
 pub fn read_excludes(path: PathBuf) -> Result<String, ErrorResponse> {
+    // one that is not there is not read either, `read_file` says why
+    let regular = path.is_absolute()
+        && std::fs::metadata(&path).map_or(true, |metadata| metadata.file_type().is_file());
+    if !regular {
+        return Err(ErrorResponse::failed(
+            rust_i18n::t!("common.excludes.file_not_text").to_string(),
+        ));
+    }
     crate::core::excludes::read_file(&path).map_err(ErrorResponse::failed)
+}
+
+#[cfg(test)]
+mod read_excludes_tests {
+    use super::read_excludes;
+    use std::path::PathBuf;
+
+    #[test]
+    fn only_an_absolute_path_of_a_regular_file_is_read() {
+        let dir = std::env::temp_dir().join(format!("sakbackup-excludes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("excludes.txt");
+        std::fs::write(&file, "node_modules\n").unwrap();
+        assert_eq!(read_excludes(file.clone()).unwrap(), "node_modules\n");
+        let not_text = rust_i18n::t!("common.excludes.file_not_text").to_string();
+        assert_eq!(read_excludes(dir.clone()).unwrap_err().text(), not_text);
+        assert_eq!(
+            read_excludes(PathBuf::from("excludes.txt"))
+                .unwrap_err()
+                .text(),
+            not_text
+        );
+        #[cfg(unix)]
+        {
+            // a device without an end, never read
+            assert_eq!(
+                read_excludes(PathBuf::from("/dev/zero"))
+                    .unwrap_err()
+                    .text(),
+                not_text
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 /// starts sakbackup again, the binary it was started from, which an update replaced
@@ -223,10 +293,13 @@ pub fn restart(app: tauri::AppHandle, runs: State<'_, Runs>) -> Result<(), Error
     app.restart()
 }
 
-/// how a restore ended: the files restic could not write, each with why; it restored the others
+/// how a restore ended: the files restic could not write, each with why, the first
+/// `Skipped::SHOWN` of them and how many more (BK-14); it restored the others
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RestoreSummary {
     pub skipped: Vec<String>,
+    pub skipped_more: usize,
 }
 
 /// restores the plan below `target`, an absolute folder; none puts the files back where they were
@@ -252,7 +325,10 @@ pub async fn restore_backup(
     };
     let restored = restore::restore(&sessions, &runs, &passwords, id, target, given)
         .await
-        .map(|skipped| RestoreSummary { skipped });
+        .map(|skipped| RestoreSummary {
+            skipped: skipped.first,
+            skipped_more: skipped.more,
+        });
     super::tray::idle(&app);
     Ok(restored?)
 }

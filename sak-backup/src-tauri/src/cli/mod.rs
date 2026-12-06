@@ -11,6 +11,9 @@ mod messages;
 mod progress;
 mod signals;
 
+#[cfg(unix)]
+pub(crate) use signals::ignored;
+
 use crate::core::api::{self, PLANS, REPOSITORIES, host};
 use crate::core::passwords::{Given, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
@@ -139,9 +142,12 @@ async fn instance(command: InstanceCommand) -> Result<(), Failure> {
         InstanceCommand::Snapshot(SnapshotCommand::Delete { id, repo }) => {
             delete_snapshot(&sessions, &passwords, id, repo).await
         }
-        InstanceCommand::Restore { plan, target } => {
-            restore_plan(&sessions, &passwords, plan, target).await
-        }
+        // clap takes either of them, never both: without a target the paths go where they were
+        InstanceCommand::Restore {
+            plan,
+            target,
+            in_place: _,
+        } => restore_plan(&sessions, &passwords, plan, target).await,
     }
 }
 
@@ -240,6 +246,8 @@ async fn create_plan(
         name,
         repository_id: id(&repository)?,
         host: host.clone(),
+        // plans::create puts in the one of this computer
+        machine: String::new(),
         paths,
         keeps: keep.keeps().unwrap_or(Keeps::NEW_PLAN),
         excludes: excludes.excludes()?.unwrap_or_default(),
@@ -328,6 +336,8 @@ async fn list_plans(sessions: &SessionManager) -> Result<(), Failure> {
     let plans = api::plans(sessions)
         .await
         .map_err(|error| api_message(&error))?;
+    let machine = crate::core::machine::machine().ok();
+    let this_host = host();
     for plan in plans {
         let paths: Vec<String> = plan["paths"]
             .as_array()
@@ -335,12 +345,14 @@ async fn list_plans(sessions: &SessionManager) -> Result<(), Failure> {
             .flatten()
             .map(text)
             .collect();
-        say!(
-            "{}\t{}\t{}",
-            text(&plan["name"]),
-            text(&plan["host"]),
-            paths.join(" ")
-        );
+        let host = text(&plan["host"]);
+        // a plan of another computer of the host name of this one says so (BK-12)
+        let own = machine.is_some() && plan["machine"].as_str() == machine.as_deref();
+        let computer = match !own && host == this_host {
+            true => t!("common.other_computer_same_name", host = host).to_string(),
+            false => host,
+        };
+        say!("{}\t{}\t{}", text(&plan["name"]), computer, paths.join(" "));
     }
     Ok(())
 }
@@ -374,6 +386,8 @@ async fn run_plan(
                     tell!("{}", t!("common.run.skipped", message = message))
                 }
                 progress @ RunEvent::Progress { .. } => line.show(&progress),
+                // the command line says each path (`SkippedLimit` is the window's)
+                RunEvent::SkippedMore { .. } => {}
             }
         })
     })
@@ -462,6 +476,12 @@ async fn restore_plan(
     target: Option<PathBuf>,
 ) -> Result<(), Failure> {
     let id = id_of(sessions, PLANS, &plan, "cli.unknown_plan").await?;
+    // restic takes a relative target below its own folder of the moment: below the current one,
+    // as the paths of `plan create` (DA-87)
+    let target = target
+        .map(|target| std::path::absolute(&target).map(|target| normalized(&target)))
+        .transpose()
+        .map_err(|error| error.to_string())?;
     let shown = match &target {
         Some(target) => target.display().to_string(),
         None => "/".to_string(),
@@ -472,12 +492,15 @@ async fn restore_plan(
         restore::restore(sessions, &runs, passwords, id, target.clone(), given)
     })
     .await?;
-    // the others are restored, the command still fails
-    for file in &skipped {
+    // the others are restored, the command still fails; the first ones only (BK-14)
+    for file in &skipped.first {
         tell!("{}", t!("common.run.skipped", message = file));
     }
+    if skipped.more > 0 {
+        tell!("{}", t!("cli.skipped_more", count = skipped.more));
+    }
     if !skipped.is_empty() {
-        let count = skipped.len();
+        let count = skipped.count();
         let said = match in_place {
             true => t!("cli.restored_in_place_partly", plan = plan, count = count),
             false => t!(
@@ -733,6 +756,7 @@ mod tests {
         });
         let other = message(&RunError::OtherComputer {
             host: "pc\u{1b}[1A".to_string(),
+            same_name: false,
         });
         for line in [shown(&refused), shown(&other)] {
             assert!(!line.contains('\u{1b}'), "{line:?}");

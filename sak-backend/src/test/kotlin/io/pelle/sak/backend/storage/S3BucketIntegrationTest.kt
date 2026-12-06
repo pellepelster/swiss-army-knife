@@ -63,8 +63,11 @@ class S3BucketIntegrationTest {
             store.save(repository, ResticFile.config, "the config".byteInputStream()) shouldBe ResticFileSaveResult.Saved
             store.save(repository, file("keys", small), small.inputStream()) shouldBe ResticFileSaveResult.Saved
             store.save(repository, file("data", large), large.inputStream()) shouldBe ResticFileSaveResult.Saved
-            // never replaced, and a damaged upload leaves nothing
-            store.save(repository, file("keys", small), small.inputStream()) shouldBe ResticFileSaveResult.Exists
+            // a config is never replaced, a repeat of a file is not written again (BK-20), and a damaged
+            // upload leaves nothing
+            store.save(repository, ResticFile.config, "another config".byteInputStream()) shouldBe ResticFileSaveResult.Exists
+            store.save(repository, file("keys", small), small.inputStream()) shouldBe ResticFileSaveResult.Repeated
+            store.save(repository, file("data", large), large.inputStream()) shouldBe ResticFileSaveResult.Repeated
             store.save(repository, file("data", small), large.inputStream()) shouldBe ResticFileSaveResult.Damaged
             store.size(repository, file("data", small)) shouldBe null
 

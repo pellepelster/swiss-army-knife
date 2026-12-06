@@ -2,6 +2,7 @@ package io.pelle.sak.core.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -132,11 +133,45 @@ fun RemoteImage(
     load: suspend () -> ByteArray?,
 ) {
     val bitmap by produceState<ImageBitmap?>(null, key) {
-        value = load()?.let { bytes -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() } }
+        value = load()?.let { bytes -> withContext(Dispatchers.Default) { decodeBounded(bytes)?.asImageBitmap() } }
     }
     Box(modifier.background(background), contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it, contentDescription = null, contentScale = scale, modifier = imageModifier) }
     }
+}
+
+// the longest side of a fetched image decoded: what the storage takes (FileService.MAX_IMAGE_SIZE), so a
+// stored photo is shown whole in the PhotoViewer
+private const val MAX_DECODED_SIZE = 2048
+
+// the image decoded at most MAX_DECODED_SIZE (and a power of two less) on its longer side, null when it can
+// not be decoded or the memory is too small for it. The size the image tells is read first: a gif whose
+// logical screen is far larger than its first frame, or any image the storage should not have taken, never
+// is decoded whole (SEC-51)
+private fun decodeBounded(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_DECODED_SIZE) }
+    return try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+}
+
+// the smallest power of two that divides width and height (rounded up) to at most max; 1 for a size that
+// is not known
+internal fun sampleSize(
+    width: Int,
+    height: Int,
+    max: Int,
+): Int {
+    val longer = maxOf(width, height).toLong()
+    if (longer <= 0 || max <= 0) return 1
+    var sample = 1L
+    while ((longer + sample - 1) / sample > max) sample *= 2
+    return sample.toInt()
 }
 
 // a photo in full over the screen; a tap or back closes it

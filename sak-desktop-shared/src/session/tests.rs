@@ -21,7 +21,8 @@ fn browse(url: &str) -> String {
     };
     write!(
         stream,
-        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        url.port().unwrap()
     )
     .unwrap();
     let mut answer = String::new();
@@ -828,7 +829,8 @@ async fn a_cancelled_sign_in_takes_only_its_own_token_away_and_says_when_it_stay
 
     /// a keychain where something happens once the token was read back, so it is kept, and before
     /// the sign-in sees its cancel
-    struct Between(Keys, Mutex<Option<fn(&Keys, &str)>>);
+    type Happens = Mutex<Option<fn(&Keys, &str)>>;
+    struct Between(Keys, Happens);
     impl SecretPlace for Between {
         fn read(&self, account: &str) -> Result<Option<Zeroizing<String>>, String> {
             let read = self.0.read(account);

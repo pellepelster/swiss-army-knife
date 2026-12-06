@@ -184,6 +184,8 @@ for ui in sak-admin-cli/ui sak-backup/ui; do
   mkdir "$ui/theme/images"
   cp -r sak-desktop-shared/ui "$ui/shared"
 done
+# sakadmin does not sign in (DA-95)
+rm sak-admin-cli/ui/shared/login.js sak-admin-cli/ui/shared/login.css
 # each app its own icon.svg; the logos of the providers are sakadmin's only
 cp -r sak-theme/images/sakadmin/. sak-admin-cli/ui/theme/images/
 cp sak-theme/images/web/icons/backups.svg sak-backup/ui/theme/images/icon.svg
@@ -596,7 +598,9 @@ echo "tagged $version, the workflow builds and releases it"
 # the image IMAGE as buildx pushed it (its --metadata-file METADATA) signed with cosign, keyless:
 # a short-lived certificate of sigstore for the workflow run (its id token, permission
 # id-token: write), the signature next to the digest in the registry. Verified for the identity
-# sakadmin checks before it pulls the image, against the trusted root sakadmin embeds. Outside of the
+# sakadmin checks before it pulls the image, against the trusted root sakadmin embeds. The annotation
+# image=IMAGE (ghcr.io/<owner>/<name>, no tag) names the image in the signed statement, so sakadmin
+# refuses the signed digest of one image under the name of another (SC-7). Outside of the
 # workflow nothing is signed: a push from a machine of a developer has no id token of the workflow
 [tasks."image:sign"]
 description = "Sign a pushed image with cosign, in the workflow only"
@@ -607,8 +611,8 @@ if [ -z "${GITHUB_ACTIONS:-}" ]; then
   exit 0
 fi
 digest=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$METADATA")
-cosign sign --yes "$IMAGE@$digest"
-cosign verify --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/swiss-army-knife.yml@${GITHUB_REF}" \
+cosign sign --yes -a "image=$IMAGE" "$IMAGE@$digest"
+cosign verify -a "image=$IMAGE" --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/swiss-army-knife.yml@${GITHUB_REF}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --trusted-root {{config_root}}/sak-admin-cli/src-tauri/trusted_root.json "$IMAGE@$digest" >/dev/null
 echo "signed $IMAGE@$digest"
@@ -876,10 +880,27 @@ run = """
 set -e
 (cd src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/::(integration|e2e)::/)')
 (cd cloud && cargo nextest run --locked --no-fail-fast -E 'kind(lib)')
-(cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast)
-# all but the commands of the window builds without tauri (DESKTOP-6)
+# the sign-in too, which only sakbackup enables (DA-95)
+(cd ../sak-desktop-shared && cargo nextest run --locked --no-fail-fast --features sign-in)
+# all but the commands of the window builds without tauri (DESKTOP-6), with and without the sign-in
 (cd ../sak-desktop-shared && cargo check --locked --all-targets --no-default-features)
+(cd ../sak-desktop-shared && cargo check --locked --all-targets --no-default-features --features sign-in)
 (cd ../sak-backup/src-tauri && cargo nextest run --locked --no-fail-fast -E 'not test(/(^|::)integration::/)')
+"""
+
+# the desktop crates as rustfmt and clippy want them, each warning of clippy an error (DA-103): each
+# crate on its own, as an app builds it, the shared one also with the sign-in that only sakbackup has
+[tasks."desktop:lint"]
+description = "Check the format and the lints of the desktop crates"
+depends = ["desktop:ui"]
+dir = "{{config_root}}"
+run = """
+set -e
+cargo fmt --all --check
+for crate in sak-admin-cli/cloud sak-admin-cli/src-tauri sak-backup/src-tauri sak-desktop-shared; do
+  (cd "$crate" && cargo clippy --locked --all-targets -- -D warnings)
+done
+(cd sak-desktop-shared && cargo clippy --locked --all-targets --features sign-in -- -D warnings)
 """
 
 # linux only, with dbus-run-session and gnome-keyring-daemon: the entries of the desktop apps in a
@@ -890,7 +911,7 @@ description = "Test the keychain entries in an isolated keychain"
 dir = "{{config_root}}/sak-desktop-shared"
 run = '''
 set -e
-program="$(cargo test --locked --lib --no-run --message-format=json | grep -o '"executable":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
+program="$(cargo test --locked --lib --no-run --features sign-in --message-format=json | grep -o '"executable":"[^"]*"' | tail -n 1 | cut -d '"' -f 4)"
 [ -x "$program" ] || { echo "no program of the tests" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

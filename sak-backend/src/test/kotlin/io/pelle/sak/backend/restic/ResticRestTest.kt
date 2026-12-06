@@ -8,12 +8,15 @@ import io.ktor.server.netty.Netty
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.pelle.sak.core.RateLimiter
+import io.pelle.sak.model.ResourceId
 import io.pelle.sak.model.SakDatabase
+import io.pelle.sak.storage.LocalBlobStore
 import io.pelle.sak.storage.WriteGuard
 import io.pelle.sak.storage.FilesystemLocalStorage
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -24,6 +27,10 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.Base64
 import java.util.HexFormat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 private const val ANNA = "anna@example.org"
 
@@ -43,10 +50,30 @@ class ResticRestTest {
     // how many more looks at the free bytes find room, then the volume is full
     private var roomFor = Long.MAX_VALUE
 
+    // runs before each upload is taken, e.g. to hold two uploads there until both came
+    private var beforeStage: () -> Unit = {}
+
     private val store by lazy {
+        val volume =
+            BlobResticFileStorage(
+                LocalBlobStore(
+                    FilesystemLocalStorage(resticDir),
+                    WriteGuard({ if (roomFor-- > 0) Long.MAX_VALUE else 0L }, minFreeBytes = 1, maxBytes = 1024, checkEvery = 100),
+                ),
+            )
         ResticStore(
-            FilesystemLocalStorage(resticDir),
-            WriteGuard({ if (roomFor-- > 0) Long.MAX_VALUE else 0L }, minFreeBytes = 1, maxBytes = 1024, checkEvery = 100),
+            object : ResticFileStorage by volume {
+                override fun stage(
+                    repository: ResourceId,
+                    file: ResticFile,
+                    content: InputStream,
+                    sha256: String?,
+                    maxBytes: Long,
+                ): ResticStagedFile? {
+                    beforeStage()
+                    return volume.stage(repository, file, content, sha256, maxBytes)
+                }
+            },
         )
     }
 
@@ -106,8 +133,8 @@ class ResticRestTest {
             val path = "/restic/$id/data/$name"
             send("POST", "/restic/$id/?create=true", login).statusCode() shouldBe 200
             send("POST", path, login, content).statusCode() shouldBe 200
-            // never twice
-            send("POST", path, login, content).statusCode() shouldBe 403
+            // sent again when the answer was lost: the same content, nothing is written (BK-20)
+            send("POST", path, login, content).statusCode() shouldBe 200
             send("HEAD", path, login).headers().firstValue("Content-Length").get() shouldBe "${content.size}"
             send("GET", path, login).body() shouldBe "packed and encrypted"
             send("GET", path, login, headers = mapOf("Range" to "bytes=7-9")).let {
@@ -286,6 +313,56 @@ class ResticRestTest {
             send("POST", "/restic/$id/config", login, "first".toByteArray()).statusCode() shouldBe 200
             send("POST", "/restic/$id/config", login, "second".toByteArray()).statusCode() shouldBe 403
             send("GET", "/restic/$id/config", login).body() shouldBe "first"
+        }
+
+    @Test
+    fun `two configs at once leave one, the second is refused`() =
+        restTest { id, token ->
+            val login = "$id" to token
+            // both uploads are past the first look for a config before either is taken
+            val barrier = CyclicBarrier(2)
+            beforeStage = { barrier.await(10, TimeUnit.SECONDS) }
+            val start = CountDownLatch(1)
+            val configs = listOf("first", "second")
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val answers =
+                    configs
+                        .map { config ->
+                            pool.submit<Int> {
+                                start.await()
+                                send("POST", "/restic/$id/config", login, config.toByteArray()).statusCode()
+                            }
+                        }.also { start.countDown() }
+                        .map { it.get(30, TimeUnit.SECONDS) }
+                answers.sorted() shouldBe listOf(200, 403)
+                send("GET", "/restic/$id/config", login).body() shouldBe configs[answers.indexOf(200)]
+            } finally {
+                pool.shutdownNow()
+            }
+            // nothing staged is left
+            files() shouldBe listOf("${service.authorize(id, token)}/config")
+        }
+
+    @Test
+    fun `a file named by its hash sent again is answered 200 and stays, one of another size there is not replaced (BK-20)`() =
+        restTest { id, token ->
+            val login = "$id" to token
+            val rid = service.authorize(id, token)!!
+            val content = "packed and encrypted".toByteArray()
+            val path = "/restic/$id/data/${sha256(content)}"
+            send("POST", path, login, content).statusCode() shouldBe 200
+            val written = Files.getLastModifiedTime(resticDir.resolve("$rid/data/${sha256(content)}"))
+            send("POST", path, login, content).statusCode() shouldBe 200
+            send("GET", path, login).body() shouldBe "packed and encrypted"
+            Files.getLastModifiedTime(resticDir.resolve("$rid/data/${sha256(content)}")) shouldBe written
+            store.usage(rid) shouldBe content.size
+            // a file the store did not write, of another size than its content
+            val other = "another content".toByteArray()
+            Files.write(resticDir.resolve("$rid/index/${sha256(other)}").also { Files.createDirectories(it.parent) }, "damaged".toByteArray())
+            send("POST", "/restic/$id/index/${sha256(other)}", login, other).statusCode() shouldBe 403
+            send("GET", "/restic/$id/index/${sha256(other)}", login).body() shouldBe "damaged"
+            files().toSet() shouldBe setOf("$rid/data/${sha256(content)}", "$rid/index/${sha256(other)}")
         }
 
     @Test

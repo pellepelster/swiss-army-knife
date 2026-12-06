@@ -3,10 +3,15 @@
 //! (scripts and tests), else the sign-in of the window kept in the keychain for the address used
 //! last (DESKTOP-1), and the texts of what failed
 
+#[cfg(feature = "sign-in")]
 use crate::address::Address;
+#[cfg(feature = "sign-in")]
 use crate::api::ApiError;
+#[cfg(feature = "sign-in")]
 use crate::instances::{FILE_NAME, InstanceStore};
+#[cfg(feature = "sign-in")]
 use crate::secrets::Secrets;
+#[cfg(feature = "sign-in")]
 use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
 use std::path::PathBuf;
 
@@ -40,6 +45,7 @@ pub fn config_dir(identifier: &str) -> PathBuf {
     base.join(identifier)
 }
 
+#[cfg(feature = "sign-in")]
 /// why a command has no session; the app says it in its own words
 #[derive(Debug)]
 pub enum SessionError {
@@ -50,6 +56,7 @@ pub enum SessionError {
     Restore(RestoreError),
 }
 
+#[cfg(feature = "sign-in")]
 /// the session of a command of the app of `identifier`: the address and the token of the two
 /// variables when both are set, else the sign-in the window kept for the address it used last
 pub async fn session(
@@ -83,6 +90,7 @@ pub async fn session(
     }
 }
 
+#[cfg(feature = "sign-in")]
 /// the text of an error of the api: its messages, or what failed; `not_signed_in` says in the words
 /// of the app how to sign in
 pub fn api_message(error: &ApiError, not_signed_in: &str) -> String {
@@ -123,6 +131,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "sign-in")]
     #[test]
     fn an_error_of_the_api_says_its_messages_else_its_status_or_what_failed() {
         assert_eq!(api_message(&ApiError::SignedOut, "sign in"), "sign in");

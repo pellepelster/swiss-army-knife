@@ -59,14 +59,27 @@ pub(crate) async fn send(
     api::call(sessions, method, path, Some(body)).await
 }
 
-/// this computer when `plan`, as the instance answers it, is one of it, else the host name of the
-/// other one: the app changes, deletes and runs only the backup plans of this computer (BACKUP-5)
-pub(crate) fn own_host(plan: &Value) -> Result<String, String> {
-    let host = host();
-    match plan["host"].as_str().unwrap_or_default() {
-        of_plan if of_plan == host => Ok(host),
-        other => Err(other.to_string()),
+/// why a backup plan is none of this computer
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotOwn {
+    /// it belongs to the computer `host`; `same_name`: to another computer of the host name of this
+    /// one (BK-12)
+    Other { host: String, same_name: bool },
+    /// the machine ID of this computer can not be read
+    NoMachine(String),
+}
+
+/// the machine ID of this computer when `plan`, as the instance answers it, is one of it: the app
+/// changes, deletes and runs only the backup plans of this computer (BACKUP-5). A plan made before the
+/// machine IDs has none and is one of no computer
+pub(crate) fn own_machine(plan: &Value) -> Result<String, NotOwn> {
+    let machine = crate::core::machine::machine().map_err(NotOwn::NoMachine)?;
+    if plan["machine"].as_str() == Some(machine.as_str()) {
+        return Ok(machine);
     }
+    let host = plan["host"].as_str().unwrap_or_default().to_string();
+    let same_name = host == self::host();
+    Err(NotOwn::Other { host, same_name })
 }
 
 /// deletes what is at `path`

@@ -73,9 +73,10 @@ is in [SYSTEM.md](architecture/SYSTEM.md).
   with a remote, unencrypted `DOCKER_HOST` it would cross the network. Accepted for now: sakadmin expects the local
   engine. To revisit: refuse a plain tcp engine.
 
-- **The trusted root of sigstore is built into sakadmin.** An update is verified offline against the trusted root of
-  the sakadmin that installs it, so no host but GitHub sees the update. If sigstore replaces its root keys, a sakadmin
-  older than the change can no longer verify a new release and has to be installed again by hand. Accepted: the keys
+- **The trusted root of sigstore is built into the desktop apps.** sakadmin and sakbackup have the trusted root of the
+  crate `sigstore-verify`. An update is verified offline against the trusted root of the app that installs it, so no
+  host but GitHub sees the update. If sigstore replaces its root keys, an app older than the change can no longer
+  verify a new release and has to be installed again by hand; sakadmin can then also no longer verify the images. Accepted: the keys
   of the root change rarely and with notice. To revisit: fetch the trusted root through the TUF repository of
   sigstore.
 

@@ -72,7 +72,10 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -q -y --no-install-recommends $DESKTOP_APT_PACKAGES
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: ${{ matrix.tools }}
+          install: false
+          cache_save_post: true
+      # every tool with the tries of tool:install, java and node too (DA-103)
+      - run: mise run tool:install ${{ matrix.tools }}
       - if: matrix.part != 'admin-cli'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - if: matrix.part != 'admin-cli'
@@ -86,7 +89,7 @@ jobs:
       # to main saves, so a pull request writes no cache a release could read
       - if: matrix.part == 'admin-cli'
         id: rust
-        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
       - if: matrix.part == 'admin-cli'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -97,6 +100,9 @@ jobs:
             target
           key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - run: mise run ${{ matrix.part }}:test:unit
+      # rustfmt and clippy, each warning an error (DA-103)
+      - if: matrix.part == 'admin-cli'
+        run: mise run desktop:lint
       - if: matrix.part == 'admin-cli' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -337,6 +343,9 @@ jobs:
         with:
           path: build/restic/downloads
           key: restic-downloads-${{ matrix.platform }}-${{ runner.arch }}-${{ hashFiles('sak-backup/restic-versions.txt') }}
+      # the shared crate where the apps run; on linux test-unit has it (DA-103)
+      - if: matrix.platform != 'linux'
+        run: cd sak-desktop-shared && mise exec -- cargo nextest run --locked --no-fail-fast --features sign-in
       - run: mise run backup:test:restic
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -352,6 +361,48 @@ jobs:
             ~/.cargo/git/db
             target
           key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+
+  # the tests of the desktop apps that need more than a build (DA-103): the integration tests of
+  # sakadmin (docker) and of sakbackup (restic, the backend of sak-backend:installDist), the windows
+  # of both apps in chromium (sak-e2e e2eWindow) and the keychain of linux in a Secret Service of its
+  # own. The release needs them. After the images: the integration tests pull the latest of main, which
+  # a push to main has signed by then
+  desktop-tests:
+    needs: sak-admin-cli-images
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -q && sudo apt-get install -q -y --no-install-recommends $DESKTOP_APT_PACKAGES restic gnome-keyring dbus
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: false
+          cache_save_post: true
+      # java for gradle (the backend, sak-e2e), node copies sak-theme, nextest runs the tests
+      - run: mise run tool:install rust node java github:nextest-rs/nextest
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # as in test-unit: by the version of rust and the lockfile, saved by a push to main only
+      - id: rust
+        run: echo "version=$(mise exec -- rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-desktop-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - run: mise run admin-cli:test:integration
+      - run: mise run backup:test:window
+      - run: mise run desktop:test:keychain
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-desktop-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
 
   # the android apps (android/): their tests, their release apks and their bundles for google play on
   # every build, so a broken release build shows before a tag. Signed on a tag only: the keystore is a
@@ -448,7 +499,7 @@ jobs:
   # It has no id token: it can not sign what it publishes (SC-4)
   release:
     if: github.ref_type == 'tag'
-    needs: [sak-backend-images, sak-admin-cli-images, desktop-apps, restic, sak-android-apps, docs-build]
+    needs: [sak-backend-images, sak-admin-cli-images, desktop-apps, restic, desktop-tests, sak-android-apps, docs-build]
     runs-on: ubuntu-26.04
     permissions:
       contents: write

@@ -462,6 +462,6 @@ class SakDatabaseTest {
     fun `a new database gets every migration`() {
         SakDatabase.open(file)
 
-        versions() shouldBe (1..16).map { it.toString() to "SQL" }
+        versions() shouldBe (1..17).map { it.toString() to "SQL" }
     }
 }

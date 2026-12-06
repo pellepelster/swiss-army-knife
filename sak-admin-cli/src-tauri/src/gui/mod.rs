@@ -112,7 +112,7 @@ mod window_fixtures;
 #[cfg(test)]
 mod tests {
     // every invoke of the page names a command of the window with its arguments. sakadmin has no
-    // sign-in, so its page does not load shared/login.js
+    // sign-in, its page gets no shared/login.js (desktop:ui, DA-95)
     sak_desktop_shared::command_tests!(
         handler: include_str!("mod.rs"),
         sources: |module| match module {
@@ -125,7 +125,7 @@ mod tests {
             other => panic!("the test knows no source of the module {other}"),
         },
         ui: concat!(env!("CARGO_MANIFEST_DIR"), "/../ui"),
-        unused: ["login.js"],
+        unused: [],
         invokes: 20,
     );
 

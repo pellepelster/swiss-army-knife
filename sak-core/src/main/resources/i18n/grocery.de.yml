@@ -43,7 +43,7 @@ quantity:
     piece: "Stück"
 discover:
   label: "Artikel aus einem Foto hinzufügen (erkannt von KI bei OpenRouter)"
-  reading: "Foto wird gelesen…"
+  reading: "Foto wird erkannt…"
   title: "Artikel auf dem Foto"
   hint: "Korrigiere die Artikel und lass die weg, die du nicht kaufen willst."
   none: "Auf dem Foto wurden keine Artikel erkannt."
@@ -86,7 +86,7 @@ invalid_category_order: "Die Reihenfolge muss jede Kategorie der Liste genau ein
 list_exists: "Eine Liste mit diesem Namen gibt es schon."
 unknown_list: "Diese Liste gibt es nicht, oder du kannst sie nicht sehen."
 not_a_photo: "Dieses Foto gibt es nicht, oder du kannst es nicht sehen."
-too_many_discoveries: "Es wurden zu viele Fotos gelesen, bitte versuche es später erneut."
+too_many_discoveries: "Es wurden zu viele Fotos erkannt, bitte versuche es später erneut."
 discovery_failed: "Die Artikel auf dem Foto konnten nicht erkannt werden, bitte versuche es später erneut."
 settings:
   ai:

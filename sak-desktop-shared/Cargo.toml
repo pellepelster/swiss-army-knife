@@ -10,10 +10,14 @@ publish = false
 default = ["tauri"]
 # what only a window needs: its commands (commands.rs, window.rs) and `ui_text_commands!`. The rest
 # of the crate builds and is tested without it (DESKTOP-6)
-tauri = ["dep:tauri", "dep:tauri-plugin-opener"]
+tauri = ["dep:tauri"]
+# the sign-in through the browser and what needs a session (session, loopback, window, api,
+# instances, address, the keychain of secrets, the session of cli), with the packages of the
+# keychain; only sakbackup signs in (DA-95)
+sign-in = ["dep:tiny_http", "dep:keyring", "dep:secret-service", "dep:tauri-plugin-opener"]
 
 [dependencies]
-# the commands of the window (commands.rs, window.rs), with the browser the sign-in opens
+# the commands of the window (commands.rs, window.rs); the opener is the browser the sign-in opens
 tauri = { version = "2.12.6", features = [], optional = true }
 tauri-plugin-opener = { version = "2.7.2", optional = true }
 # the texts of locales/, generated from `desktop_shared` of i18n/texts.yml; the locale is the one the
@@ -25,7 +29,7 @@ reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # the one request of the browser on the loopback that hands over the connect token
-tiny_http = "0.12.0"
+tiny_http = { version = "0.12.0", optional = true }
 getrandom = "0.4.3"
 base64 = "0.23.1"
 sha2 = "0.11.1"
@@ -46,12 +50,12 @@ sigstore-verify = { version = "0.17.0", default-features = false, features = ["a
 
 # the session tokens in the keychain of the system (secrets.rs): Keychain, Credential Manager
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-keyring = "4.2.0"
+keyring = { version = "4.2.0", optional = true }
 
 # and the Secret Service of linux (secrets/linux.rs), itself: keyring names the attributes of an
 # entry, always `username`
 [target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
+secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

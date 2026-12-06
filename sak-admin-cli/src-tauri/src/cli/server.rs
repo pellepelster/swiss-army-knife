@@ -137,12 +137,21 @@ pub(super) async fn maintenance(
     )
     .await?;
     if json {
-        return print_json(&maintenance_json(&answer));
+        let mut value = maintenance_json(&answer);
+        if let (Some(failed), Some(object)) = (answer.failed(), value.as_object_mut()) {
+            object.insert("failed".to_string(), failed.text(hint_text).into());
+        }
+        print_json(&value)?;
+    } else {
+        for line in answer.lines(name, &hint_text) {
+            log(if line.warn { Level::Warn } else { Level::Info }, line.text);
+        }
     }
-    for line in answer.lines(name, &hint_text) {
-        log(if line.warn { Level::Warn } else { Level::Info }, line.text);
+    // what the update did is told, the command still fails (DA-76)
+    match answer.failed() {
+        Some(failed) => Err(failed.clone()),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// the answer of the server as it is; an update with what followed it below
@@ -156,7 +165,7 @@ fn maintenance_json(answer: &crate::core::maintenance::Answer) -> serde_json::Va
         Answer::Status(status) => json(status),
         Answer::RestartServices(restart) => json(restart),
         Answer::Reboot { reboot, .. } => json(reboot),
-        Answer::Update { update, then } => {
+        Answer::Update { update, then, .. } => {
             let mut value = json(update);
             if let (Some(then), Some(object)) = (then, value.as_object_mut()) {
                 let key = match **then {

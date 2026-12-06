@@ -355,42 +355,34 @@
 }
 
 /* what scrolls on the page of the run is a box, so it does not look like all there is */
-#run-status.run-long,
-.run-skipped {
+#run-status.run-long {
   padding: var(--sak-space-2) var(--sak-space-3);
   border: 1px solid var(--sak-line);
   border-radius: var(--sak-radius);
   background: var(--sak-surface);
 }
 
-/* the paths a run skipped, each with why: muted, the line above them says what went wrong. It takes
-   the height that is left; in a low window a few lines, and the page scrolls */
-.run-skipped {
-  flex: 0 1 auto;
+/* what restic does, as in a terminal, dark in light and dark mode alike: the files it reads, what
+   it skipped in red. It takes all the height that is left; in a low window a few lines, and the
+   page scrolls */
+.run-log {
+  flex: 1 1 auto;
   min-height: 6rem;
   overflow-y: auto;
   margin: 0;
-  padding-left: var(--sak-space-5);
+  padding: var(--sak-space-2) var(--sak-space-3);
+  list-style: none;
+  border-radius: var(--sak-radius);
+  background: var(--sak-terminal);
+  color: var(--sak-terminal-ink);
   user-select: text;
-  color: var(--sak-muted);
   font-family: var(--sak-font-mono);
   font-size: var(--sak-text-sm);
   overflow-wrap: anywhere;
 }
 
-/* one line, cut at its start: right to left with the path kept left to right by a mark in run.js */
-.run-file {
-  margin: 0;
-  overflow: hidden;
-  font-family: var(--sak-font-mono);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-}
-
-.run-skipped:empty {
-  display: none;
+.run-log-skipped {
+  color: var(--sak-danger);
 }
 
 /* the repository of the snapshots in one row: its label, the select and the button that shows them */

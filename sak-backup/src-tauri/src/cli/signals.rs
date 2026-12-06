@@ -87,7 +87,7 @@ fn listen(sender: &Sender<()>) -> bool {
 
 /// whether the program was started to ignore the signal; a handler would undo that
 #[cfg(unix)]
-fn ignored(signal: libc::c_int) -> bool {
+pub(crate) fn ignored(signal: libc::c_int) -> bool {
     // SAFETY: sigaction without a new action only writes the one there is into `action`, for which
     // zeros are a valid value
     unsafe {

@@ -26,6 +26,8 @@ mod codes {
         NO_RESTIC = "app.no_restic" => Show,
         OLD_RESTIC = "app.old_restic" => Show,
         OTHER_COMPUTER = "app.other_computer" => Show,
+        NO_MACHINE = "app.no_machine" => Show,
+        PATH_UNUSABLE = "app.path_unusable" => Show,
         RUNNING = "app.running" => Show,
         RUNNING_ELSEWHERE = "app.running_elsewhere" => Show,
         LOCKED = "app.locked" => Show,
@@ -82,13 +84,16 @@ impl From<RunError> for ErrorResponse {
                 ErrorResponse::new(codes::OLD_RESTIC, texts::old_restic(&version))
             }
             RunError::NoRestic => new(codes::NO_RESTIC, "ui.plans.run_no_restic"),
-            RunError::OtherComputer { host } => ErrorResponse::new(
+            RunError::OtherComputer { host, same_name } => ErrorResponse::new(
                 codes::OTHER_COMPUTER,
-                t!("ui.plans.run_other_computer", host = host),
+                texts::other_computer(&t!("ui.plans.run_other_computer", host = host), same_name),
             ),
+            RunError::NoMachine { error } => {
+                ErrorResponse::new(codes::NO_MACHINE, texts::no_machine(&error))
+            }
             RunError::Running => new(codes::RUNNING, "ui.plans.run_busy"),
             RunError::RunningElsewhere => new(codes::RUNNING_ELSEWHERE, "ui.plans.run_elsewhere"),
-            RunError::Locked { by } => {
+            RunError::Locked { by, .. } => {
                 ErrorResponse::new(codes::LOCKED, t!("common.run.locked", by = by))
             }
             RunError::NoSnapshot => new(codes::NO_SNAPSHOT, "ui.plans.no_snapshot"),
@@ -122,9 +127,17 @@ pub(super) fn plan_not_deleted(error: PlanError) -> ErrorResponse {
 /// `other_computer` is the key of the text for a plan of another computer
 fn plan_error(error: PlanError, other_computer: &str) -> ErrorResponse {
     match error {
-        PlanError::OtherComputer { host } => {
-            ErrorResponse::new(codes::OTHER_COMPUTER, t!(other_computer, host = host))
+        PlanError::OtherComputer { host, same_name } => ErrorResponse::new(
+            codes::OTHER_COMPUTER,
+            texts::other_computer(&t!(other_computer, host = host), same_name),
+        ),
+        PlanError::NoMachine { error } => {
+            ErrorResponse::new(codes::NO_MACHINE, texts::no_machine(&error))
         }
+        PlanError::PathUnusable { path } => ErrorResponse::new(
+            codes::PATH_UNUSABLE,
+            t!("common.path_unusable", path = path),
+        ),
         PlanError::Api(error) => error.into(),
     }
 }
@@ -156,6 +169,7 @@ pub(super) fn window_fixtures() -> serde_json::Value {
     let not_stored = |created, uncertain| run(RunError::PasswordNotStored { created, uncertain });
     let other = || PlanError::OtherComputer {
         host: "annas-server".to_string(),
+        same_name: false,
     };
     let refused = |codes: &[(&str, &str)]| {
         ErrorResponse::from(ApiError::Refused {
@@ -180,7 +194,7 @@ pub(super) fn window_fixtures() -> serde_json::Value {
         "notStoredUncertain": not_stored(false, true),
         "notStoredCreated": not_stored(true, false),
         "repositoryMissing": run(RunError::RepositoryMissing),
-        "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string() }),
+        "locked": run(RunError::Locked { by: "PID 7 on laptop".to_string(), age: None }),
         "failed": run(RunError::Failed { message: "no space left".to_string() }),
         "restoredPartly": run(RunError::RestoredPartly {
             error: Box::new(RunError::Failed { message: "no space left".to_string() }),
@@ -227,10 +241,17 @@ mod tests {
             RunError::WrongEnvironmentPassword,
             RunError::WrongKeptPassword,
             RunError::NoPassword,
-            RunError::OtherComputer { host: text() },
+            RunError::OtherComputer {
+                host: text(),
+                same_name: false,
+            },
+            RunError::NoMachine { error: text() },
             RunError::Running,
             RunError::RunningElsewhere,
-            RunError::Locked { by: text() },
+            RunError::Locked {
+                by: text(),
+                age: None,
+            },
             RunError::NoSnapshot,
             RunError::NotInPlace { path: text() },
             RunError::UnknownSnapshot,
@@ -325,12 +346,23 @@ mod tests {
     fn a_plan_of_another_computer_says_what_was_refused() {
         let other = || PlanError::OtherComputer {
             host: "annas-server".to_string(),
+            same_name: false,
         };
         let saved = plan_not_saved(other());
         let deleted = plan_not_deleted(other());
         assert!(saved.has(codes::OTHER_COMPUTER) && deleted.has(codes::OTHER_COMPUTER));
         assert!(saved.text().contains("edit a plan of annas-server"));
         assert!(deleted.text().contains("delete a plan of annas-server"));
+        // another computer of the host name of this one says so (BK-12)
+        let same_name = plan_not_saved(PlanError::OtherComputer {
+            host: "annas-server".to_string(),
+            same_name: true,
+        });
+        assert!(
+            same_name
+                .text()
+                .ends_with("That computer has the same host name as this one.")
+        );
         assert!(plan_not_saved(PlanError::Api(ApiError::SignedOut)).has(api_codes::SIGNED_OUT));
     }
 
@@ -349,6 +381,7 @@ mod tests {
         let locked = json(RunSummary {
             expire_failed: Some(RunError::Locked {
                 by: "PID 7".to_string(),
+                age: None,
             }),
             ..summary
         });

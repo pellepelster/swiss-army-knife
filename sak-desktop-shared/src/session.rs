@@ -17,6 +17,7 @@ use url::Url;
 
 use crate::address::{Address, secure};
 use crate::api::ApiError;
+use crate::body::{self, BodyError};
 use crate::encoding::random_base64;
 use crate::loopback::{Pages, START_PATH, wait};
 use crate::secrets::{NO_KEYCHAIN, OnFailure, Secrets, StoreError};
@@ -284,10 +285,8 @@ impl SessionManager {
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(RestoreError::Expired);
         }
-        let user = response
-            .error_for_status()
-            .map_err(unreachable)?
-            .json::<User>()
+        let response = response.error_for_status().map_err(unreachable)?;
+        let user = body::json::<User>(response, body::SMALL_JSON)
             .await
             .map_err(unreachable)?;
         *self.session.lock().unwrap() = Some(Session {
@@ -621,14 +620,14 @@ impl SessionManager {
         struct WellKnown {
             api: String,
         }
-        let announced = self
+        let response = self
             .client
             .get(address.join(".well-known/sak.json"))
             .send()
             .await
             .and_then(|response| response.error_for_status())
-            .map_err(no_instance)?
-            .json::<WellKnown>()
+            .map_err(no_instance)?;
+        let announced = body::json::<WellKnown>(response, body::SMALL_JSON)
             .await
             .map_err(no_instance)?;
         let mut api = Url::parse(announced.api.trim()).map_err(|_| LoginError::NoInstance)?;
@@ -662,15 +661,15 @@ impl SessionManager {
             return Err(LoginError::Refused);
         }
         let response = response.error_for_status().map_err(failed)?;
-        Ok(response
-            .json::<ExchangeResponse>()
+        Ok(body::json::<ExchangeResponse>(response, body::SMALL_JSON)
             .await
             .map_err(failed)?
             .session_token)
     }
 
     async fn who_am_i(&self, api: &Url, session_token: &str) -> Result<User, LoginError> {
-        self.client
+        let response = self
+            .client
             .get(
                 api.join("auth/who-am-i")
                     .map_err(|error| LoginError::Failed(error.to_string()))?,
@@ -679,8 +678,8 @@ impl SessionManager {
             .send()
             .await
             .and_then(|response| response.error_for_status())
-            .map_err(failed)?
-            .json::<User>()
+            .map_err(failed)?;
+        body::json::<User>(response, body::SMALL_JSON)
             .await
             .map_err(failed)
     }
@@ -691,21 +690,21 @@ fn keychain_failed(error: &str) {
     eprintln!("the keychain failed, the session is kept in memory only: {error}");
 }
 
-fn failed(error: reqwest::Error) -> LoginError {
+fn failed(error: impl Into<BodyError>) -> LoginError {
     // with its causes; without the url, it names only the address the user typed anyway
-    LoginError::Failed(crate::errors::with_causes(&error.without_url()))
+    LoginError::Failed(error.into().to_string())
 }
 
 /// the instance did not answer the sign-in kept: the user reads that it is not reached, the cause
 /// is a line of the standard error, for who looks for it
-fn unreachable(error: reqwest::Error) -> RestoreError {
-    eprintln!("{}", crate::errors::with_causes(&error.without_url()));
+fn unreachable(error: impl Into<BodyError>) -> RestoreError {
+    eprintln!("{}", error.into());
     RestoreError::Unreachable
 }
 
 /// nothing at the address answers as a SAK instance, the cause as for `unreachable`
-fn no_instance(error: reqwest::Error) -> LoginError {
-    eprintln!("{}", crate::errors::with_causes(&error.without_url()));
+fn no_instance(error: impl Into<BodyError>) -> LoginError {
+    eprintln!("{}", error.into());
     LoginError::NoInstance
 }
 

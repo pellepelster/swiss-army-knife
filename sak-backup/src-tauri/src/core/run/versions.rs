@@ -8,7 +8,7 @@ mod releases;
 
 use super::*;
 use crate::core::excludes::{Excludes, NO_EXCLUDES};
-use crate::core::restic::{MINIMUM, is_supported};
+use crate::core::restic::{MINIMUM, is_supported, uncancelled_taking};
 use crate::core::restore::restore_newest;
 use crate::core::runs::cancel;
 use crate::core::snapshots::{self, Snapshot};
@@ -50,6 +50,8 @@ macro_rules! versions {
                     keeps_the_snapshots_of_each_rule,
                     expires_only_the_snapshots_of_the_plan,
                     says_who_has_the_lock_and_removes_only_one_that_was_left,
+                    a_prune_of_another_computer_waits_for_a_backup,
+                    a_backup_takes_no_parent_of_another_computer_of_the_name,
                     stops_a_backup,
                     stops_a_restore,
                     stops_a_delete,
@@ -370,7 +372,7 @@ fn says_what_it_could_not_read(local: &Local) {
         let target = local.work.join("read");
         let run = Runs::default().begin().unwrap();
         let restored = restore_newest(&run, &local.restic(), &plan, Some(&target));
-        assert_eq!(restored, Ok(vec![]));
+        assert_eq!(restored, Ok(Skipped::default()));
         let in_snapshot = below(&target, &exclusive);
         if skipped.len() == before {
             assert_eq!(read(&in_snapshot), "exclusive");
@@ -422,7 +424,7 @@ fn leaves_out_caches_only_when_asked(local: &Local) {
         let target = local.work.join(format!("target-{id}"));
         let run = Runs::default().begin().unwrap();
         let restored = restore_newest(&run, &local.restic(), &plan, Some(&target));
-        assert_eq!(restored, Ok(vec![]));
+        assert_eq!(restored, Ok(Skipped::default()));
         assert_eq!(read(&below(&target, &local.source.join("kept.txt"))), "x");
         assert_eq!(below(&target, &cached).exists(), !caches);
     }
@@ -445,7 +447,7 @@ fn refuses_a_wrong_password(local: &Local) {
     assert_eq!(snapshots::forget(&wrong, &id, &uncancelled), refused);
     let expired = wrong.expire(&plan, &keep, &uncancelled);
     assert_eq!(expired.map(|_| ()), refused);
-    let restored = wrong.restore(&id, None, &[], &target, &uncancelled);
+    let restored = wrong.restore(&id, None, &[], &target, &uncancelled_taking);
     assert_eq!(restored.map(|_| ()), refused);
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &wrong, &plan, Some(&target));
@@ -476,7 +478,7 @@ fn lists_and_deletes_snapshots(local: &Local) {
     let forgotten = snapshots::forget(&restic, unknown, &uncancelled);
     assert_eq!(forgotten, Err(RunError::UnknownSnapshot));
     let target = local.work.join("target");
-    let restored = restic.restore(unknown, None, &[], &target, &uncancelled);
+    let restored = restic.restore(unknown, None, &[], &target, &uncancelled_taking);
     assert_eq!(restored, Err(RunError::NoSnapshot));
     assert_eq!(snapshots::forget(&restic, &first, &uncancelled), Ok(()));
     assert_eq!(local.ids(), [second]);
@@ -508,7 +510,7 @@ fn restores_below_a_folder(local: &Local) {
     let target = local.work.join("a target");
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &local.restic(), &local.plan(7), Some(&target));
-    assert_eq!(restored, Ok(vec![]));
+    assert_eq!(restored, Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(&below(&target, path)), *content);
     }
@@ -528,7 +530,7 @@ fn restores_where_the_files_were(local: &Local) {
     let restore = || restore_newest(&run, &local.restic(), &local.plan(7), None);
     // all of it was deleted, also the folders
     std::fs::remove_dir_all(&local.source).unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(path), *content);
     }
@@ -537,7 +539,7 @@ fn restores_where_the_files_were(local: &Local) {
     std::fs::remove_file(&files[1].0).unwrap();
     std::fs::write(&files[0].0, "changed since, and longer").unwrap();
     let new = local.write("nested/new.txt", "new");
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     for (path, content) in &files {
         assert_eq!(read(path), *content);
     }
@@ -586,13 +588,13 @@ fn keeps_a_link_above_the_files(local: &Local) {
 
     std::fs::write(&file, "changed since").unwrap();
     std::fs::write(&next_to_it, "changed since").unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     assert_eq!(read(&next_to_it), "original");
     assert!(is_link());
     assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
     // also when only the link is left of it
     std::fs::remove_dir_all(real.join("anna")).unwrap();
-    assert_eq!(restore(), Ok(vec![]));
+    assert_eq!(restore(), Ok(Skipped::default()));
     assert!(is_link());
     assert_eq!(read(&real.join("anna/docs/a.txt")), "original");
 }
@@ -637,7 +639,7 @@ fn restores_only_what_the_plan_has(local: &Local) {
 
     let run = Runs::default().begin().unwrap();
     let restored = restore_newest(&run, &local.restic(), &plan, None);
-    assert_eq!(restored, Ok(vec![]));
+    assert_eq!(restored, Ok(Skipped::default()));
     assert_eq!(read(&single), "single");
     assert_eq!(read(&nested), "nested");
     assert_eq!(read(&special), "special");
@@ -666,7 +668,7 @@ fn says_what_it_could_not_write(local: &Local) {
     let not_written = restored.unwrap();
     assert!(!not_written.is_empty());
     let of_letter = |said: &String| said.contains("letter.txt");
-    assert!(not_written.iter().all(of_letter), "{not_written:?}");
+    assert!(not_written.first.iter().all(of_letter), "{not_written:?}");
     assert_eq!(read(&other), "other");
     // restic gives the folder the permissions of the file, with which it can not be opened
     #[cfg(unix)]
@@ -689,10 +691,11 @@ fn restores_a_folder_of_a_snapshot(local: &Local) {
     for (drive, path, content) in [("C", "Users/photo.jpg", "photo"), ("d", "data.txt", "data")] {
         let target = local.work.join(format!("drive-{drive}"));
         let folder = format!("{source}/{drive}");
-        let restored = local
-            .restic()
-            .restore(&id, Some(&folder), &[], &target, &uncancelled);
-        assert_eq!(restored, Ok(vec![]));
+        let restored =
+            local
+                .restic()
+                .restore(&id, Some(&folder), &[], &target, &uncancelled_taking);
+        assert_eq!(restored, Ok(Skipped::default()));
         assert_eq!(read(&target.join(path)), content);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 1);
     }
@@ -861,7 +864,7 @@ fn says_who_has_the_lock_and_removes_only_one_that_was_left(local: &Local) {
         snapshots::forget(&restic, &id, &uncancelled),
     ] {
         match result {
-            Err(RunError::Locked { by }) => assert!(by.starts_with(&by_working), "{by}"),
+            Err(RunError::Locked { by, .. }) => assert!(by.starts_with(&by_working), "{by}"),
             other => panic!("{other:?}"),
         }
     }
@@ -883,6 +886,103 @@ fn says_who_has_the_lock_and_removes_only_one_that_was_left(local: &Local) {
     restic.unlock();
     assert_eq!(integration::count(&local.locks()), 0);
     assert_eq!(restic.expire(&plan, &keep, &uncancelled), Ok(1));
+}
+
+/// `restic check` finds the repository whole
+fn check(local: &Local) {
+    let checked = uncancelled(local.restic().command().arg("check")).unwrap();
+    let said = String::from_utf8_lossy(&checked.stderr);
+    assert!(checked.status.success(), "{said}");
+}
+
+/// the expiry of another computer, with its prune, while a backup goes on (backup test 1): restic
+/// locks it out, sakbackup does not take the young lock for one that was left (BK-12, DA-83), the
+/// backup ends, and the repository is whole before and after the prune that follows
+fn a_prune_of_another_computer_waits_for_a_backup(local: &Local) {
+    let restic = local.restic();
+    local.write("letter.txt", "x");
+    let other = Plan {
+        id: 8,
+        host: "bens-desktop",
+        ..local.plan(8)
+    };
+    local.back_up(&other);
+    local.write("letter.txt", "y");
+    local.back_up(&other);
+    let before = local.ids();
+    let keep = Keep {
+        last: Some(1),
+        ..Keep::default()
+    };
+    // long enough for an expiry next to it; zeros take next to nothing on the disk and in the repository
+    let long = local.source.join("long.bin");
+    std::fs::File::create(&long)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 * 1024)
+        .unwrap();
+    let plan = local.plan(7);
+    let (backed_up, expired) = std::thread::scope(|scope| {
+        let backup = scope.spawn(|| run_restic(&Runs::default(), &restic, &plan, false, |_| {}));
+        // the backup has its lock
+        while integration::count(&local.locks()) == 0 {
+            if backup.is_finished() {
+                panic!("the backup ended before the prune: {:?}", backup.join());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let expired = restic.expire(&other, &keep, &uncancelled);
+        (backup.join().unwrap(), expired)
+    });
+    match expired {
+        Err(RunError::Locked { age: Some(age), .. }) => {
+            assert!(age < crate::core::restic::LEFT_LOCK_AGE, "{age:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    let backed_up = backed_up.unwrap();
+    let after = local.ids();
+    assert_eq!(after.len(), before.len() + 1, "{after:?}");
+    assert!(after.contains(&backed_up.snapshot_id));
+    check(local);
+    // after the backup the prune goes on, and keeps the snapshot of the backup
+    assert_eq!(restic.expire(&other, &keep, &uncancelled), Ok(1));
+    assert!(local.ids().contains(&backed_up.snapshot_id));
+    check(local);
+}
+
+/// two computers of one host name with the same paths (BK-12): restic gets the host of each
+/// (core/machine.rs: restic_host), so the backup of one never takes a snapshot of the other as its
+/// parent, whose files it would take without reading them when they look the same
+fn a_backup_takes_no_parent_of_another_computer_of_the_name(local: &Local) {
+    use crate::core::machine::restic_host;
+    local.write("letter.txt", "x");
+    let host_a = restic_host("annas-laptop", "aaaaaaaa000000000000000000000000");
+    let host_b = restic_host("annas-laptop", "bbbbbbbb000000000000000000000000");
+    let computer = |id, host| Plan {
+        id,
+        host,
+        ..local.plan(id)
+    };
+    let a1 = local.back_up(&computer(7, &host_a)).snapshot_id;
+    let b1 = local.back_up(&computer(8, &host_b)).snapshot_id;
+    let a2 = local.back_up(&computer(7, &host_a)).snapshot_id;
+    let listed = uncancelled(local.restic().command().args(["snapshots", "--json"])).unwrap();
+    let snapshots: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let parent = |id: &str| {
+        snapshots
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|snapshot| snapshot["id"] == id)
+            .map(|snapshot| snapshot["parent"].as_str().map(String::from))
+            .unwrap()
+    };
+    assert_eq!(
+        parent(&b1),
+        None,
+        "the other computer took a1 as the parent of b1"
+    );
+    assert_eq!(parent(&a2), Some(a1.clone()), "a2 is no child of a1");
 }
 
 fn stops_a_backup(local: &Local) {

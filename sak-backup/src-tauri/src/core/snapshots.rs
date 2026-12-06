@@ -155,12 +155,14 @@ pub(crate) fn forget(
     let (Some(found), None) = (matching.next(), matching.next()) else {
         return Err(RunError::UnknownSnapshot);
     };
-    let output = run(restic.command().args(["forget", "--prune", &found.id]))?;
-    let stderr = restic.said(&output.stderr);
-    if output.status.success() && !stderr.contains("Ignoring") {
-        return Ok(());
-    }
-    Err(error_of(&stderr))
+    restic.unlocked(|| {
+        let output = run(restic.command().args(["forget", "--prune", &found.id]))?;
+        let stderr = restic.said(&output.stderr);
+        if output.status.success() && !stderr.contains("Ignoring") {
+            return Ok(());
+        }
+        Err(error_of(&stderr))
+    })
 }
 
 /// `restic snapshots --json`, the newest first
@@ -168,10 +170,13 @@ pub(crate) fn list(
     restic: &Restic,
     run: &dyn Fn(&mut Command) -> Result<Output, RunError>,
 ) -> Result<Vec<Snapshot>, RunError> {
-    let output = run(restic.command().args(["snapshots", "--json"]))?;
-    if !output.status.success() {
-        return Err(error_of(&restic.said(&output.stderr)));
-    }
+    let output = restic.unlocked(|| {
+        let output = run(restic.command().args(["snapshots", "--json"]))?;
+        match output.status.success() {
+            true => Ok(output),
+            false => Err(error_of(&restic.said(&output.stderr))),
+        }
+    })?;
     let mut snapshots = parse(&restic.said(&output.stdout)).map_err(failed)?;
     // the times are rfc 3339, with their offsets: compared as instants
     snapshots.sort_by_key(|snapshot| std::cmp::Reverse(instant(&snapshot.time)));

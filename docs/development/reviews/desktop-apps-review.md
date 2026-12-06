@@ -11,7 +11,7 @@ weight: 12
 of before are in the history of git.
 
 **Checked again:** 2026-12-05, at commit `b5316c3e`: every finding listed is still open; the names of functions that
-moved since are corrected.
+moved since are corrected. Since then, `DA-105`, `DA-87`, `DA-76`, `DA-83`, `DA-95` and `DA-103` are fixed.
 
 Scope: sakadmin (`sak-admin-cli/src-tauri`, `sak-admin-cli/ui`), `sak-cloud` (`sak-admin-cli/cloud`), sakbackup
 (`sak-backup/src-tauri`, `sak-backup/ui`), what both share (`sak-desktop-shared`), and what is around them: the
@@ -34,14 +34,6 @@ no limit: the server may say nothing while it loads the data, and what a restore
 checked.
 
 Fix: find out what a stopped restore leaves, then a limit that can not stop one that works.
-
-#### `DA-76` An update whose reboot fails loses what the update did (read)
-
-`perform` (`core/maintenance.rs`) ends with the error of `Server::reboot` with `wait_after_reboot`, or of
-`Server::restart`. The packages are updated,
-but the answer of the update is gone: `--json` prints nothing, and no line says what changed.
-
-Fix: the answer keeps the update, with why the step after it failed.
 
 ### sak-cloud
 
@@ -73,32 +65,6 @@ stay.
 
 Fix: a check before the destroy, for example that the type is available at the location.
 
-### sakbackup
-
-#### `DA-83` A lock that a dead sakbackup left is never removed (read; restic, suspected)
-
-`unlock` runs only after a cancel of sakbackup itself (`core/run.rs`). The window has no handler for the end of the
-session or of the program (`gui/mod.rs`): after a sign-out of the desktop, a shutdown, a kill or a power cut, restic
-leaves its lock. Each expiry and each delete of a snapshot then ends with `Locked`, and a timer fails each run. The
-text says to run `restic unlock`, for which the user has no token.
-
-Fix: on `Locked`, one `unlock` (it removes only locks that are not in use) and one more try; stop the run when the
-window is asked to end.
-
-#### `DA-87` What changes a run of restic without a word (read; the variables, suspected)
-
-- `Restic::command` removes three `RESTIC_*` variables. A `RESTIC_HOST` of the user filters the snapshots: the
-  expiry removes nothing and a restore finds none, without an error.
-- A path that is not UTF-8 is kept with a replacement character (`to_string_lossy` in `cli/mod.rs` and
-  `gui/commands.rs`), so each run skips it. A path with a line break is two paths for `--files-from-verbatim`.
-- `sakbackup restore <plan> --target <relative>` ends with `It failed: <path>` and 1: the command line does not
-  make the target absolute, as `plan create` does.
-- `error_of` takes the last line when no line starts with `Fatal: `: a stack trace of restic 0.16.4 shows as
-  "It failed: runtime/asm_amd64.s:1695".
-
-Fix: remove each `RESTIC_*` but a list; refuse such a path when the plan is made; an absolute target; for a
-stack trace the error before it ("failed to load snapshot …"), not its last line.
-
 ### Shared
 
 #### `DA-91` The update on its edges (read; windows, suspected)
@@ -116,14 +82,6 @@ first, the old one moved away and put back on a failure.
 ## Could fix
 
 ### Architecture
-
-#### `DA-95` Half of the shared crate is for sakbackup only (read)
-
-Only sakbackup uses `session`, `loopback`, `window`, `api`, `instances`, the keychain and `cli::session`. sakadmin
-uses `write_checked` and `is_command_line`, but compiles all of it, on linux with secret-service and zbus. Its page
-gets `login.js` and all `ui.login.*` texts.
-
-Fix: a feature `sign-in` that sakbackup enables, with the packages of the keychain behind it.
 
 #### `DA-96` Checks and row menus of sakadmin (read)
 
@@ -175,15 +133,6 @@ Fix: defaults in `HetznerKind`; `ResourceApi` with the type of the id.
 - A text that is missing shows as its key (`ui/views.js`), and no test compares the keys of `text('…')` and
   `data-text` with the texts. `ui/shared/` is a copy: `cargo build` without mise takes an old one without a word.
 
-#### `DA-103` What the workflow does not run (read)
-
-Only the tests with the releases of restic run on macOS and windows. The window tests, the integration tests of the
-apps, `desktop:test:keychain`, clippy and `cargo fmt --check` run in no job. The tools that `mise-action` itself
-installs (java, node) are tried once; the others, and those of the AppImage, up to five times (`tool:install`).
-
-Fix: the tests of the shared crate in the macOS and windows jobs; the window, integration and keychain tests in a
-job; clippy with `-D warnings`; `tool:install` also for java and node.
-
 #### `DA-104` The linux apps need a glibc that their packages do not name (read)
 
 Both apps of v0.1.78 need the glibc 2.39. Ubuntu 22.04 has 2.35 and Debian 12 has 2.36, both still supported: the
@@ -192,15 +141,6 @@ and openSUSE". `desktop:build` fails in the workflow when a program needs a newe
 
 Fix: the deb depends on `libc6 (>= 2.39)`, the rpm on the same, and the documentation names the oldest releases. Or
 build on an older system.
-
-#### `DA-105` Docs that are not true any more (read)
-
-- `sak-backup/README.md`: the plans, repositories and snapshots "are empty for now".
-- `components/BACKUP.md`: "Nothing goes to a third party", but an update asks GitHub; it has no rule for the update.
-- `ACCEPTED-RISKS.md`: the trusted root "is built into sakadmin".
-- `docs/installation.md`: "It updates itself", and below "updates only when you ask".
-- `sak-desktop-shared/README.md` lists its modules without `api`, `cli`, `exit` and `process`.
-- Comments name `SEC-24`, which no document has.
 
 ## Not tried
 

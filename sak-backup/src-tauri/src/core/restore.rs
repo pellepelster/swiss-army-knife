@@ -4,7 +4,7 @@
 //! the content of the snapshot; a file added since stays
 
 use crate::core::passwords::{Given, PasswordStore};
-use crate::core::restic::{Plan, Restic, only_name};
+use crate::core::restic::{Plan, Restic, Skipped, only_name};
 use crate::core::run::{RunError, failed, prepare};
 use crate::core::runs::{Run, Runs};
 use crate::core::snapshots::{Snapshot, list};
@@ -21,7 +21,7 @@ pub async fn restore(
     id: u64,
     target: Option<PathBuf>,
     given: Given,
-) -> Result<Vec<String>, RunError> {
+) -> Result<Skipped, RunError> {
     // `/` is the place of the files on every system, as the command line has it
     let target = target.filter(|target| target != Path::new("/"));
     if let Some(target) = target.as_ref().filter(|target| !target.is_absolute()) {
@@ -55,7 +55,10 @@ pub(crate) fn restore_newest(
     restic: &Restic,
     plan: &Plan,
     target: Option<&Path>,
-) -> Result<Vec<String>, RunError> {
+) -> Result<Skipped, RunError> {
+    let restore = |command: &mut std::process::Command, take: crate::core::restic::Take| {
+        run.output_taking(command, take)
+    };
     run.stoppable(restic, |output| {
         let snapshots = list(restic, output)?;
         let snapshot = newest_of(&snapshots, plan).ok_or(RunError::NoSnapshot)?;
@@ -67,17 +70,18 @@ pub(crate) fn restore_newest(
             }],
             None => in_place(&snapshot.paths, cfg!(windows))?,
         };
-        let mut skipped = Vec::new();
+        let mut skipped = Skipped::default();
         for (at, part) in parts.into_iter().enumerate() {
             let only: Vec<String> = part.names.iter().map(|name| only_name(name)).collect();
             let folder = part.folder.as_deref();
-            match restic.restore(&snapshot.id, folder, &only, &part.target, output) {
+            match restic.restore(&snapshot.id, folder, &only, &part.target, &restore) {
                 Ok(more) => skipped.extend(more),
                 // what the parts before wrote is there
                 Err(error) if at > 0 => {
+                    // the window gets no more than it lists, without how many more
                     return Err(RunError::RestoredPartly {
                         error: Box::new(error),
-                        skipped,
+                        skipped: skipped.first,
                     });
                 }
                 Err(error) => return Err(error),
@@ -86,7 +90,7 @@ pub(crate) fn restore_newest(
             for path in part.names.iter().map(|name| part.target.join(name)) {
                 let path = path.to_string_lossy();
                 if std::fs::symlink_metadata(&*path).is_err()
-                    && !skipped.iter().any(|said| said.contains(&*path))
+                    && !skipped.first.iter().any(|said| said.contains(&*path))
                 {
                     skipped.push(path.into_owned());
                 }
