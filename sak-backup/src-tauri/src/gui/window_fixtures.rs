@@ -79,6 +79,7 @@ fn excludes() -> Value {
         "name": "home",
         "repositoryId": 1,
         "host": "annas-laptop",
+        "machine": "0123456789abcdef0123456789abcdef",
         "paths": ["/home/anna"],
         "createdAt": "2026-11-23T08:00:00Z",
         "keepDaily": 7,
@@ -91,7 +92,10 @@ fn excludes() -> Value {
             "restore_session",
             json!([{ "username": "anna@example.org", "name": "Anna", "expires_at": null, "roles": ["user"] }]),
         ),
-        ("host", json!(["annas-laptop"])),
+        (
+            "this_computer",
+            json!([{ "host": "annas-laptop", "machine": "0123456789abcdef0123456789abcdef", "resticHost": "annas-laptop-01234567" }]),
+        ),
         (
             "repositories",
             json!([[

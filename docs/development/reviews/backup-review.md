@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once, and `BK-10`; then `BK-14` and the tests that were missing.
+once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -61,19 +61,6 @@ backups make every upload of everyone answer 507; the buckets and the files shar
 later.
 
 Fix: a limit of bytes per repository or user, checked with the usage and the length of an upload.
-
-### `BK-12` The computer is told by its host name only (suspected for the locks)
-
-Two computers of one name show, change and run each other's plans (`BACKUP-5`); each plan keeps and restores only
-its own snapshots, whoever runs it. restic may take the lock of the other computer for stale and prune during its
-backup.
-
-Fix: an id of the computer of its own (e.g. the machine id) with the plan; a warning when plans of two computers
-share a name.
-
-Done in the backend: a plan has a `machine` (32 hex digits, `V17`), a new plan needs it, a change keeps it (409
-`restic.other_machine`); a plan made before has none. Open: sakbackup sends it and decides by it, and restic gets a
-`--host` of its own for each computer, so a backup takes no snapshot of another computer of the name as its parent.
 
 ## Could fix
 

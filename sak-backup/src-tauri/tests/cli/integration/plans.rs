@@ -200,7 +200,7 @@ fn a_plan_of_another_computer_does_not_run_here() {
         port,
         "/api/v1/restic/plans",
         Some(&format!(
-            r#"{{"name":"elsewhere","repositoryId":{repository},"host":"another-computer","paths":["/home/anna"]}}"#
+            r#"{{"name":"elsewhere","repositoryId":{repository},"host":"another-computer","machine":"fedcba9876543210fedcba9876543210","paths":["/home/anna"]}}"#
         )),
         Some(&instance.token),
     );
@@ -214,4 +214,74 @@ fn a_plan_of_another_computer_does_not_run_here() {
         let said = instance.fail(args);
         assert!(said.contains("another-computer"), "{said}");
     }
+}
+
+/// sakbackup as the computer of `machine` (SAK_BACKUP_TEST_MACHINE takes the place of the ID of the
+/// system), with the host name of this one
+fn on_machine(instance: &Instance, machine: &str, args: &[&str]) -> std::process::Output {
+    let port = instance.backend.as_ref().unwrap().port;
+    sakbackup_command(&instance.work, port, &instance.token, REPO_PASSWORD, args)
+        .env("SAK_BACKUP_TEST_MACHINE", machine)
+        .output()
+        .unwrap()
+}
+
+/// two computers of one host name are told apart by their machine IDs (BK-12): the plan of one is
+/// shown to the other as one of another computer of the name, and neither runs nor changes there
+#[test]
+fn a_plan_of_another_computer_of_the_same_host_name_does_not_run_here() {
+    let instance = Instance::start("same-name");
+    let documents = instance.work.join("documents");
+    folder(&documents);
+    let path = documents.to_str().unwrap();
+    let created = on_machine(
+        &instance,
+        "computer-a",
+        &["plan", "create", "documents", "--repo", "my-backups", path],
+    );
+    assert!(created.status.success(), "{created:?}");
+
+    let said = |output: &std::process::Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    // the other computer of the name
+    let listed = on_machine(&instance, "computer-b", &["plan", "list"]);
+    assert!(
+        said(&listed).contains("Another computer named "),
+        "{}",
+        said(&listed)
+    );
+    for args in [
+        &["run", "documents", "--init"][..],
+        &["plan", "set", "documents", "--keep-last", "3"],
+        &["plan", "delete", "documents"],
+    ] {
+        let refused = on_machine(&instance, "computer-b", args);
+        assert_eq!(
+            refused.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            said(&refused)
+        );
+        assert!(
+            said(&refused).contains("same host name as this one"),
+            "{args:?}: {}",
+            said(&refused)
+        );
+    }
+    // its own computer
+    let listed = on_machine(&instance, "computer-a", &["plan", "list"]);
+    assert!(
+        !said(&listed).contains("Another computer"),
+        "{}",
+        said(&listed)
+    );
+    let ran = on_machine(&instance, "computer-a", &["run", "documents", "--init"]);
+    assert!(ran.status.success(), "{}", said(&ran));
+    let deleted = on_machine(&instance, "computer-a", &["plan", "delete", "documents"]);
+    assert!(deleted.status.success(), "{}", said(&deleted));
 }

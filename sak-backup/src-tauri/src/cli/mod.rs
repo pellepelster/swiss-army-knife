@@ -246,6 +246,8 @@ async fn create_plan(
         name,
         repository_id: id(&repository)?,
         host: host.clone(),
+        // plans::create puts in the one of this computer
+        machine: String::new(),
         paths,
         keeps: keep.keeps().unwrap_or(Keeps::NEW_PLAN),
         excludes: excludes.excludes()?.unwrap_or_default(),
@@ -334,6 +336,8 @@ async fn list_plans(sessions: &SessionManager) -> Result<(), Failure> {
     let plans = api::plans(sessions)
         .await
         .map_err(|error| api_message(&error))?;
+    let machine = crate::core::machine::machine().ok();
+    let this_host = host();
     for plan in plans {
         let paths: Vec<String> = plan["paths"]
             .as_array()
@@ -341,12 +345,14 @@ async fn list_plans(sessions: &SessionManager) -> Result<(), Failure> {
             .flatten()
             .map(text)
             .collect();
-        say!(
-            "{}\t{}\t{}",
-            text(&plan["name"]),
-            text(&plan["host"]),
-            paths.join(" ")
-        );
+        let host = text(&plan["host"]);
+        // a plan of another computer of the host name of this one says so (BK-12)
+        let own = machine.is_some() && plan["machine"].as_str() == machine.as_deref();
+        let computer = match !own && host == this_host {
+            true => t!("common.other_computer_same_name", host = host).to_string(),
+            false => host,
+        };
+        say!("{}\t{}\t{}", text(&plan["name"]), computer, paths.join(" "));
     }
     Ok(())
 }
@@ -750,6 +756,7 @@ mod tests {
         });
         let other = message(&RunError::OtherComputer {
             host: "pc\u{1b}[1A".to_string(),
+            same_name: false,
         });
         for line in [shown(&refused), shown(&other)] {
             assert!(!line.contains('\u{1b}'), "{line:?}");

@@ -2,7 +2,7 @@
 //! instance (restic.rs); the paths go to its standard input. Nothing of it is kept after
 //! the run
 
-use crate::core::api::own_host;
+use crate::core::api::{NotOwn, own_machine};
 use crate::core::excludes::Excludes;
 use crate::core::passwords::{Choice, Chosen, Given, PasswordStore, Source, run_with};
 use crate::core::progress::{Pace, Parsed, Rate, Said, parse};
@@ -164,7 +164,9 @@ pub enum RunError {
     /// no password was given
     NoPassword,
     /// the backup is one of another computer (BACKUP-5)
-    OtherComputer { host: String },
+    OtherComputer { host: String, same_name: bool },
+    /// the machine ID of this computer can not be read (BACKUP-5)
+    NoMachine { error: String },
     /// another run goes on
     Running,
     /// another sakbackup runs restic on the repository, e.g. the command line next to the window
@@ -204,6 +206,20 @@ pub enum RunError {
 /// the texts of `RunError` that the window and the command line share and put together the same way
 pub(crate) mod texts {
     use rust_i18n::t;
+
+    /// the text of a plan of another computer, `said`; and that it has the host name of this one,
+    /// when it has (BK-12)
+    pub fn other_computer(said: &str, same_name: bool) -> String {
+        match same_name {
+            true => format!("{said} {}", t!("common.same_host_name")),
+            false => said.to_string(),
+        }
+    }
+
+    /// the text of a machine ID that can not be read
+    pub fn no_machine(error: &str) -> String {
+        t!("common.no_machine", error = error).to_string()
+    }
 
     pub fn old_restic(version: &str) -> String {
         let minimum = crate::core::restic::MINIMUM;
@@ -248,6 +264,15 @@ impl From<ApiError> for RunError {
     }
 }
 
+impl From<NotOwn> for RunError {
+    fn from(not_own: NotOwn) -> Self {
+        match not_own {
+            NotOwn::Other { host, same_name } => RunError::OtherComputer { host, same_name },
+            NotOwn::NoMachine(error) => RunError::NoMachine { error },
+        }
+    }
+}
+
 /// what restic needs for a backup plan of this computer: its repository, the host and the paths, and whether the repository has no backup yet
 pub(crate) struct Prepared {
     pub id: u64,
@@ -276,7 +301,9 @@ impl Prepared {
 /// the backup plan `id` of this computer, ready for restic; only one of this computer (BACKUP-5)
 pub(crate) async fn prepare(sessions: &SessionManager, id: u64) -> Result<Prepared, RunError> {
     let plan = crate::core::api::plan(sessions, id).await?;
-    let host = own_host(&plan).map_err(|host| RunError::OtherComputer { host })?;
+    let machine = own_machine(&plan)?;
+    // restic tells the snapshots of two computers of one host name apart (BK-12)
+    let host = crate::core::machine::restic_host(&crate::core::api::host(), &machine);
     let repository = plan["repositoryId"]
         .as_u64()
         .ok_or_else(|| failed("the SAK instance answered a plan without a repository"))?;

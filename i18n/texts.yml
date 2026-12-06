@@ -2349,6 +2349,14 @@ sak_backup:
         de: "Die Datei ist größer als %{max} Bytes, mehr kann ein Plan nicht aufnehmen."
       file_not_text: { en: "The file is not a text file.", de: "Die Datei ist keine Textdatei." }
       file_unreadable: { en: "%{file} cannot be read: %{error}", de: "%{file} kann nicht gelesen werden: %{error}" }
+    # which computer this is: its machine ID (core/machine.rs, BK-12)
+    same_host_name:
+      en: "That computer has the same host name as this one."
+      de: "Jener Computer hat denselben Hostnamen wie dieser."
+    other_computer_same_name: { en: "Another computer named %{host}", de: "Ein anderer Computer namens %{host}" }
+    no_machine:
+      en: "SAK Restic Backup cannot read the ID of this computer, which tells it apart from others: %{error}"
+      de: "SAK Restic Backup kann die ID dieses Computers nicht lesen, die ihn von anderen unterscheidet: %{error}"
     # a path of a plan that restic cannot get as it is (core/plans.rs)
     path_unusable:
       en: "%{path} cannot be in a plan: its name is not valid text or has a line break."

@@ -51,6 +51,7 @@ macro_rules! versions {
                     expires_only_the_snapshots_of_the_plan,
                     says_who_has_the_lock_and_removes_only_one_that_was_left,
                     a_prune_of_another_computer_waits_for_a_backup,
+                    a_backup_takes_no_parent_of_another_computer_of_the_name,
                     stops_a_backup,
                     stops_a_restore,
                     stops_a_delete,
@@ -947,6 +948,41 @@ fn a_prune_of_another_computer_waits_for_a_backup(local: &Local) {
     assert_eq!(restic.expire(&other, &keep, &uncancelled), Ok(1));
     assert!(local.ids().contains(&backed_up.snapshot_id));
     check(local);
+}
+
+/// two computers of one host name with the same paths (BK-12): restic gets the host of each
+/// (core/machine.rs: restic_host), so the backup of one never takes a snapshot of the other as its
+/// parent, whose files it would take without reading them when they look the same
+fn a_backup_takes_no_parent_of_another_computer_of_the_name(local: &Local) {
+    use crate::core::machine::restic_host;
+    local.write("letter.txt", "x");
+    let host_a = restic_host("annas-laptop", "aaaaaaaa000000000000000000000000");
+    let host_b = restic_host("annas-laptop", "bbbbbbbb000000000000000000000000");
+    let computer = |id, host| Plan {
+        id,
+        host,
+        ..local.plan(id)
+    };
+    let a1 = local.back_up(&computer(7, &host_a)).snapshot_id;
+    let b1 = local.back_up(&computer(8, &host_b)).snapshot_id;
+    let a2 = local.back_up(&computer(7, &host_a)).snapshot_id;
+    let listed = uncancelled(local.restic().command().args(["snapshots", "--json"])).unwrap();
+    let snapshots: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let parent = |id: &str| {
+        snapshots
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|snapshot| snapshot["id"] == id)
+            .map(|snapshot| snapshot["parent"].as_str().map(String::from))
+            .unwrap()
+    };
+    assert_eq!(
+        parent(&b1),
+        None,
+        "the other computer took a1 as the parent of b1"
+    );
+    assert_eq!(parent(&a2), Some(a1.clone()), "a2 is no child of a1");
 }
 
 fn stops_a_backup(local: &Local) {

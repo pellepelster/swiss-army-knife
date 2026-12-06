@@ -20,7 +20,9 @@ import {
   runRows,
   saveFailed,
   signedOut,
-  thisHost,
+  isOwnPlan,
+  otherComputer,
+  thisComputer,
 } from './rows.js';
 import { isRunning, onRunsChanged, runningPlan, runProgress, showRun, startRestore, startRun } from './run.js';
 import { editExcludes, patternLines } from './excludes-dialog.js';
@@ -39,8 +41,8 @@ const formStatus = $('plan-status');
 const submit = $('plan-submit');
 
 let shell = null;
-// the host name of this computer, a backup plan of another one is not changed here
-let host = null;
+// this computer (rows.js: thisComputer), a backup plan of another one is not changed here
+let computer = null;
 // the backup plan the form changes, null while it creates one; its paths as the form has them
 let editing = null;
 let paths = [];
@@ -72,7 +74,7 @@ export async function showPlans() {
   setStatus(status, text('ui.plans.loading'));
   let repositories = [];
   try {
-    host = await thisHost();
+    computer = await thisComputer();
     const [plans, loaded, keeps] = await Promise.all([invoke('plans'), invoke('repositories'), invoke('new_plan_keeps')]);
     newPlanKeeps = keeps;
     repositories = loaded;
@@ -100,14 +102,14 @@ export async function showPlans() {
 function planRow(plan, names, repositories) {
   const repositoryName = names.get(plan.repositoryId) ?? String(plan.repositoryId);
   const badges = [badge(repositoryName)];
-  if (plan.host !== host) badges.push(badge(text('ui.plans.other_computer', { host: plan.host })));
+  if (!isOwnPlan(plan, computer)) badges.push(badge(otherComputer(plan, computer)));
   const detail = rowDetail(
     plan.paths.length === 1 ? plan.paths[0] : `${plan.paths[0]} … ${text('ui.plans.paths_count', { count: plan.paths.length })}`,
     plan.paths.join('\n'),
   );
   const open = () => showForm(plan, repositories);
   const edit = entry(text('ui.plans.open'), open, {
-    disabled: plan.host === host ? null : text('ui.plans.other_computer_hint', { host: plan.host }),
+    disabled: isOwnPlan(plan, computer) ? null : text('ui.plans.other_computer_hint', { host: plan.host }),
   });
   const restoreHere = entry(text('ui.plans.restore'), () => restore(plan, repositoryName));
   const restoreTo = entry(text('ui.plans.restore_to'), () => restoreToFolder(plan, repositoryName, item));
@@ -125,7 +127,7 @@ function planRow(plan, names, repositories) {
   percent.className = 'row-percent';
   percent.hidden = true;
   const item = row(plan.name, [rowName(plan.name), percent, ...badges, detail], open, [edit, restoreHere, restoreTo, remove], [start]);
-  const other = (key) => (plan.host === host ? null : text(key, { host: plan.host }));
+  const other = (key) => (isOwnPlan(plan, computer) ? null : text(key, { host: plan.host }));
   runs.add(() => {
     const own = runningPlan() === plan.id;
     const progress = own ? runProgress() : null;
@@ -208,7 +210,7 @@ function showForm(plan, repositories) {
   paths = [...(plan?.paths ?? [])];
   excludes = plan?.excludes ?? '';
   excludeCaches = plan?.excludeCaches ?? false;
-  const readOnly = plan !== null && plan.host !== host;
+  const readOnly = plan !== null && !isOwnPlan(plan, computer);
   name.value = plan?.name ?? '';
   repositoryOptions(repository, repositories, plan?.repositoryId);
   for (const [name, field] of Object.entries(KEEP)) field.value = String((plan ?? newPlanKeeps)[name] ?? '');
@@ -216,7 +218,7 @@ function showForm(plan, repositories) {
   setStatus(formStatus, '');
   $('plan-host').textContent = readOnly
     ? text('ui.plans.other_computer_hint', { host: plan.host })
-    : text('ui.plans.this_computer', { host });
+    : text('ui.plans.this_computer', { host: computer.host });
   for (const element of form.querySelectorAll('input, select, fieldset button')) element.disabled = readOnly;
   submit.textContent = text(plan ? 'ui.save' : 'ui.plans.create');
   submit.disabled = readOnly;
@@ -262,7 +264,7 @@ function add(added) {
 }
 
 $('plan-excludes-edit').addEventListener('click', async () => {
-  const readOnly = editing !== null && editing.host !== host;
+  const readOnly = editing !== null && !isOwnPlan(editing, computer);
   const edited = await editExcludes({ name: name.value.trim(), excludes, excludeCaches, readOnly });
   if (!edited) return;
   ({ excludes, excludeCaches } = edited);
@@ -332,7 +334,8 @@ form.addEventListener('submit', async (event) => {
   const plan = {
     name: name.value.trim(),
     repositoryId: Number(repository.value),
-    host,
+    // rust puts in the host name and the machine ID of this computer
+    host: computer.host,
     paths,
     ...keep,
     excludes,

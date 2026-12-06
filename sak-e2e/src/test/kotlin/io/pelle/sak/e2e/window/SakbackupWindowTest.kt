@@ -526,7 +526,7 @@ class SakbackupWindowTest {
             context.answering(
                 """
                 (() => {
-                  const plan = (id, name) => ({ id, name, repositoryId: 1, host: 'annas-laptop', paths: ['/home/anna'] });
+                  const plan = (id, name) => ({ id, name, repositoryId: 1, host: 'annas-laptop', machine: '0123456789abcdef0123456789abcdef', paths: ['/home/anna'] });
                   const snapshot = (shortId, planId) => ({
                     id: shortId.repeat(8), shortId, time: '2026-11-30T10:00:00+01:00', hostname: 'annas-laptop',
                     paths: ['/home/anna'], tags: [], summary: null, planId,
@@ -909,7 +909,7 @@ class SakbackupWindowTest {
                 """
                 (() => {
                   const { invoke } = window.__TAURI__.core;
-                  return { plans: async () => (await invoke('plans')).map((plan, at) => ({ ...plan, host: 'annas-server' })) };
+                  return { plans: async () => (await invoke('plans')).map((plan, at) => ({ ...plan, host: 'annas-server', machine: 'fedcba9876543210fedcba9876543210' })) };
                 })()
                 """.trimIndent(),
             )
@@ -923,6 +923,29 @@ class SakbackupWindowTest {
             assertThat(cancel).hasAttribute("title", "This plan can only be changed on its own computer.")
             page.locator("#excludes-done").click()
             assertThat(page.locator("#excludes-dialog")).isHidden()
+        }
+    }
+
+    @Test
+    fun `a plan of another computer of the same host name says so and is not changed here`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            // the plan home of another machine, whose host name is the one of this computer (BK-12)
+            context.answering(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  return { plans: async () => (await invoke('plans')).map((plan) => ({ ...plan, machine: 'fedcba9876543210fedcba9876543210' })) };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("plans")
+            val row = page.locator("#plans-list > li").first()
+            assertThat(row).containsText("Another computer named annas-laptop")
+            assertThat(row.locator(".row-actions > button").first()).isDisabled()
+            row.locator(".row-body").click()
+            assertThat(page.locator("#plan-submit")).isDisabled()
+            assertThat(page.locator("#plan-name")).isDisabled()
         }
     }
 

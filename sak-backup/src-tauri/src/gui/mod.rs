@@ -68,7 +68,7 @@ pub fn run() {
             commands::restart,
             commands::run_checks,
             sak_desktop_shared::commands::quit,
-            commands::host,
+            commands::this_computer,
             commands::repositories,
             commands::create_repository,
             commands::plans,

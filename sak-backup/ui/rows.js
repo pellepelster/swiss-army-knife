@@ -213,9 +213,22 @@ export function repositoryOptions(select, repositories, chosen = select.value) {
   if (chosen && repositories.some((each) => String(each.id) === String(chosen))) select.value = String(chosen);
 }
 
-// the host name of this computer, asked once: a backup plan of another one is shown, not changed
-let host = null;
-export async function thisHost() {
-  host ??= await invoke('host');
-  return host;
+// this computer, asked once (BACKUP-5): its host name, its machine ID, by which a backup plan is one
+// of it, and the host restic gives its snapshots; a backup plan of another one is shown, not changed
+let computer = null;
+export async function thisComputer() {
+  computer ??= await invoke('this_computer');
+  return computer;
+}
+
+// whether a backup plan is one of this computer: by its machine ID, never by its host name (BK-12)
+export function isOwnPlan(plan, computer) {
+  return computer.machine !== null && plan.machine === computer.machine;
+}
+
+// the badge of a backup plan of another computer; one of the host name of this one says so (BK-12)
+export function otherComputer(plan, computer) {
+  return plan.host === computer.host
+    ? text('common.other_computer_same_name', { host: plan.host })
+    : text('ui.plans.other_computer', { host: plan.host });
 }

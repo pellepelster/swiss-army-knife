@@ -10,6 +10,9 @@ common:
     file_too_large: "The file is larger than %{max} bytes, the most a plan takes."
     file_not_text: "The file is not a text file."
     file_unreadable: "%{file} cannot be read: %{error}"
+  same_host_name: "That computer has the same host name as this one."
+  other_computer_same_name: "Another computer named %{host}"
+  no_machine: "SAK Restic Backup cannot read the ID of this computer, which tells it apart from others: %{error}"
   path_unusable: "%{path} cannot be in a plan: its name is not valid text or has a line break."
   checks:
     restic:

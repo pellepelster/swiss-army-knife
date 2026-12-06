@@ -15,7 +15,7 @@ import {
   rowName,
   runRows,
   entry,
-  thisHost,
+  thisComputer,
 } from './rows.js';
 import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
@@ -28,7 +28,8 @@ const status = $('snapshots-status');
 const list = $('snapshots-list');
 
 let shell = null;
-let host = null;
+// this computer (rows.js: thisComputer)
+let computer = null;
 // the repository whose snapshots the list shows, its id and its name
 let listed = null;
 // the backup plans of the user, to name a snapshot by the plan it is of
@@ -50,7 +51,7 @@ export async function showSnapshots() {
   // not before the backup plans are loaded: the list names the snapshots by them
   submit.disabled = true;
   try {
-    host = await thisHost();
+    computer = await thisComputer();
     const [repositories, loaded] = await Promise.all([invoke('repositories'), invoke('plans')]);
     plans = loaded;
     repositoryOptions(repository, repositories);
@@ -70,7 +71,9 @@ function snapshotRow(snapshot) {
   const time = new Date(snapshot.time).toLocaleString();
   const id = badge(snapshot.shortId);
   id.classList.add('sak-mono');
-  const badges = [id, badge(snapshot.hostname === host ? text('ui.snapshots.this_computer') : snapshot.hostname)];
+  // the host restic gave the snapshots of this computer (core/machine.rs), not its host name alone (BK-12)
+  const own = computer.resticHost !== null && snapshot.hostname === computer.resticHost;
+  const badges = [id, badge(own ? text('ui.snapshots.this_computer') : snapshot.hostname)];
   // the backup plan it is of, as rust tells it; none when that is not known or the plan is gone
   const plan = plans.find((each) => each.id === snapshot.planId);
   if (plan) badges.push(badge(plan.name));

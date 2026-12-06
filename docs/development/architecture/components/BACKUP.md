@@ -32,7 +32,8 @@ The backups of the user, made with restic on the computer of the user, into repo
 - `BACKUP-4` **A backup leaves the repositories out.** A backup of sakadmin (`SAKADMIN-6`) has the
   data of the apps, not the repositories of restic.
 - `BACKUP-5` **A backup plan belongs to one computer.** A backup plan is what restic backs up and where to: a repository
-  of the user and paths of one computer, named by its host name. It belongs to its owner only. The app changes and runs
+  of the user and paths of one computer, known by its machine ID (an app-specific hash of the ID of the system) and
+  named by its host name. It belongs to its owner only. The app changes and runs
   only the backup plans of the computer it runs on; it shows the others without changing them. A run of a backup plan
   makes a snapshot.
 - `BACKUP-6` **Backup plans stay on the deployment.** Their paths and excludes are kept there as user data: only their

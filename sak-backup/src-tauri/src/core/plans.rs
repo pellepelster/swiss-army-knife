@@ -36,6 +36,9 @@ pub struct PlanValues {
     pub name: String,
     pub repository_id: u64,
     pub host: String,
+    /// the machine ID of the computer (BK-12); the app puts in the one of this computer
+    #[serde(default)]
+    pub machine: String,
     pub paths: Vec<String>,
     #[serde(flatten)]
     pub keeps: Keeps,
@@ -58,6 +61,12 @@ pub enum PlanError {
     /// the backup plan is one of another computer (BACKUP-5)
     OtherComputer {
         host: String,
+        /// another computer of the host name of this one (BK-12)
+        same_name: bool,
+    },
+    /// the machine ID of this computer can not be read (BACKUP-5)
+    NoMachine {
+        error: String,
     },
     /// a path restic cannot be given as it is (DA-87): one that is not text, which comes here with
     /// the replacement character of a lossy conversion, or one with a line break, which
@@ -66,6 +75,15 @@ pub enum PlanError {
         path: String,
     },
     Api(ApiError),
+}
+
+impl From<api::NotOwn> for PlanError {
+    fn from(not_own: api::NotOwn) -> Self {
+        match not_own {
+            api::NotOwn::Other { host, same_name } => PlanError::OtherComputer { host, same_name },
+            api::NotOwn::NoMachine(error) => PlanError::NoMachine { error },
+        }
+    }
 }
 
 impl From<ApiError> for PlanError {
@@ -88,13 +106,21 @@ fn usable(values: &PlanValues) -> Result<(), PlanError> {
     }
 }
 
+/// creates a backup plan of this computer: its host name and its machine ID, whatever `values` say
 pub async fn create(sessions: &SessionManager, values: &PlanValues) -> Result<Value, PlanError> {
     usable(values)?;
+    let machine =
+        crate::core::machine::machine().map_err(|error| PlanError::NoMachine { error })?;
+    let values = PlanValues {
+        host: api::host(),
+        machine,
+        ..values.clone()
+    };
     Ok(api::send(sessions, reqwest::Method::POST, PLANS, &json!(values)).await?)
 }
 
-/// saves the backup plan `id` of this computer. It is read before: the host of the plan as it is
-/// counts, not the one of `values`, and stays (BACKUP-5)
+/// saves the backup plan `id` of this computer. It is read before: only one of this computer by its
+/// machine ID is saved, with the host name of now, whatever `values` say (BACKUP-5)
 pub async fn update(
     sessions: &SessionManager,
     id: u64,
@@ -102,20 +128,21 @@ pub async fn update(
 ) -> Result<Value, PlanError> {
     usable(values)?;
     let before = api::plan(sessions, id).await?;
-    let host = api::own_host(&before).map_err(|host| PlanError::OtherComputer { host })?;
+    let machine = api::own_machine(&before)?;
     let values = PlanValues {
-        host,
+        host: api::host(),
+        machine,
         ..values.clone()
     };
     let path = format!("{PLANS}/{id}");
     Ok(api::send(sessions, reqwest::Method::PUT, &path, &json!(values)).await?)
 }
 
-/// deletes the backup plan `id` of this computer (BACKUP-5), read before for its host; its
+/// deletes the backup plan `id` of this computer (BACKUP-5), read before for its machine ID; its
 /// repository and its snapshots stay
 pub async fn delete(sessions: &SessionManager, id: u64) -> Result<(), PlanError> {
     let plan = api::plan(sessions, id).await?;
-    api::own_host(&plan).map_err(|host| PlanError::OtherComputer { host })?;
+    api::own_machine(&plan)?;
     api::delete(sessions, &format!("{PLANS}/{id}")).await?;
     Ok(())
 }
@@ -155,7 +182,7 @@ mod tests {
     #[tokio::test]
     async fn a_plan_with_such_a_path_is_neither_created_nor_saved() {
         // nothing is sent
-        let (sessions, server) = instance("pc").await;
+        let (sessions, server) = instance("pc", OTHER_MACHINE).await;
         let values = PlanValues {
             paths: vec!["/home/a\nb".to_string()],
             ..PlanValues::of(&plan()).unwrap()
@@ -175,7 +202,7 @@ mod tests {
         assert_eq!(
             json!(values),
             json!({
-                "name": "home", "repositoryId": 1, "host": "pc", "paths": ["/home"],
+                "name": "home", "repositoryId": 1, "host": "pc", "machine": "", "paths": ["/home"],
                 "keepLast": null, "keepDaily": 7, "keepWeekly": null, "keepMonthly": null,
                 "keepYearly": null, "excludes": "", "excludeCaches": false,
             })
@@ -188,11 +215,19 @@ mod tests {
         }
     }
 
-    /// a session at a mock instance that has the plan 3 of the computer `host`
-    async fn instance(host: &str) -> (SessionManager, MockServer) {
+    /// a machine ID of another computer
+    const OTHER_MACHINE: &str = "fedcba9876543210fedcba9876543210";
+
+    fn this_machine() -> String {
+        crate::core::machine::machine().unwrap()
+    }
+
+    /// a session at a mock instance that has the plan 3 of the computer `host` with `machine`
+    async fn instance(host: &str, machine: &str) -> (SessionManager, MockServer) {
         let server = MockServer::start().await;
         let mut answer = plan();
         answer["host"] = json!(host);
+        answer["machine"] = json!(machine);
         let api = format!("{}/api/v1", server.uri());
         let user = json!({
             "username": "anna@example.org", "name": null, "expiresAt": null, "roles": ["user"],
@@ -241,30 +276,56 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_plan_is_one_of_this_computer_whatever_the_values_say() {
+        let (sessions, server) = instance("pc", OTHER_MACHINE).await;
+        let values = PlanValues {
+            host: "another".to_string(),
+            machine: OTHER_MACHINE.to_string(),
+            ..PlanValues::of(&plan()).unwrap()
+        };
+        // the mock answers no POST; what was sent counts
+        let _ = create(&sessions, &values).await;
+        let writes = writes(&server).await;
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].1["host"], json!(api::host()));
+        assert_eq!(writes[0].1["machine"], json!(this_machine()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_plan_of_another_computer_is_neither_changed_nor_deleted() {
         let other = format!("not-{}", api::host());
-        let (sessions, server) = instance(&other).await;
-        let refused = PlanError::OtherComputer {
-            host: other.clone(),
-        };
-        // also when the values name this computer: the plan as it is counts
-        for host in [other.clone(), api::host()] {
+        // by its machine ID: also one of the host name of this computer (BK-12), and one made
+        // before the machine IDs, which is of no computer
+        for (host, machine, same_name) in [
+            (other.clone(), OTHER_MACHINE, false),
+            (api::host(), OTHER_MACHINE, true),
+            (api::host(), "", true),
+        ] {
+            let (sessions, server) = instance(&host, machine).await;
+            let refused = PlanError::OtherComputer {
+                host: host.clone(),
+                same_name,
+            };
+            // also when the values name this computer: the plan as it is counts
             let values = PlanValues {
-                host,
+                host: api::host(),
+                machine: this_machine(),
                 ..PlanValues::of(&plan()).unwrap()
             };
             assert_eq!(update(&sessions, 3, &values).await, Err(refused.clone()));
+            assert_eq!(delete(&sessions, 3).await, Err(refused.clone()));
+            assert_eq!(writes(&server).await, []);
         }
-        assert_eq!(delete(&sessions, 3).await, Err(refused.clone()));
-        assert_eq!(writes(&server).await, []);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_plan_of_this_computer_is_changed_and_deleted_and_stays_of_it() {
-        let (sessions, server) = instance(&api::host()).await;
+        // another host name: the computer was renamed, its machine ID stays
+        let (sessions, server) = instance("old-name", &this_machine()).await;
         // values that name another computer do not move the plan to it
         let values = PlanValues {
             host: "another".to_string(),
+            machine: OTHER_MACHINE.to_string(),
             name: "renamed".to_string(),
             ..PlanValues::of(&plan()).unwrap()
         };
@@ -276,5 +337,6 @@ mod tests {
         assert_eq!(methods, ["PUT", "DELETE"]);
         assert_eq!(writes[0].1["name"], json!("renamed"));
         assert_eq!(writes[0].1["host"], json!(api::host()));
+        assert_eq!(writes[0].1["machine"], json!(this_machine()));
     }
 }

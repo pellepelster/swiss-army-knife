@@ -8,7 +8,10 @@ use sak_desktop_shared::api::ApiError;
 /// the text of a failed save or delete of a plan
 pub(super) fn plan_message(error: &PlanError) -> String {
     match error {
-        PlanError::OtherComputer { host } => t!("cli.plan_other_computer", host = host).to_string(),
+        PlanError::OtherComputer { host, same_name } => {
+            texts::other_computer(&t!("cli.plan_other_computer", host = host), *same_name)
+        }
+        PlanError::NoMachine { error } => texts::no_machine(error),
         PlanError::PathUnusable { path } => t!("common.path_unusable", path = path).to_string(),
         PlanError::Api(error) => api_message(error),
     }
@@ -27,7 +30,10 @@ pub(super) fn message(error: &RunError) -> String {
         | RunError::WrongEnvironmentPassword
         | RunError::WrongKeptPassword => t!("common.password.wrong").to_string(),
         RunError::NoPassword => t!("cli.no_password").to_string(),
-        RunError::OtherComputer { host } => t!("cli.other_computer", host = host).to_string(),
+        RunError::OtherComputer { host, same_name } => {
+            texts::other_computer(&t!("cli.other_computer", host = host), *same_name)
+        }
+        RunError::NoMachine { error } => texts::no_machine(error),
         RunError::Locked { by, .. } => t!("common.run.locked", by = by).to_string(),
         RunError::NoSnapshot => t!("cli.no_snapshot").to_string(),
         RunError::NeedsInitUnreadable => t!("cli.needs_init_unreadable").to_string(),
@@ -92,9 +98,18 @@ mod tests {
     fn a_save_or_a_delete_of_a_plan_that_failed_says_why() {
         assert_eq!(
             plan_message(&PlanError::OtherComputer {
-                host: "server".to_string()
+                host: "server".to_string(),
+                same_name: false,
             }),
             "This plan belongs to the computer server; change or delete it there."
+        );
+        // another computer of the host name of this one (BK-12)
+        assert_eq!(
+            plan_message(&PlanError::OtherComputer {
+                host: "server".to_string(),
+                same_name: true,
+            }),
+            "This plan belongs to the computer server; change or delete it there. That computer has the same host name as this one."
         );
         assert_eq!(
             plan_message(&PlanError::Api(ApiError::SignedOut)),

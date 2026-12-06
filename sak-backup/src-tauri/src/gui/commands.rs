@@ -19,9 +19,28 @@ use tauri::State;
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
 
+/// this computer as the page needs it (BACKUP-5): its host name, its machine ID, by which a plan is
+/// one of it, and the host restic gives its snapshots; neither of the two when the ID can not be read
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThisComputer {
+    host: String,
+    machine: Option<String>,
+    restic_host: Option<String>,
+}
+
 #[tauri::command]
-pub fn host() -> String {
-    api::host()
+pub fn this_computer() -> ThisComputer {
+    let host = api::host();
+    let machine = crate::core::machine::machine().ok();
+    let restic_host = machine
+        .as_deref()
+        .map(|machine| crate::core::machine::restic_host(&host, machine));
+    ThisComputer {
+        host,
+        machine,
+        restic_host,
+    }
 }
 
 #[tauri::command]
