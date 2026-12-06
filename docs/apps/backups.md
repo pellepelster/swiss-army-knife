@@ -70,7 +70,9 @@ On Windows, then start `sakbackup.exe` in `%LOCALAPPDATA%\Programs\sakbackup`:
   quits. During a backup, the icon shows the progress as a bar. If you close the window while a backup or a restore
   runs, it goes to the tray and the run goes on. Quit asks first and stops the run. A desktop without a tray, such
   as GNOME without an extension, has no icon, and closing the window works as before.
-- Restic Backup needs [restic](https://restic.net) 0.16.0 or newer on your computer. At its start it looks for restic
+- Restic Backup needs [restic](https://restic.net) 0.17.0 or newer on your computer. The package of Ubuntu 24.04 and
+  Linux Mint 22 has 0.16.4, which is too old: install a newer restic from its
+  [releases](https://github.com/restic/restic/releases) instead. At its start Restic Backup looks for restic
   and shows the version it found; without restic, or with an older one, it says so and stops. On the command line, a
   run, a restore and the commands of the snapshots check the version too.
 - If restic cannot read a file or a folder, the backup is made without it, and Restic Backup lists it after the run.

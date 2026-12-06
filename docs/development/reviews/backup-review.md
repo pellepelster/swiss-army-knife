@@ -57,6 +57,4 @@ replaced. Until then the risk is accepted in [ACCEPTED-RISKS.md](../ACCEPTED-RIS
 
 - the proxies of the user and the variables of restic that tune it (`RESTIC_CACHE_DIR`, `RESTIC_COMPRESSION`, …)
   reach restic, the other `RESTIC_*` no longer do: an environment of known variables only
-- the minimum is restic 0.16: it can not overwrite read-only files in a restore in place, 0.17 with
-  `--overwrite if-changed` leaves unchanged files alone
 - `restic snapshots --json` is read as a whole, also to look up one id, and rendered in one go

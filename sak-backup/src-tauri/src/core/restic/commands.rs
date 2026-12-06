@@ -156,7 +156,11 @@ impl Restic<'_> {
         };
         self.unlocked(|| {
             let mut command = self.command();
-            command.args(["restore", &from, "--target"]).arg(target);
+            // a file that is there is written over when it differs, also a read-only one; one that
+            // is the same stays as it is
+            command
+                .args(["restore", &from, "--overwrite", "if-changed", "--target"])
+                .arg(target);
             for only in only {
                 command.args(["--include", only]);
             }

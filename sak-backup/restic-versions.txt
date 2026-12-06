@@ -1,8 +1,7 @@
 # the releases of restic that sakbackup is tested with, on linux, macOS and windows (mise run backup:test:restic).
 # The oldest is the minimum (core/restic/program.rs), the others are the ones of the supported linux distributions, as of
 # 2026-11-30, and the newest:
-# 0.16.0 the minimum
-# 0.16.4 Ubuntu 24.04, Linux Mint 22
+# 0.17.0 the minimum, the first with --overwrite of a restore (Ubuntu 24.04 and Linux Mint 22 have 0.16.4)
 # 0.17.1 openSUSE Leap 16.0
 # 0.18.0 Debian 13, LMDE 7
 # 0.18.1 Ubuntu 26.04
@@ -10,14 +9,10 @@
 # 0.20.0 Arch Linux, openSUSE Tumbleweed
 # Each line: the version, the end of the name of its download (restic_<version>_<end>) and its sha-256, as the
 # SHA256SUMS of the release has it
-0.16.0 linux_amd64.bz2 492387572bb2c4de904fa400636e05492e7200b331335743d46f2f2874150162
-0.16.0 darwin_amd64.bz2 c7652b1555ab67b927ea24b856f1a81cbd21067afbbce16ee6db88022714dfde
-0.16.0 darwin_arm64.bz2 15229ecd98cf8496d02e8a4918a27099d2e8202e559e5d2e3e92b4cdc4bcc5ec
-0.16.0 windows_amd64.zip 9ec893fc952f4e45307f8cd603b6de2f396e1ad757af6847c00a148257c0dfb7
-0.16.4 linux_amd64.bz2 3d4d43c169a9e28ea76303b1e8b810f0dcede7478555fdaa8959971ad499e324
-0.16.4 darwin_amd64.bz2 6b2fc43f794182788aaa8dae50f1f731c33c5126558e621d693c18455aae92cc
-0.16.4 darwin_arm64.bz2 10b3f5491e54c82b421980e848542f8f589ad6635f83fb2d89d9996cb37ac9c7
-0.16.4 windows_amd64.zip 911a1b84f2100d2ac691c0bb28955fd2ab65e76cb2dbe651b21f6072a508e2be
+0.17.0 linux_amd64.bz2 fec7ade9f12c30bd6323568dbb0f81a3f98a3c86acc8161590235c0f18194022
+0.17.0 darwin_amd64.bz2 a1ad8df9d1ea7ad06e8d124238448640fdaadc708b61e38ca378de15aac47e5a
+0.17.0 darwin_arm64.bz2 612691d7e5100f1714fd4ce7c2ecee2c5b0447d68b480278d54ec58f6c7e2e29
+0.17.0 windows_amd64.zip 8578d2a63bbedd34669ed4cd8b332fb3aecfd3480ea3ef6d0c692e6fc146cb3e
 0.17.1 linux_amd64.bz2 bdfaf16fe933136e3057e64e28624f2e0451dbd47e23badb2d37dbb60fdb6a70
 0.17.1 darwin_amd64.bz2 bbe5398b0a9bddb89a524821df31fc63a1ce8ff25ef41c99f7f5f090d8fcaa4b
 0.17.1 darwin_arm64.bz2 566fe53499d05440d4a9539a9294b760877654c62fdfec3f8c988069615e3e9a

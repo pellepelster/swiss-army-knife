@@ -138,7 +138,7 @@ fn a_restic_that_is_too_old_is_refused_before_it_does_anything() {
         let output = command.env("PATH", &path).output().unwrap();
         let said = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{args:?}: {said}");
-        let old = "restic 0.15.2 on this computer is too old. Update it to 0.16.0 or newer.";
+        let old = "restic 0.15.2 on this computer is too old. Update it to 0.17.0 or newer.";
         assert!(said.contains(old), "{args:?}: {said}");
     }
     let calls = std::fs::read_to_string(&calls).unwrap();

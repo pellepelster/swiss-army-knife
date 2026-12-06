@@ -41,7 +41,7 @@ class SakbackupWindowTest {
             val check = page.locator("#checks li")
             assertThat(check).hasCount(1)
             assertThat(check.locator(".check-name")).hasText("Find restic")
-            assertThat(check.locator(".check-detail")).hasText("restic 0.16.4")
+            assertThat(check.locator(".check-detail")).hasText("restic 0.17.1")
             // the sign-in replaces the splash screen once the checks passed
             assertThat(page.locator("#view-login")).isVisible()
             assertThat(page.locator("#view-splash")).isHidden()

@@ -45,9 +45,9 @@ fn package_dirs() -> Vec<PathBuf> {
         .to_vec()
 }
 
-/// the oldest restic all integration tests pass with: an older one restores no folder of a snapshot
-/// (a restore where the files were on windows) and keeps fewer snapshots with the same numbers
-pub(crate) const MINIMUM: &str = "0.16.0";
+/// the oldest restic sakbackup works with: a restore in place needs `--overwrite if-changed` of
+/// 0.17, which writes over a read-only file and leaves alone a file that did not change (BK-22)
+pub(crate) const MINIMUM: &str = "0.17.0";
 
 /// whether sakbackup works with this version, e.g. `0.18.0` or `0.17.0-dev`; also with one that is
 /// not understood, e.g. of a build of one's own
@@ -221,10 +221,18 @@ mod tests {
 
     #[test]
     fn a_restic_older_than_the_minimum_is_refused_by_its_numbers() {
-        for version in ["0.9.6", "0.15.2", "0.15.99", "0.15.2-dev", "0.15"] {
+        for version in [
+            "0.9.6",
+            "0.15.2",
+            "0.16.0",
+            "0.16.4",
+            "0.16.99",
+            "0.16.0-dev",
+            "0.16",
+        ] {
             assert!(!is_supported(version), "{version}");
         }
-        for version in ["0.16.0", "0.16", "0.16.0-dev", "0.17.3", "0.100.0", "1.0.0"] {
+        for version in ["0.17.0", "0.17", "0.17.0-dev", "0.17.3", "0.100.0", "1.0.0"] {
             assert!(is_supported(version), "{version}");
         }
         // not understood

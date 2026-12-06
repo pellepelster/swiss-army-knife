@@ -70,7 +70,7 @@ fn excludes() -> Value {
         checks(CheckEvent::Passed {
             id: ResticCheck.id(),
             name: ResticCheck.name(),
-            text: t!("common.checks.restic.passed", version = "0.16.4").to_string(),
+            text: t!("common.checks.restic.passed", version = "0.17.1").to_string(),
         }),
         true,
     );
@@ -181,7 +181,7 @@ fn window_fixtures() {
         checks(CheckEvent::Passed {
             id: restic.id(),
             name: restic.name(),
-            text: t!("common.checks.restic.passed", version = "0.16.4").to_string(),
+            text: t!("common.checks.restic.passed", version = "0.17.1").to_string(),
         }),
         true,
     );

@@ -62,8 +62,7 @@ macro_rules! versions {
 }
 
 versions!(
-    restic_0_16_0 = "0.16.0",
-    restic_0_16_4 = "0.16.4",
+    restic_0_17_0 = "0.17.0",
     restic_0_17_1 = "0.17.1",
     restic_0_18_0 = "0.18.0",
     restic_0_18_1 = "0.18.1",
