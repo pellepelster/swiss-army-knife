@@ -11,6 +11,9 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 
+// a machine id as sakbackup makes it (BK-12)
+private const val MACHINE = "0123456789abcdef0123456789abcdef"
+
 private const val ANNA = "anna@example.org"
 
 private const val BERT = "bert@example.org"
@@ -32,9 +35,9 @@ class ResticBackupPlanRepositoryTest {
     @Test
     fun `a backup plan keeps its repository, its host and its paths in their order`() {
         val laptop = repository(ANNA)
-        val values = ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/home/anna/Documents", "/home/anna/Notes"))
+        val values = ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/home/anna/Documents", "/home/anna/Notes"))
         val saved = (plans.insert(ANNA, values) as ResticBackupPlanWriteResult.Saved).plan
-        saved shouldBe ResticBackupPlan(saved.id, ANNA, "documents", laptop, "annas-laptop", values.paths, now, null)
+        saved shouldBe ResticBackupPlan(saved.id, ANNA, "documents", laptop, "annas-laptop", MACHINE, values.paths, now, null)
         plans.of(ANNA) shouldBe listOf(saved)
         plans.byId(BERT, saved.id) shouldBe null
         plans.of(BERT) shouldBe emptyList()
@@ -44,31 +47,42 @@ class ResticBackupPlanRepositoryTest {
     fun `a backup plan names a repository of its owner and a name of its own`() {
         val laptop = repository(ANNA)
         val bertsRepository = repository(BERT)
-        plans.insert(ANNA, ResticBackupPlanValues("documents", bertsRepository, "h", listOf("/a"))) shouldBe ResticBackupPlanWriteResult.UnknownRepository
-        plans.insert(ANNA, ResticBackupPlanValues("documents", 4711, "h", listOf("/a"))) shouldBe ResticBackupPlanWriteResult.UnknownRepository
-        plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", listOf("/a")))
-        plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", listOf("/b"))) shouldBe ResticBackupPlanWriteResult.NameTaken
+        plans.insert(ANNA, ResticBackupPlanValues("documents", bertsRepository, "h", MACHINE, listOf("/a"))) shouldBe ResticBackupPlanWriteResult.UnknownRepository
+        plans.insert(ANNA, ResticBackupPlanValues("documents", 4711, "h", MACHINE, listOf("/a"))) shouldBe ResticBackupPlanWriteResult.UnknownRepository
+        plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/a")))
+        plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/b"))) shouldBe ResticBackupPlanWriteResult.NameTaken
     }
 
     @Test
     fun `a change replaces the values and the paths, of a backup plan of the owner only`() {
         val laptop = repository(ANNA)
-        val id = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
-        plans.insert(ANNA, ResticBackupPlanValues("other", laptop, "h", listOf("/c")))
+        val id = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
+        plans.insert(ANNA, ResticBackupPlanValues("other", laptop, "h", MACHINE, listOf("/c")))
         // what a run keeps is kept with the plan, none keeps every snapshot (BACKUP-8)
-        val changed = ResticBackupPlanValues("papers", laptop, "h2", listOf("/b", "/z"), ResticKeep(daily = 7, monthly = 12))
+        val changed = ResticBackupPlanValues("papers", laptop, "h2", MACHINE, listOf("/b", "/z"), ResticKeep(daily = 7, monthly = 12))
         plans.update(BERT, id, changed) shouldBe ResticBackupPlanWriteResult.NotFound
         plans.update(ANNA, id, changed.copy(name = "other")) shouldBe ResticBackupPlanWriteResult.NameTaken
         plans.update(ANNA, id, changed.copy(repositoryId = 4711)) shouldBe ResticBackupPlanWriteResult.UnknownRepository
         (plans.update(ANNA, id, changed) as ResticBackupPlanWriteResult.Saved).plan shouldBe
-            ResticBackupPlan(id, ANNA, "papers", laptop, "h2", listOf("/b", "/z"), now, now, ResticKeep(daily = 7, monthly = 12))
+            ResticBackupPlan(id, ANNA, "papers", laptop, "h2", MACHINE, listOf("/b", "/z"), now, now, ResticKeep(daily = 7, monthly = 12))
         (plans.update(ANNA, id, changed.copy(keep = ResticKeep())) as ResticBackupPlanWriteResult.Saved).plan.keep shouldBe ResticKeep()
+    }
+
+    @Test
+    fun `a backup plan stays with its machine, another of the same host name changes nothing (BK-12)`() {
+        val laptop = repository(ANNA)
+        val values = ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/a"))
+        val saved = (plans.insert(ANNA, values) as ResticBackupPlanWriteResult.Saved).plan
+        saved.machine shouldBe MACHINE
+        val other = values.copy(machine = "fedcba9876543210fedcba9876543210", paths = listOf("/b"))
+        plans.update(ANNA, saved.id, other) shouldBe ResticBackupPlanWriteResult.OtherMachine
+        plans.byId(ANNA, saved.id)!!.paths shouldBe listOf("/a")
     }
 
     @Test
     fun `a delete keeps the backup plan and its paths as deleted, of the owner only`() {
         val laptop = repository(ANNA)
-        val id = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
+        val id = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
 
         plans.delete(BERT, id) shouldBe false
         plans.byId(ANNA, id)?.name shouldBe "documents"
@@ -81,16 +95,16 @@ class ResticBackupPlanRepositoryTest {
         database.dsl.fetchCount(RESTIC_BACKUP_PLAN_PATHS, RESTIC_BACKUP_PLAN_PATHS.PLAN_ID.eq(id), RESTIC_BACKUP_PLAN_PATHS.DELETED_AT.isNull) shouldBe 0
         database.dsl.fetchCount(RESTIC_BACKUP_PLAN_PATHS, RESTIC_BACKUP_PLAN_PATHS.PLAN_ID.eq(id)) shouldBe 2
         // the name is free again
-        (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", listOf("/a"))) is ResticBackupPlanWriteResult.Saved) shouldBe true
+        (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/a"))) is ResticBackupPlanWriteResult.Saved) shouldBe true
     }
 
     @Test
     fun `a deleted repository takes its backup plans of every computer and their paths, of the owner only (BACKUP-9)`() {
         val laptop = repository(ANNA)
         val other = (repositories.insert(ANNA, "nas", "Nas", "token-nas") as ResticRepositoryInsertResult.Inserted).repository.id
-        val here = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
-        val there = (plans.insert(ANNA, ResticBackupPlanValues("photos", laptop, "annas-desktop", listOf("/c"))) as ResticBackupPlanWriteResult.Saved).plan.id
-        val kept = (plans.insert(ANNA, ResticBackupPlanValues("music", other, "annas-laptop", listOf("/d"))) as ResticBackupPlanWriteResult.Saved).plan.id
+        val here = (plans.insert(ANNA, ResticBackupPlanValues("documents", laptop, "annas-laptop", MACHINE, listOf("/a", "/b"))) as ResticBackupPlanWriteResult.Saved).plan.id
+        val there = (plans.insert(ANNA, ResticBackupPlanValues("photos", laptop, "annas-desktop", MACHINE, listOf("/c"))) as ResticBackupPlanWriteResult.Saved).plan.id
+        val kept = (plans.insert(ANNA, ResticBackupPlanValues("music", other, "annas-laptop", MACHINE, listOf("/d"))) as ResticBackupPlanWriteResult.Saved).plan.id
 
         repositories.delete(BERT, laptop) shouldBe false
         repositories.of(ANNA).map { it.id } shouldBe listOf(laptop, other)
@@ -113,7 +127,7 @@ class ResticBackupPlanRepositoryTest {
     @Test
     fun `the excludes are kept with the plan, a change of them is a change of the plan`() {
         val laptop = repository(ANNA)
-        val values = ResticBackupPlanValues("documents", laptop, "h", listOf("/a"))
+        val values = ResticBackupPlanValues("documents", laptop, "h", MACHINE, listOf("/a"))
         val saved = (plans.insert(ANNA, values) as ResticBackupPlanWriteResult.Saved).plan
         // a plan made without leaves out nothing
         saved.excludes shouldBe ResticExcludes("", caches = false)

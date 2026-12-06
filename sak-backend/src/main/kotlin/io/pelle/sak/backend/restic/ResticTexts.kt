@@ -10,6 +10,8 @@ object ResticTexts : Catalog("restic") {
     val REPOSITORY_EXISTS = text("repository_exists")
     val FIRST_REPOSITORY = text("first_repository")
     val INVALID_HOST = text("invalid_host")
+    val INVALID_MACHINE = text("invalid_machine")
+    val OTHER_MACHINE = text("other_machine")
     val NO_PATHS = text("no_paths")
     val TOO_MANY_PATHS = text("too_many_paths")
     val DOUBLE_PATH = text("double_path")

@@ -779,22 +779,31 @@ class SakAppsTest {
             // the backup plans into them, of the paths of one computer (BACKUP-5, BACKUP-6)
             get(port, "/api/v1/restic/plans").statusCode() shouldBe 401
             val plan =
-                post(port, "/api/v1/restic/plans", """{"name":"documents","repositoryId":$id,"host":"annas-laptop","paths":["/home/anna/Documents"]}""", admin)
+                post(port, "/api/v1/restic/plans", """{"name":"documents","repositoryId":$id,"host":"annas-laptop","machine":"0123456789abcdef0123456789abcdef","paths":["/home/anna/Documents"]}""", admin)
                     .let {
                         it.statusCode() shouldBe 201
                         it.json().string("host") shouldBe "annas-laptop"
+                        it.json().string("machine") shouldBe "0123456789abcdef0123456789abcdef"
                         it.json().getValue("paths").jsonArray.map { path -> path.jsonPrimitive.content } shouldBe listOf("/home/anna/Documents")
                         it.json().string("id")
                     }
-            post(port, "/api/v1/restic/plans", """{"name":"documents","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 409
-            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","paths":["relative"]}""", admin).let {
+            post(port, "/api/v1/restic/plans", """{"name":"documents","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 409
+            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["relative"]}""", admin).let {
                 it.statusCode() shouldBe 400
                 it.body() shouldContain "restic.invalid_path"
             }
-            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","paths":[]}""", admin).body() shouldContain "restic.no_paths"
+            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":[]}""", admin).body() shouldContain "restic.no_paths"
+            // a machine id as the app makes it, and none is no plan (BK-12)
+            for (machine in listOf("", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "annas-laptop")) {
+                post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","machine":"$machine","paths":["/a"]}""", admin).let {
+                    it.statusCode() shouldBe 400
+                    it.body() shouldContain "restic.invalid_machine"
+                }
+            }
+            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 400
             // a repository of another user is none of the user
-            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","paths":["/a"]}""", second).statusCode() shouldBe 422
-            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$id,"host":"annas-laptop","paths":["/b","/c"],"keepDaily":7}""", admin)
+            post(port, "/api/v1/restic/plans", """{"name":"x","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", second).statusCode() shouldBe 422
+            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$id,"host":"annas-laptop","machine":"0123456789abcdef0123456789abcdef","paths":["/b","/c"],"keepDaily":7}""", admin)
                 .json()
                 .let {
                     it.string("name") shouldBe "papers"
@@ -805,16 +814,22 @@ class SakAppsTest {
                     it.containsKey("updatedAt") shouldBe true
                 }
             get(port, "/api/v1/restic/plans/$plan", admin).json().string("name") shouldBe "papers"
+            // another computer of the same host name does not take the plan over (BK-12)
+            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$id,"host":"annas-laptop","machine":"fedcba9876543210fedcba9876543210","paths":["/b","/c"]}""", admin).let {
+                it.statusCode() shouldBe 409
+                it.body() shouldContain "restic.other_machine"
+            }
+            get(port, "/api/v1/restic/plans/$plan", admin).json().string("machine") shouldBe "0123456789abcdef0123456789abcdef"
             get(port, "/api/v1/restic/plans/$plan", second).statusCode() shouldBe 404
             get(port, "/api/v1/restic/plans", second).json().getValue("items").jsonArray shouldBe JsonArray(emptyList())
             // a change by another user, to a name taken, to a repository of another user
             val secondsRepository = repositories(second).single { it.string("name") == "laptop" }.string("id")
-            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$secondsRepository,"host":"h","paths":["/a"]}""", second).statusCode() shouldBe 404
-            post(port, "/api/v1/restic/plans", """{"name":"music","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 201
-            put(port, "/api/v1/restic/plans/$plan", """{"name":"music","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 409
-            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$secondsRepository,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 422
+            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$secondsRepository,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", second).statusCode() shouldBe 404
+            post(port, "/api/v1/restic/plans", """{"name":"music","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 201
+            put(port, "/api/v1/restic/plans/$plan", """{"name":"music","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 409
+            put(port, "/api/v1/restic/plans/$plan", """{"name":"papers","repositoryId":$secondsRepository,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 422
             // the pages of the list, by name
-            post(port, "/api/v1/restic/plans", """{"name":"zebra","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 201
+            post(port, "/api/v1/restic/plans", """{"name":"zebra","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 201
             fun page(query: String) = get(port, "/api/v1/restic/plans?$query", admin).json()
             page("limit=2").let {
                 it.getValue("items").jsonArray.map { item -> item.jsonObject.string("name") } shouldBe listOf("music", "papers")
@@ -830,13 +845,13 @@ class SakAppsTest {
             post(
                 port,
                 "/api/v1/restic/plans",
-                """{"name":"home","repositoryId":$id,"host":"h","paths":["/home/anna"],"excludes":"# caches\r\n${'$'}HOME/.cache\r\nnode_modules\r\n","excludeCaches":true}""",
+                """{"name":"home","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/home/anna"],"excludes":"# caches\r\n${'$'}HOME/.cache\r\nnode_modules\r\n","excludeCaches":true}""",
                 admin,
             ).json().let {
                 it.string("excludes") shouldBe "# caches\n${'$'}HOME/.cache\nnode_modules"
                 it.string("excludeCaches") shouldBe "true"
             }
-            post(port, "/api/v1/restic/plans", """{"name":"long","repositoryId":$id,"host":"h","paths":["/a"],"excludes":"${"x".repeat(65537)}"}""", admin).let {
+            post(port, "/api/v1/restic/plans", """{"name":"long","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"],"excludes":"${"x".repeat(65537)}"}""", admin).let {
                 it.statusCode() shouldBe 400
                 it.body() shouldContain "restic.too_many_excludes"
             }
@@ -852,7 +867,7 @@ class SakAppsTest {
             page("").getValue("items").jsonArray.map { it.jsonObject.string("name") } shouldBe listOf("music", "zebra")
             get(port, "/api/v1/restic/repositories/$id/token", admin).statusCode() shouldBe 200
             // its name is free again
-            post(port, "/api/v1/restic/plans", """{"name":"papers","repositoryId":$id,"host":"h","paths":["/a"]}""", admin).statusCode() shouldBe 201
+            post(port, "/api/v1/restic/plans", """{"name":"papers","repositoryId":$id,"host":"h","machine":"0123456789abcdef0123456789abcdef","paths":["/a"]}""", admin).statusCode() shouldBe 201
 
             // a repository is deleted by its owner only, once, with its backup plans; its token and its
             // login are refused from then on, its files stay (BACKUP-9)

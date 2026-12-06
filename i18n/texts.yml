@@ -115,6 +115,12 @@ backend:
     invalid_host:
       en: "A host name must have at most 253 characters: letters, digits, '.', '-' and '_'."
       de: "Ein Hostname darf höchstens 253 Zeichen haben: Buchstaben, Ziffern, '.', '-' und '_'."
+    invalid_machine:
+      en: "A machine ID has 32 characters: digits and the letters a to f."
+      de: "Eine Machine-ID hat 32 Zeichen: Ziffern und die Buchstaben a bis f."
+    other_machine:
+      en: "This plan belongs to another computer; change it there."
+      de: "Dieser Plan gehört zu einem anderen Computer; ändere ihn dort."
     no_paths: { en: "A plan must have at least one path.", de: "Ein Plan muss mindestens einen Pfad haben." }
     too_many_paths: { en: "A plan can have at most %{max} paths.", de: "Ein Plan kann höchstens %{max} Pfade haben." }
     double_path: { en: "A path must be in a plan only once.", de: "Ein Pfad darf in einem Plan nur einmal vorkommen." }

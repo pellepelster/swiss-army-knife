@@ -71,6 +71,10 @@ backup.
 Fix: an id of the computer of its own (e.g. the machine id) with the plan; a warning when plans of two computers
 share a name.
 
+Done in the backend: a plan has a `machine` (32 hex digits, `V17`), a new plan needs it, a change keeps it (409
+`restic.other_machine`); a plan made before has none. Open: sakbackup sends it and decides by it, and restic gets a
+`--host` of its own for each computer, so a backup takes no snapshot of another computer of the name as its parent.
+
 ## Could fix
 
 ### `BK-22` Small things of sakbackup (read)

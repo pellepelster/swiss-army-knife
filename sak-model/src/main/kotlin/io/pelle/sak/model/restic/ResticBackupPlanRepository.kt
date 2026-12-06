@@ -30,6 +30,9 @@ data class ResticBackupPlanValues(
     val repositoryId: Int,
     // the host name of the computer the paths are on
     val host: String,
+    // the machine id of that computer, which tells it apart from another of the same host name
+    // (BK-12); it stays with the plan
+    val machine: String,
     // in their order (BACKUP-6)
     val paths: List<String>,
     val keep: ResticKeep = ResticKeep(),
@@ -51,6 +54,8 @@ data class ResticBackupPlan(
     val name: String,
     val repositoryId: Int,
     val host: String,
+    // empty for a plan made before the machine ids
+    val machine: String,
     val paths: List<String>,
     val createdAt: Instant,
     val updatedAt: Instant?,
@@ -69,6 +74,10 @@ sealed interface ResticBackupPlanWriteResult {
 
     // the repository the backup plan names is none of the owner (API-6)
     data object UnknownRepository : ResticBackupPlanWriteResult
+
+    // the backup plan belongs to another computer than the one of the values: a plan stays with its
+    // computer (BK-12)
+    data object OtherMachine : ResticBackupPlanWriteResult
 
     // the owner has another backup plan of the name
     data object NameTaken : ResticBackupPlanWriteResult
@@ -113,6 +122,7 @@ class ResticBackupPlanRepository(
                         .set(RESTIC_BACKUP_PLANS.NAME, values.name)
                         .set(RESTIC_BACKUP_PLANS.REPOSITORY_ID, values.repositoryId)
                         .set(RESTIC_BACKUP_PLANS.HOST, values.host)
+                        .set(RESTIC_BACKUP_PLANS.MACHINE, values.machine)
                         .set(keepColumns(values.keep))
                         .set(RESTIC_BACKUP_PLANS.EXCLUDES, values.excludes.patterns)
                         .set(RESTIC_BACKUP_PLANS.EXCLUDE_CACHES, values.excludes.caches)
@@ -136,7 +146,8 @@ class ResticBackupPlanRepository(
         try {
             database.dsl.transactionResult { configuration ->
                 val dsl = DSL.using(configuration)
-                record(dsl, owner, id) ?: return@transactionResult ResticBackupPlanWriteResult.NotFound
+                val before = record(dsl, owner, id) ?: return@transactionResult ResticBackupPlanWriteResult.NotFound
+                if (before.machine != values.machine) return@transactionResult ResticBackupPlanWriteResult.OtherMachine
                 if (!ownsRepository(dsl, owner, values.repositoryId)) return@transactionResult ResticBackupPlanWriteResult.UnknownRepository
                 val now = clock.instant()
                 // other paths, or the paths in another order, change the plan as its name does
@@ -256,7 +267,7 @@ class ResticBackupPlanRepository(
     private fun ResticBackupPlansRecord.toPlan(dsl: DSLContext): ResticBackupPlan {
         val paths = paths(dsl, id!!)
         val keep = ResticKeep(keepLast, keepDaily, keepWeekly, keepMonthly, keepYearly)
-        return ResticBackupPlan(id!!, owner!!, name!!, repositoryId!!, host!!, paths, createdAt!!, updatedAt, keep, ResticExcludes(excludes!!, excludeCaches!!))
+        return ResticBackupPlan(id!!, owner!!, name!!, repositoryId!!, host!!, machine!!, paths, createdAt!!, updatedAt, keep, ResticExcludes(excludes!!, excludeCaches!!))
     }
 
     // the columns of the keep setting (BACKUP-8)

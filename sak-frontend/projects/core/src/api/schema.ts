@@ -4109,7 +4109,7 @@ export interface paths {
     put?: never;
     /**
      * Create a backup plan of restic
-     * @description A repository of the user and the absolute paths of one computer, named by its host name.
+     * @description A repository of the user and the absolute paths of one computer, known by its machine ID and named by its host name.
      */
     post: {
       parameters: {
@@ -4133,7 +4133,7 @@ export interface paths {
             'application/json': components['schemas']['ResticBackupPlanResponse'];
           };
         };
-        /** @description An invalid name, host or path, or a malformed request */
+        /** @description An invalid name, host, machine ID or path, or a malformed request */
         400: {
           headers: {
             [name: string]: unknown;
@@ -4210,7 +4210,7 @@ export interface paths {
     };
     /**
      * Change a backup plan of restic
-     * @description Replaces all values of a backup plan of the user, its paths as a whole.
+     * @description Replaces all values of a backup plan of the user, its paths as a whole; its machine ID stays.
      */
     put: {
       parameters: {
@@ -4237,7 +4237,7 @@ export interface paths {
             'application/json': components['schemas']['ResticBackupPlanResponse'];
           };
         };
-        /** @description An invalid name, host or path, or a malformed request */
+        /** @description An invalid name, host, machine ID or path, or a malformed request */
         400: {
           headers: {
             [name: string]: unknown;
@@ -4255,7 +4255,7 @@ export interface paths {
             'application/json': components['schemas']['ApiErrorResponse'];
           };
         };
-        /** @description The user has another backup plan of the name */
+        /** @description The user has another backup plan of the name, or the plan is of another machine */
         409: {
           headers: {
             [name: string]: unknown;
@@ -5913,6 +5913,7 @@ export interface components {
       name: string;
       repositoryId: number;
       host: string;
+      machine: string;
       paths: string[];
       createdAt: string;
       updatedAt?: string | null;
@@ -5929,6 +5930,7 @@ export interface components {
       name: string;
       repositoryId: number;
       host: string;
+      machine: string;
       paths: string[];
       keepLast?: number | null;
       keepDaily?: number | null;

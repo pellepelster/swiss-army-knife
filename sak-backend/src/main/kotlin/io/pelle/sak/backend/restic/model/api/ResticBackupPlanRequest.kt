@@ -10,6 +10,9 @@ data class ResticBackupPlanRequest(
     val repositoryId: Int,
     // the host name of the computer the paths are on
     val host: String,
+    // the machine id of that computer, 32 hex digits of a hash the app makes of the id of the system;
+    // it tells two computers of one host name apart and stays with the plan (BK-12)
+    val machine: String,
     // absolute paths of files or folders, in their order (BACKUP-6)
     val paths: List<String>,
     // how many of the last, daily, weekly, monthly and yearly snapshots a run keeps, each from 1 to

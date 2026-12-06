@@ -5,6 +5,8 @@ no_name: "The description needs a letter or a digit, the name of the repository 
 repository_exists: "A repository with the name %{name} already exists."
 first_repository: "My Backups"
 invalid_host: "A host name must have at most 253 characters: letters, digits, '.', '-' and '_'."
+invalid_machine: "A machine ID has 32 characters: digits and the letters a to f."
+other_machine: "This plan belongs to another computer; change it there."
 no_paths: "A plan must have at least one path."
 too_many_paths: "A plan can have at most %{max} paths."
 double_path: "A path must be in a plan only once."

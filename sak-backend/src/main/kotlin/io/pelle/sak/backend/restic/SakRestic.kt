@@ -84,6 +84,7 @@ private fun ResticBackupPlan.response() =
         name,
         repositoryId,
         host,
+        machine,
         paths,
         createdAt.apiTime(),
         updatedAt?.apiTime(),
@@ -101,6 +102,7 @@ private fun ResticBackupPlanRequest.values() =
         name,
         repositoryId,
         host,
+        machine,
         paths,
         ResticKeep(keepLast, keepDaily, keepWeekly, keepMonthly, keepYearly),
         ResticExcludes(excludes, excludeCaches),
@@ -115,6 +117,7 @@ private suspend fun ApplicationCall.respondPlan(
     ResticBackupPlanSaveResult.NotFound -> respond(HttpStatusCode.NotFound)
     ResticBackupPlanSaveResult.UnknownRepository -> respondErrors(ResticTexts.UNKNOWN_REPOSITORY, status = HttpStatusCode.UnprocessableEntity)
     ResticBackupPlanSaveResult.Exists -> respondErrors(ResticTexts.PLAN_EXISTS, status = HttpStatusCode.Conflict)
+    ResticBackupPlanSaveResult.OtherMachine -> respondErrors(ResticTexts.OTHER_MACHINE, status = HttpStatusCode.Conflict)
 }
 
 // the most a request of a backup plan has: its excludes (ResticBackupPlanService.MAX_EXCLUDES_BYTES)
@@ -156,7 +159,7 @@ fun Route.restic(
         }.describe {
             tag(RESTIC_TAG)
             summary = "Create a backup plan of restic"
-            description = "A repository of the user and the absolute paths of one computer, named by its host name."
+            description = "A repository of the user and the absolute paths of one computer, known by its machine ID and named by its host name."
             requestBody {
                 required = true
                 schema = jsonSchema<ResticBackupPlanRequest>()
@@ -166,7 +169,7 @@ fun Route.restic(
                     description = "The new backup plan"
                     schema = jsonSchema<ResticBackupPlanResponse>()
                 }
-                errors(HttpStatusCode.BadRequest, "An invalid name, host or path, or a malformed request")
+                errors(HttpStatusCode.BadRequest, "An invalid name, host, machine ID or path, or a malformed request")
                 errors(HttpStatusCode.Conflict, "The user has a backup plan of the name")
                 errors(HttpStatusCode.UnprocessableEntity, "The repository is none of the user")
             }
@@ -198,7 +201,7 @@ fun Route.restic(
         }.describe {
             tag(RESTIC_TAG)
             summary = "Change a backup plan of restic"
-            description = "Replaces all values of a backup plan of the user, its paths as a whole."
+            description = "Replaces all values of a backup plan of the user, its paths as a whole; its machine ID stays."
             parameters { planId() }
             requestBody {
                 required = true
@@ -209,9 +212,9 @@ fun Route.restic(
                     description = "The changed backup plan"
                     schema = jsonSchema<ResticBackupPlanResponse>()
                 }
-                errors(HttpStatusCode.BadRequest, "An invalid name, host or path, or a malformed request")
+                errors(HttpStatusCode.BadRequest, "An invalid name, host, machine ID or path, or a malformed request")
                 errors(HttpStatusCode.NotFound, "The user has no such backup plan")
-                errors(HttpStatusCode.Conflict, "The user has another backup plan of the name")
+                errors(HttpStatusCode.Conflict, "The user has another backup plan of the name, or the plan is of another machine")
                 errors(HttpStatusCode.UnprocessableEntity, "The repository is none of the user")
             }
         }
