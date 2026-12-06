@@ -345,7 +345,7 @@ jobs:
           key: restic-downloads-${{ matrix.platform }}-${{ runner.arch }}-${{ hashFiles('sak-backup/restic-versions.txt') }}
       # the shared crate where the apps run; on linux test-unit has it (DA-103)
       - if: matrix.platform != 'linux'
-        run: cd sak-desktop-shared && mise exec -- cargo nextest run --locked --no-fail-fast --features sign-in
+        run: mise run desktop:test:shared
       - run: mise run backup:test:restic
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

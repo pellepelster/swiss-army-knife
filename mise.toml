@@ -13,7 +13,7 @@ pipx = { version = "1.19.2", os = ["linux", "macos"] }
 # sakadmin (sak-admin-cli) and sakbackup: tauri 2, the rust core in src-tauri/, the web ui in ui/; the tauri
 # command line of both is an npm package of sak-admin-cli/package.json, installed by its lockfile
 # (admin-cli:install)
-rust = "1.100.1"
+rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # the docs site (site/), go for the hugo modules
 "hugo-extended" = "0.170.1"
 go = "1.27.4"
@@ -902,6 +902,13 @@ for crate in sak-admin-cli/cloud sak-admin-cli/src-tauri sak-backup/src-tauri sa
 done
 (cd sak-desktop-shared && cargo clippy --locked --all-targets --features sign-in -- -D warnings)
 """
+
+# the tests of sak-desktop-shared with the sign-in, for the jobs of macOS and windows, where they
+# run apart from the apps (DA-103)
+[tasks."desktop:test:shared"]
+description = "Test sak-desktop-shared"
+dir = "{{config_root}}/sak-desktop-shared"
+run = "cargo nextest run --locked --no-fail-fast --features sign-in"
 
 # linux only, with dbus-run-session and gnome-keyring-daemon: the entries of the desktop apps in a
 # Secret Service of its own. It and the tests have a d-bus, a home and an environment of their own,
