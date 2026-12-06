@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`.
+once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`; `BK-9` is accepted in ACCEPTED-RISKS.md.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -50,17 +50,6 @@ left for later when the REST backend was designed; deleting snapshots and the ex
 
 Fix, to decide: the server keeps deleted files for some days before it removes them (locks apart); and a token can be
 replaced. Until then the risk is accepted in [ACCEPTED-RISKS.md](../ACCEPTED-RISKS.md).
-
-## Should fix
-
-### `BK-9` No quota: one user fills the volume for all (read)
-
-The only limit is the free space of the volume (2 GiB left, `WriteGuard`), and only while the repositories are on the
-volume: in the S3 storage there is none, a user's backups grow the bill of the bucket. On the volume, one user's
-backups make every upload of everyone answer 507; the buckets and the files share the volume. Quotas were left for
-later.
-
-Fix: a limit of bytes per repository or user, checked with the usage and the length of an upload.
 
 ## Could fix
 

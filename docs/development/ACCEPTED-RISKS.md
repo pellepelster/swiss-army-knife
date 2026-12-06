@@ -112,8 +112,11 @@ is in [SYSTEM.md](architecture/SYSTEM.md).
   files for some days, and a token can be replaced.
 
 - **A user has no quota.** The file storage takes any number of files of up to 10 MiB from each user, and a user can
-  not delete a file (`DM-6` of the review of the data model). Only `WriteGuard` keeps 2 GiB of the data volume free;
-  then the uploads of every user fail with 507. Accepted: the admin adds every user and knows them, and sees what each
+  not delete a file (`DM-6` of the review of the data model). The REST backend of restic takes any number of
+  repositories of each user, with files of up to 512 MiB (`BK-9` of the review of the backups). On the data volume
+  only `WriteGuard` keeps 2 GiB free; then the uploads of every user, of files, buckets and backups, fail with 507.
+  With the S3 storage turned on, the repositories of restic have no limit at all, and the backups of a user grow the
+  bill of the bucket. Accepted: the admin adds every user and knows them, and sees what each
   storage keeps (`StorageUsageService`). To revisit: a quota for each user.
 
 - **A photographed QR code signs in.** Whoever sees the code that connects an app signs in as its user (`SECURITY-3`).
