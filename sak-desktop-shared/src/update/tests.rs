@@ -52,10 +52,17 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn zip_of(name: &str, content: &[u8]) -> Vec<u8> {
+    zip_with(&[(name.to_string(), content.to_vec())])
+}
+
+/// a zip of the files, each a name and its content
+fn zip_with(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    zip.start_file(name, zip::write::SimpleFileOptions::default())
-        .unwrap();
-    zip.write_all(content).unwrap();
+    for (name, content) in files {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(content).unwrap();
+    }
     zip.finish().unwrap().into_inner()
 }
 
@@ -227,7 +234,16 @@ async fn the_zip_of_a_release_is_the_one_of_the_app() {
 
 #[tokio::test]
 async fn the_update_replaces_the_binary_with_the_one_of_the_zip() {
-    let zip = zip_of(&binary(), b"the new sakadmin");
+    // each binary of the app on this platform: on windows the window and the command line
+    let files: Vec<(String, Vec<u8>)> = APP
+        .binaries()
+        .into_iter()
+        .map(|name| {
+            let content = format!("the new {}", name.trim_end_matches(".exe")).into_bytes();
+            (name, content)
+        })
+        .collect();
+    let zip = zip_with(&files);
     let checksum = sha256_of(&zip);
     let server = github("v0.2.0", zip, &checksum).await;
     let replaced = Mutex::new(Vec::new());
@@ -241,10 +257,17 @@ async fn the_update_replaces_the_binary_with_the_one_of_the_zip() {
             newest: "0.2.0".into()
         })
     );
+    // the running one, the first when the test is none of them, is replaced
     assert_eq!(
         *replaced.lock().unwrap(),
         vec![b"the new sakadmin".to_vec()]
     );
+    // the others are written next to it
+    for (name, content) in &files[1..] {
+        let beside = std::env::current_exe().unwrap().with_file_name(name);
+        assert_eq!(std::fs::read(&beside).unwrap(), *content, "{name}");
+        std::fs::remove_file(beside).unwrap();
+    }
 }
 
 #[tokio::test]

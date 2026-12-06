@@ -4,3 +4,8 @@ gradlew text eol=lf
 # the roles as they are in the repository on every platform: sakadmin takes their digests at build time
 # (sak-admin-cli/src-tauri/build.rs), the image of the tools gets them from linux
 ansible/** text eol=lf
+# what the tests compare byte for byte: the trusted root of sigstore and signed content, whose
+# signature a line end of windows would break (sak-desktop-shared/src/update/tests.rs, core/images.rs)
+sak-admin-cli/src-tauri/trusted_root.json -text
+sak-desktop-shared/src/testdata/** -text
+sak-admin-cli/src-tauri/src/core/testdata/** -text
