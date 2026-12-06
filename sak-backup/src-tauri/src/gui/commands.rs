@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use tauri::State;
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
+use zeroize::Zeroizing;
 
 /// this computer as the page needs it (BACKUP-5): its host name, its machine ID, by which a plan is
 /// one of it, and the host restic gives its snapshots; neither of the two when the ID can not be read
@@ -166,7 +167,7 @@ pub async fn run_backup(
     runs: State<'_, Runs>,
     passwords: State<'_, PasswordStore>,
     id: u64,
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     init: bool,
     remember: bool,
     on_event: Channel<RunEvent>,
@@ -313,7 +314,7 @@ pub async fn restore_backup(
     passwords: State<'_, PasswordStore>,
     id: u64,
     target: Option<String>,
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     remember: bool,
 ) -> Result<RestoreSummary, ErrorResponse> {
     // no restart of sakbackup meanwhile (restart)
@@ -338,7 +339,7 @@ pub async fn snapshots(
     sessions: State<'_, SessionManager>,
     passwords: State<'_, PasswordStore>,
     repository_id: u64,
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     remember: bool,
 ) -> Result<Snapshots, ErrorResponse> {
     let given = Given {
@@ -358,7 +359,7 @@ pub async fn delete_snapshot(
     passwords: State<'_, PasswordStore>,
     repository_id: u64,
     snapshot_id: String,
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     remember: bool,
 ) -> Result<(), ErrorResponse> {
     // no restart of sakbackup meanwhile (restart)

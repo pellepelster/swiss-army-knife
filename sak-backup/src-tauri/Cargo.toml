@@ -29,8 +29,8 @@ serde_json = "1"
 reqwest = { version = "0.13.5", default-features = false }
 # the address of the REST backend of a repository (run.rs)
 url = "2.5.9"
-# the passwords wiped when they go, as sak-desktop-shared has them
-zeroize = "1.8"
+# the passwords wiped when they go, as sak-desktop-shared has them; also the ones of the commands
+zeroize = { version = "1.8", features = ["serde"] }
 # the order of the snapshots, by the instants of their times (snapshots.rs)
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # the host name a backup belongs to (BACKUP-5)
@@ -38,9 +38,8 @@ gethostname = "1.1.0"
 # the machine ID, a hash of the ID of the system (core/machine.rs); the checksums of the releases of
 # restic of the tests (core/run/versions)
 sha2 = "0.11.1"
-# the command line (cli.rs): its arguments, and the password of a repository typed without echo
+# the command line (cli.rs): its arguments
 clap = { version = "4", features = ["derive", "env"] }
-rpassword = "7.5.5"
 # the lines of the progress as wide as the terminal (cli/progress.rs): its columns, and those of a text
 terminal_size = "0.4"
 unicode-width = "0.2"
@@ -48,10 +47,6 @@ serde = { version = "1", features = ["derive"] }
 rust-i18n = "4.2.4"
 # the sign-in through the browser, the texts and the desktop entry, shared with sakadmin
 sak-desktop-shared = { path = "../../sak-desktop-shared", features = ["sign-in"] }
-
-# whether a signal is ignored (cli/signals.rs)
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 # whether the panel has a tray (gui/tray.rs), over the session bus; the gio of gtk, which tauri has
 [target.'cfg(target_os = "linux")'.dependencies]

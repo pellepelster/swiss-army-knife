@@ -123,32 +123,22 @@ fn exit_requested(app: &tauri::AppHandle, api: &tauri::ExitRequestApi, code: Opt
 /// a signal that ends a program, e.g. of the end of the session or of a shutdown, ends sakbackup as
 /// a quit does (`exit_requested`); a second one at once. Restic is in a group of its own then, so a
 /// Ctrl-C in the terminal reaches sakbackup only. A signal sakbackup was started to ignore stays
-/// ignored
+/// ignored (sak_desktop_shared::signals)
 #[cfg(unix)]
 fn exit_on_signals(app: &tauri::AppHandle) {
-    use tokio::signal::unix::{SignalKind, signal};
     crate::core::restic::in_own_group();
-    for kind in [
-        SignalKind::interrupt(),
-        SignalKind::terminate(),
-        SignalKind::hangup(),
-    ] {
-        if crate::cli::ignored(kind.as_raw_value()) {
-            continue;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Ok(mut signals) = sak_desktop_shared::signals::listen() else {
+            return;
+        };
+        if signals.recv().await.is_some() {
+            app.exit(sak_desktop_shared::exit::EXIT_STOPPED);
         }
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let Ok(mut signals) = signal(kind) else {
-                return;
-            };
-            if signals.recv().await.is_some() {
-                app.exit(sak_desktop_shared::exit::EXIT_STOPPED);
-            }
-            if signals.recv().await.is_some() {
-                std::process::exit(sak_desktop_shared::exit::EXIT_STOPPED);
-            }
-        });
-    }
+        if signals.recv().await.is_some() {
+            std::process::exit(sak_desktop_shared::exit::EXIT_STOPPED);
+        }
+    });
 }
 
 // the language and the texts of the page: its own below `ui.` and `common.` in locales/, and the

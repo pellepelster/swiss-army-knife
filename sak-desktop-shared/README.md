@@ -34,8 +34,10 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   and the answer as json, the errors as the api gives them (API-1).
 - `cli`: what the command lines of the desktop apps share: when the arguments ask for the command line, where the app
   keeps its files, the session of a command (from two variables, else the sign-in of the window in the keychain,
-  DESKTOP-1), and the texts of what failed.
+  DESKTOP-1), a secret typed on the terminal (`prompt_secret`), and the texts of what failed.
 - `exit`: the exit codes that both desktop apps have.
+- `signals`: the signals that end an app (Ctrl-C, on unix also a termination and a hangup), the ones the app was
+  started to ignore left out (`nohup`, a job in the background).
 - `process`: how the apps start other programs on windows, without a console window for each.
 - `body`: the body of an answer of a SAK instance, read up to a limit (SEC-61).
 - `command_tests`: the test that every `invoke` of the page of an app names a command of its `generate_handler!`

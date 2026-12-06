@@ -298,7 +298,8 @@ pub(crate) fn remove_container(runtime: &str, name: &str) -> bool {
 }
 
 /// stops the runs on ctrl+c, a termination or a hangup (unix), then ends the process with
-/// `EXIT_STOPPED`
+/// `EXIT_STOPPED`. A signal sakadmin was started to ignore stays ignored (`nohup`,
+/// sak_desktop_shared::signals)
 pub fn stop_runs_on_signal() {
     // a runtime of its own: the listener lives as long as the process
     let Ok(listener) = tokio::runtime::Builder::new_current_thread()
@@ -309,23 +310,10 @@ pub fn stop_runs_on_signal() {
     };
     std::thread::spawn(move || {
         listener.block_on(async {
-            #[cfg(unix)]
-            {
-                use tokio::signal::unix::{SignalKind, signal};
-                let (Ok(mut terminate), Ok(mut hangup)) = (
-                    signal(SignalKind::terminate()),
-                    signal(SignalKind::hangup()),
-                ) else {
-                    return;
-                };
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    _ = terminate.recv() => {}
-                    _ = hangup.recv() => {}
-                }
-            }
-            #[cfg(not(unix))]
-            if tokio::signal::ctrl_c().await.is_err() {
+            let Ok(mut signals) = sak_desktop_shared::signals::listen() else {
+                return;
+            };
+            if signals.recv().await.is_none() {
                 return;
             }
             stop_runs();

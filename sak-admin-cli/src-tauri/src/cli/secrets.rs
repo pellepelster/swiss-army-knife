@@ -3,6 +3,7 @@
 //! process of the machine can read the arguments
 
 use super::*;
+use sak_desktop_shared::cli::prompt_secret;
 use zeroize::Zeroizing;
 
 /// the token of the project: HCLOUD_TOKEN unless `ask`, else typed. Without a token and a terminal,
@@ -15,16 +16,10 @@ pub(super) fn hcloud_token(
     if !ask && let Some(token) = from_env.filter(|token| !token.trim().is_empty()) {
         return Ok(HetznerToken(Zeroizing::new(token.trim().to_string())));
     }
-    if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(
-            t!("cli.no_hcloud_token"),
-            ErrorKind::Usage,
-        ));
-    }
-    rpassword::prompt_password(t!("cli.hcloud_token_prompt").as_ref())
-        .map(Zeroizing::new)
-        .map(|token| HetznerToken(Zeroizing::new(token.trim().to_string())))
-        .map_err(|error| error.to_string().into())
+    let (token, _) = prompt_secret(&t!("cli.hcloud_token_prompt"), None, || {
+        SakadminError::new(t!("cli.no_hcloud_token"), ErrorKind::Usage)
+    })?;
+    Ok(HetznerToken(Zeroizing::new(token.trim().to_string())))
 }
 
 /// how often a password is typed: twice for a new one, so a typo does not become the password
@@ -44,20 +39,12 @@ pub(super) fn password(
     if !ask && let Some(password) = from_env.filter(|password| !password.is_empty()) {
         return Ok((password.clone(), password));
     }
-    if !std::io::stdin().is_terminal() {
-        return Err(SakadminError::new(t!("cli.no_password"), ErrorKind::Usage));
-    }
-    let prompt = |prompt: std::borrow::Cow<'_, str>| {
-        rpassword::prompt_password(prompt.as_ref())
-            .map(Zeroizing::new)
-            .map_err(|error| error.to_string())
-    };
-    let first = prompt(t!("cli.password_prompt"))?;
-    let second = match typed {
-        Typed::Twice => prompt(t!("cli.password_repeat_prompt"))?,
-        Typed::Once => first.clone(),
-    };
-    Ok((first, second))
+    let repeat = t!("cli.password_repeat_prompt");
+    prompt_secret(
+        &t!("cli.password_prompt"),
+        (typed == Typed::Twice).then_some(repeat.as_ref()),
+        || SakadminError::new(t!("cli.no_password"), ErrorKind::Usage),
+    )
 }
 
 /// the password at the mail server: SAK_SMTP_PASSWORD unless `ask`, else typed; empty when the

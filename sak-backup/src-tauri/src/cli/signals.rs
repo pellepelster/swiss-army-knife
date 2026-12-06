@@ -1,13 +1,14 @@
 //! Ctrl-C and the signals that end a program, while a command changes something: the run is stopped
 //! as a cancel of the window stops it, so its lock and its file of the excludes go and no restic goes
-//! on. A signal the program was started to ignore stays ignored (`nohup`, a job in the background)
+//! on. A signal the program was started to ignore stays ignored (`nohup`, a job in the background,
+//! sak_desktop_shared::signals)
 
 use crate::core::restic::{self, UNLOCK_WAIT};
 use crate::core::runs::{self, Runs};
 use sak_desktop_shared::exit::EXIT_STOPPED;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
@@ -21,18 +22,17 @@ pub(super) fn stopped() -> bool {
 /// typed), ends the program at once. Called in the runtime, before the run begins
 pub(super) fn stoppable_run() -> Runs {
     let runs = Runs::default();
-    let (sender, receiver) = channel();
-    if listen(&sender) {
+    if let Ok(mut signals) = sak_desktop_shared::signals::listen() {
         // only now: without a handler Ctrl-C would not reach restic any more
         restic::in_own_group();
         let stopping = runs.clone();
-        std::thread::spawn(move || stop(&stopping, &receiver));
+        std::thread::spawn(move || stop(&stopping, &mut signals));
     }
     runs
 }
 
-fn stop(runs: &Runs, signals: &Receiver<()>) {
-    if signals.recv().is_err() {
+fn stop(runs: &Runs, signals: &mut UnboundedReceiver<()>) {
+    if signals.blocking_recv().is_none() {
         return;
     }
     STOPPED.store(true, Ordering::SeqCst);
@@ -47,52 +47,7 @@ fn stop(runs: &Runs, signals: &Receiver<()>) {
         std::thread::sleep(Duration::from_secs(2));
         std::process::exit(EXIT_STOPPED);
     });
-    if signals.recv().is_ok() {
+    if signals.blocking_recv().is_some() {
         std::process::exit(EXIT_STOPPED);
-    }
-}
-
-/// sends each signal to `sender`; false when one can not be listened to
-#[cfg(unix)]
-fn listen(sender: &Sender<()>) -> bool {
-    use tokio::signal::unix::{SignalKind, signal};
-    for kind in [
-        SignalKind::interrupt(),
-        SignalKind::terminate(),
-        SignalKind::hangup(),
-    ] {
-        if ignored(kind.as_raw_value()) {
-            continue;
-        }
-        let Ok(mut signals) = signal(kind) else {
-            return false;
-        };
-        let sender = sender.clone();
-        tokio::spawn(
-            async move { while signals.recv().await.is_some() && sender.send(()).is_ok() {} },
-        );
-    }
-    true
-}
-
-#[cfg(windows)]
-fn listen(sender: &Sender<()>) -> bool {
-    let Ok(mut signals) = tokio::signal::windows::ctrl_c() else {
-        return false;
-    };
-    let sender = sender.clone();
-    tokio::spawn(async move { while signals.recv().await.is_some() && sender.send(()).is_ok() {} });
-    true
-}
-
-/// whether the program was started to ignore the signal; a handler would undo that
-#[cfg(unix)]
-pub(crate) fn ignored(signal: libc::c_int) -> bool {
-    // SAFETY: sigaction without a new action only writes the one there is into `action`, for which
-    // zeros are a valid value
-    unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        libc::sigaction(signal, std::ptr::null(), &mut action) == 0
-            && action.sa_sigaction == libc::SIG_IGN
     }
 }

@@ -30,6 +30,7 @@ pub mod response;
 pub mod secrets;
 #[cfg(feature = "sign-in")]
 pub mod session;
+pub mod signals;
 pub mod sigstore;
 pub mod update;
 #[cfg(all(feature = "tauri", feature = "sign-in"))]

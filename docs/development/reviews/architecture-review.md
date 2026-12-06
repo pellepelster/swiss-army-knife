@@ -33,26 +33,6 @@ functions (`Route.grocery` 615 lines, `Route.todo` 314) is the description of th
 
 ## Should fix
 
-### `AR-1` sakadmin stops a run that `nohup` protects (read; at the terminal, suspected)
-
-`stop_runs_on_signal` (`sak-admin-cli/src-tauri/src/core/runs.rs:302`) listens to SIGHUP, SIGTERM and Ctrl-C without a
-check whether the signal is ignored; a handler of tokio replaces `SIG_IGN`, so `nohup sakadmin deploy … &` ends with
-130 when the terminal closes. sakbackup checks it (`cli/signals.rs:90 ignored`), twice (`cli/signals.rs` and
-`gui/mod.rs:128`), and its window calls `crate::cli::ignored`.
-
-Fix: `sak_desktop_shared::signals` (`ignored`, the listening, the process group) for both apps and both faces.
-Effort S–M.
-
-### `AR-2` sakbackup keeps the password of a repository in a plain `String` (read)
-
-sakadmin takes its password as `Zeroizing<String>`, in its commands and its prompt. sakbackup holds the password of a
-repository, the key of all its snapshots, in `String`: `Given.typed` (`core/passwords.rs:331`), the `password`
-arguments of its commands (`gui/commands.rs`), its prompt (`cli/mod.rs:578`). The prompt with its repeat and its error
-without a terminal is written twice (`sak-admin-cli/.../cli/secrets.rs:39`, `sak-backup/.../cli/mod.rs:578`).
-
-Fix: `sak_desktop_shared::cli::prompt_secret(prompt, repeat) -> Zeroizing<String>`, `Zeroizing` in `Given` and in the
-commands. Effort S.
-
 ### `AR-3` A change in todo is cancelled when the page is left, in grocery it is not (suspected)
 
 Grocery sends a change also when its page goes (`grocery-page.ts:1309 send`, "what was done is sent also when the

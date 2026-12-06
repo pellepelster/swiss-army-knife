@@ -33,11 +33,13 @@ tiny_http = { version = "0.12.0", optional = true }
 getrandom = "0.4.3"
 base64 = "0.23.1"
 sha2 = "0.11.1"
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio = { version = "1", features = ["rt", "signal", "sync", "time"] }
 # the session token wiped when it goes, the state and the secret of a sign-in compared in constant
 # time (SEC-36); both are in the lockfile already
 zeroize = "1.8"
 subtle = "2.6"
+# a secret typed on the terminal without echo (cli::prompt_secret)
+rpassword = "7.5.5"
 url = "2.5.9"
 # the update of an app (update.rs): the versions of the releases, the zip of a release, the app
 # replaced by the binary of the zip
@@ -47,6 +49,10 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 # the cosign signature of an update and of an image (sigstore.rs), offline against the trusted root
 # of sigstore
 sigstore-verify = { version = "0.17.0", default-features = false, features = ["aws-lc-rs"] }
+
+# whether a signal is ignored (signals.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # the session tokens in the keychain of the system (secrets.rs): Keychain, Credential Manager
 [target.'cfg(not(target_os = "linux"))'.dependencies]

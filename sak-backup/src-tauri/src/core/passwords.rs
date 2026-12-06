@@ -251,9 +251,10 @@ async fn on_thread<T: Send + 'static>(
 }
 
 /// the password of SAK_BACKUP_REPO_PASSWORD; none when it is not set or empty
-pub(crate) fn env_password() -> Option<String> {
+pub(crate) fn env_password() -> Option<Zeroizing<String>> {
     std::env::var(PASSWORD_VARIABLE)
         .ok()
+        .map(Zeroizing::new)
         .filter(|password| !password.is_empty())
 }
 
@@ -328,7 +329,7 @@ pub async fn forget(
 /// one; and whether a typed one is kept before restic does its work. No Debug, it holds the password
 #[derive(Clone, Default)]
 pub struct Given {
-    pub typed: Option<String>,
+    pub typed: Option<Zeroizing<String>>,
     pub remember: bool,
 }
 
@@ -359,7 +360,7 @@ pub(crate) struct Choice {
 pub(crate) async fn choose(
     passwords: &PasswordStore,
     account: &str,
-    typed: Option<String>,
+    typed: Option<Zeroizing<String>>,
     check: Option<Check>,
 ) -> Result<Choice, RunError> {
     let given = match typed.filter(|password| !password.is_empty()) {
@@ -371,7 +372,7 @@ pub(crate) async fn choose(
         readable,
     };
     if let Some((password, source)) = given {
-        return Ok(choice(Some((Zeroizing::new(password), source)), true));
+        return Ok(choice(Some((password, source)), true));
     }
     match passwords.lookup(account).await {
         Lookup::Kept(password) => {
@@ -572,7 +573,7 @@ mod tests {
         typed: Option<&str>,
         check: Option<Check>,
     ) -> Result<Option<(String, Source)>, RunError> {
-        let choice = choose(passwords, ACCOUNT, typed.map(String::from), check).await?;
+        let choice = choose(passwords, ACCOUNT, typed.map(secret), check).await?;
         let found = choice.chosen;
         Ok(found.map(|chosen| (chosen.password.to_string(), chosen.source)))
     }

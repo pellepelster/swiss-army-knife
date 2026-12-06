@@ -212,3 +212,65 @@ fn a_stop_deletes_the_tracked_files_and_no_other() {
     drop(tracked);
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+/// the process of the test below: it listens as the command line does, and waits
+#[test]
+#[ignore = "the test below runs it in a process of its own"]
+fn listens_and_waits() {
+    stop_runs_on_signal();
+    std::thread::sleep(Duration::from_secs(30));
+}
+
+/// `nohup sakadmin …`: the hangup stays ignored, a termination still stops the runs
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hangup_the_process_was_started_to_ignore_stays_ignored() {
+    let mut child = std::process::Command::new("nohup")
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "core::runs::tests::listens_and_waits",
+            "--exact",
+            "--ignored",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id().to_string();
+    // the signals of the process that are ignored or caught, from its status
+    let mask = |field: &str| {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let line = status.lines().find(|line| line.starts_with(field)).unwrap();
+        u64::from_str_radix(line[field.len()..].trim(), 16).unwrap()
+    };
+    let bit = |signal: u32| 1u64 << (signal - 1);
+    let (hangup, terminate) = (bit(1), bit(15));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while mask("SigCgt:") & terminate == 0 {
+        assert!(Instant::now() < deadline, "it does not listen");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_ne!(mask("SigIgn:") & hangup, 0);
+    assert_eq!(mask("SigCgt:") & hangup, 0);
+    let kill = |signal: &str| {
+        let killed = std::process::Command::new("kill")
+            .args([signal, &pid])
+            .status()
+            .unwrap();
+        assert!(killed.success());
+    };
+    kill("-HUP");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none(), "the hangup ended it");
+    kill("-TERM");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let code = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.code();
+        }
+        assert!(Instant::now() < deadline, "the termination did not end it");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(crate::core::error::EXIT_STOPPED));
+}

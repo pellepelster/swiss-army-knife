@@ -1,7 +1,7 @@
 //! what the command lines of the desktop apps share: when the arguments ask for the command line,
 //! where the app keeps its files, the session a command runs with: the one of two variables
 //! (scripts and tests), else the sign-in of the window kept in the keychain for the address used
-//! last (DESKTOP-1), and the texts of what failed
+//! last (DESKTOP-1), a secret typed on the terminal, and the texts of what failed
 
 #[cfg(feature = "sign-in")]
 use crate::address::Address;
@@ -13,7 +13,9 @@ use crate::instances::{FILE_NAME, InstanceStore};
 use crate::secrets::Secrets;
 #[cfg(feature = "sign-in")]
 use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
+use std::io::IsTerminal;
 use std::path::PathBuf;
+use zeroize::Zeroizing;
 
 /// whether the arguments ask for the command line: a word (a command, a mistyped one too, which
 /// clap answers with its usage error), help or the version as the first argument. Nothing, or
@@ -108,6 +110,29 @@ pub fn api_message(error: &ApiError, not_signed_in: &str) -> String {
     }
 }
 
+/// a secret typed on the terminal without echo after `prompt`, and once more after `repeat`, else
+/// the same twice; the caller compares the two. Without a terminal the error of `no_terminal`
+pub fn prompt_secret<E: From<String>>(
+    prompt: &str,
+    repeat: Option<&str>,
+    no_terminal: impl FnOnce() -> E,
+) -> Result<(Zeroizing<String>, Zeroizing<String>), E> {
+    if !std::io::stdin().is_terminal() {
+        return Err(no_terminal());
+    }
+    let typed = |prompt: &str| {
+        rpassword::prompt_password(prompt)
+            .map(Zeroizing::new)
+            .map_err(|error| E::from(error.to_string()))
+    };
+    let first = typed(prompt)?;
+    let second = match repeat {
+        Some(repeat) => typed(repeat)?,
+        None => first.clone(),
+    };
+    Ok((first, second))
+}
+
 /// the text of something that failed with `error`
 pub fn failed_message(error: impl std::fmt::Display) -> String {
     rust_i18n::t!("cli.failed", error = error.to_string()).to_string()
@@ -129,6 +154,16 @@ mod tests {
         for window in [&[][..], &["-psn_0_12345"], &["--some-flag"]] {
             assert!(!is_command_line(&args(window)), "{window:?}");
         }
+    }
+
+    #[test]
+    fn without_a_terminal_no_secret_is_asked_for_and_the_error_is_the_one_of_the_app() {
+        // nextest gives no terminal; cargo test in a terminal has one, nothing to test then
+        if std::io::stdin().is_terminal() {
+            return;
+        }
+        let typed = prompt_secret("Password: ", Some("Again: "), || "no terminal".to_string());
+        assert_eq!(typed, Err("no terminal".to_string()));
     }
 
     #[cfg(feature = "sign-in")]

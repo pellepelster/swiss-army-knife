@@ -11,9 +11,6 @@ mod messages;
 mod progress;
 mod signals;
 
-#[cfg(unix)]
-pub(crate) use signals::ignored;
-
 use crate::core::api::{self, PLANS, REPOSITORIES, host};
 use crate::core::passwords::{Given, PasswordStore};
 use crate::core::plans::{Keeps, PlanValues};
@@ -33,10 +30,10 @@ use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
 use sak_desktop_shared::session::SessionManager;
 use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 use serde_json::Value;
-use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use zeroize::Zeroizing;
 
 /// the identifier of the app, its config directory and its entry in the keychain (tauri.conf.json)
 use crate::core::IDENTIFIER;
@@ -575,18 +572,15 @@ async fn session() -> Result<SessionManager, Failure> {
 
 /// a password of a repository typed on the terminal, twice for a new repository. Without a terminal
 /// an input is missing, a typed one that is empty or differs failed
-fn password(new: bool) -> Result<String, Failure> {
-    if !std::io::stdin().is_terminal() {
-        return Err(Failure::usage(t!("cli.no_password")));
-    }
-    let typed = rpassword::prompt_password(t!("cli.password_prompt").as_ref())
-        .map_err(|error| error.to_string())?;
-    if new {
-        let repeated = rpassword::prompt_password(t!("cli.password_repeat").as_ref())
-            .map_err(|error| error.to_string())?;
-        if repeated != typed {
-            return Err(t!("common.password.differ").to_string().into());
-        }
+fn password(new: bool) -> Result<Zeroizing<String>, Failure> {
+    let repeat = t!("cli.password_repeat");
+    let (typed, repeated) = sak_desktop_shared::cli::prompt_secret(
+        &t!("cli.password_prompt"),
+        new.then_some(repeat.as_ref()),
+        || Failure::usage(t!("cli.no_password")),
+    )?;
+    if repeated != typed {
+        return Err(t!("common.password.differ").to_string().into());
     }
     if typed.is_empty() {
         Err(t!("cli.no_password").to_string().into())
