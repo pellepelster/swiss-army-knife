@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, inject, Injectable } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { innermost } from '@sak/core';
@@ -21,18 +22,21 @@ export const DEFAULT_APP: InstallableApp = {
 // same page, so it changes after loading
 @Injectable({ providedIn: 'root' })
 export class ManifestService {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
 
   constructor() {
     const router = inject(Router);
-    const subscription = router.events
-      .pipe(filter((event) => event instanceof NavigationEnd))
+    router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe(() =>
         this.show(
           innermost<InstallableApp>(router.routerState.snapshot.root, 'app') ?? DEFAULT_APP,
         ),
       );
-    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
   }
 
   private show(app: InstallableApp): void {

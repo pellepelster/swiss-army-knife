@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, inject, Injectable } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
@@ -16,18 +17,21 @@ export const DEFAULT_FAVICON: Favicon = { svg: 'favicon.svg', png: 'favicon-32.p
 // route that names one; the server sends every path the same page, so it changes after loading
 @Injectable({ providedIn: 'root' })
 export class FaviconService {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
 
   constructor() {
     const router = inject(Router);
-    const subscription = router.events
-      .pipe(filter((event) => event instanceof NavigationEnd))
+    router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe(() =>
         this.show(
           innermost<Favicon>(router.routerState.snapshot.root, 'favicon') ?? DEFAULT_FAVICON,
         ),
       );
-    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
   }
 
   private show(icon: Favicon): void {

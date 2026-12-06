@@ -70,15 +70,6 @@ also after a sign-out and the sign-in of another user, which `run.js` otherwise 
 
 Fix: `shell.page()` counts the visit, the loads check `isCurrent`. Effort S.
 
-### `AR-5` Code against WEB-8 (read)
-
-`DestroyRef.onDestroy(() => ….unsubscribe())` and `new Subscription()`, which WEB-8 rules out: `bucket-store.ts:27`
-(its polling `timer` also without `takeUntilDestroyed`), `redirect-store.ts:21`, `favicon.service.ts:30`,
-`manifest.service.ts:35`, `notes-store.ts:165`.
-
-Fix: one `Subscription` field with `.pipe(takeUntilDestroyed(this.destroyRef))`, as `pagedList` and `OpenList` have
-it. Effort S.
-
 ## Could fix
 
 ### Backend

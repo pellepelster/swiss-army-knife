@@ -1,4 +1,5 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { apiErrorMessage, I18n } from '@sak/core';
 import { Redirect, RedirectsService } from './redirects.service';
@@ -15,11 +16,7 @@ export class RedirectStore {
 
   // the redirect loaded last and its load going on; a new load ends it
   private sourceDomain = '';
-  private loading = new Subscription();
-
-  constructor() {
-    this.destroyRef.onDestroy(() => this.loading.unsubscribe());
-  }
+  private loading?: Subscription;
 
   // clears another redirect
   load(sourceDomain: string): void {
@@ -28,14 +25,17 @@ export class RedirectStore {
       this.error.set(null);
     }
     this.sourceDomain = sourceDomain;
-    this.loading.unsubscribe();
-    this.loading = this.service.redirect(sourceDomain).subscribe({
-      next: (redirect) => this.redirect.set(redirect),
-      error: (error: unknown) =>
-        this.error.set(
-          redirectErrorMessage(this.i18n, error, this.i18n.t('redirects.load_failed')),
-        ),
-    });
+    this.loading?.unsubscribe();
+    this.loading = this.service
+      .redirect(sourceDomain)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (redirect) => this.redirect.set(redirect),
+        error: (error: unknown) =>
+          this.error.set(
+            redirectErrorMessage(this.i18n, error, this.i18n.t('redirects.load_failed')),
+          ),
+      });
   }
 }
 

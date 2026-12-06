@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom, Subscription } from 'rxjs';
 import {
   errorMessages,
@@ -77,6 +78,7 @@ function normalizeLabel(label: string): string {
 // storage first, then attached; recordings are uploaded and attached
 @Injectable({ providedIn: 'root' })
 export class NotesStore {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly http = inject(HttpClient);
   private readonly scaler = inject(PhotoScaler);
   private readonly keepalive = inject(Keepalive);
@@ -160,13 +162,10 @@ export class NotesStore {
   constructor() {
     // unsaved text and the pending removal go out when the page goes away or into the background,
     // e.g. the installed app is closed right after typing
-    const destroyRef = inject(DestroyRef);
-    whenLeaving(destroyRef, () => this.saveLeaving(), this.document);
-    destroyRef.onDestroy(() => {
+    whenLeaving(this.destroyRef, () => this.saveLeaving(), this.document);
+    this.destroyRef.onDestroy(() => {
       this.pendingText.forEach((timer) => clearTimeout(timer));
       this.removal.dispose();
-      this.loadingNotes?.unsubscribe();
-      this.loadingUsed?.unsubscribe();
       clearTimeout(this.usedTimer);
     });
   }
@@ -184,6 +183,7 @@ export class NotesStore {
       .get<Page<NoteResponse>>('/api/v1/notes', {
         params: { offset, limit: PAGE_SIZE, ...(label === null ? {} : { label }) },
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (page) => {
           const changed = this.changedWhileLoading ?? new Set<number>();
@@ -207,11 +207,13 @@ export class NotesStore {
           this.fail('page', this.i18n.t('notes.errors.not_loaded'));
         },
       });
-    fetchAll<{ name: string }>(this.http, '/api/v1/labels').subscribe({
-      next: (labels) => this.shared.set(labels.map((label) => label.name)),
-      // the labels are only suggestions
-      error: () => this.shared.set([]),
-    });
+    fetchAll<{ name: string }>(this.http, '/api/v1/labels')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (labels) => this.shared.set(labels.map((label) => label.name)),
+        // the labels are only suggestions
+        error: () => this.shared.set([]),
+      });
     this.loadUsed();
   }
 
@@ -219,10 +221,12 @@ export class NotesStore {
   private loadUsed(): void {
     clearTimeout(this.usedTimer);
     this.loadingUsed?.unsubscribe();
-    this.loadingUsed = fetchAll<{ name: string }>(this.http, '/api/v1/notes/labels').subscribe({
-      next: (labels) => this.used.set(labels.map((label) => label.name)),
-      error: () => undefined,
-    });
+    this.loadingUsed = fetchAll<{ name: string }>(this.http, '/api/v1/notes/labels')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (labels) => this.used.set(labels.map((label) => label.name)),
+        error: () => undefined,
+      });
   }
 
   // debounced, after a row of changes
@@ -377,16 +381,19 @@ export class NotesStore {
 
   // what the notes app may do for the signed in user, whatever their role
   loadSettings(): void {
-    this.http.get<NotesSettings>('/api/v1/notes/settings').subscribe({
-      next: (settings) => {
-        this.discoverAvailable.set(settings.discoverText);
-        this.aiConfigured.set(settings.aiConfigured);
-      },
-      error: () => {
-        this.discoverAvailable.set(false);
-        this.aiConfigured.set(false);
-      },
-    });
+    this.http
+      .get<NotesSettings>('/api/v1/notes/settings')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (settings) => {
+          this.discoverAvailable.set(settings.discoverText);
+          this.aiConfigured.set(settings.aiConfigured);
+        },
+        error: () => {
+          this.discoverAvailable.set(false);
+          this.aiConfigured.set(false);
+        },
+      });
   }
 
   // the text the backend discovers in the photo or the recording is added to the text of the note

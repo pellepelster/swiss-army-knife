@@ -21,11 +21,7 @@ export class BucketStore {
   readonly secretError = signal<string | null>(null);
 
   // the load going on, its request or the timer before it asks again; a new load ends it
-  private loading = new Subscription();
-
-  constructor() {
-    this.destroyRef.onDestroy(() => this.loading.unsubscribe());
-  }
+  private loading?: Subscription;
 
   retrieveSecret(): void {
     if (this.secret() || this.retrievingSecret()) return;
@@ -93,17 +89,22 @@ export class BucketStore {
       this.secretReplaced.set(false);
     }
     this.name.set(name);
-    this.loading.unsubscribe();
-    this.loading = this.service.bucket(name).subscribe({
-      next: (bucket) => {
-        this.bucket.set(bucket);
-        if (bucket.statistics.computing) {
-          this.loading = timer(POLL_INTERVAL_MS).subscribe(() => this.load(name));
-        }
-      },
-      error: (error: unknown) =>
-        this.error.set(bucketErrorMessage(this.i18n, error, this.i18n.t('hosting.load_failed'))),
-    });
+    this.loading?.unsubscribe();
+    this.loading = this.service
+      .bucket(name)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (bucket) => {
+          this.bucket.set(bucket);
+          if (bucket.statistics.computing) {
+            this.loading = timer(POLL_INTERVAL_MS)
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe(() => this.load(name));
+          }
+        },
+        error: (error: unknown) =>
+          this.error.set(bucketErrorMessage(this.i18n, error, this.i18n.t('hosting.load_failed'))),
+      });
   }
 }
 
