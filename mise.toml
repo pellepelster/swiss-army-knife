@@ -701,12 +701,11 @@ depends = ["frontend:install"]
 dir = "{{config_root}}/sak-frontend"
 run = "npx ng serve"
 
-# the data the sakadmin ui shows in its screenshots and video (src/gui/window_fixtures.rs)
-# the window of sakbackup in chromium (sak-e2e, SakbackupWindowTest): its files with the answers of
-# rust as gui/window_fixtures.rs writes them
+# the windows of sakbackup and sakadmin in chromium (sak-e2e e2eWindow): their files with the answers
+# of rust as their gui/window_fixtures.rs write them, sakadmin's by docs:window
 [tasks."backup:test:window"]
-description = "Test the window of sakbackup in a browser"
-depends = ["desktop:ui"]
+description = "Test the windows of sakbackup and sakadmin in a browser"
+depends = ["desktop:ui", "docs:window"]
 dir = "{{config_root}}"
 run = [
   "cd sak-backup/src-tauri && cargo test --locked window_fixtures -- --ignored",
@@ -721,6 +720,8 @@ depends = ["desktop:ui"]
 dir = "{{config_root}}/sak-backup/src-tauri"
 run = "cargo nextest run --locked --no-fail-fast --run-ignored only -E \"test(/::versions::restic_/)\""
 
+# the data the sakadmin ui shows in its screenshots and video and in its window tests
+# (src/gui/window_fixtures.rs)
 [tasks."docs:window"]
 description = "Prepare the sakadmin ui fixtures"
 depends = ["desktop:ui"]
