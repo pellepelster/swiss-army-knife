@@ -988,7 +988,15 @@ fn a_backup_takes_no_parent_of_another_computer_of_the_name(local: &Local) {
 fn stops_a_backup(local: &Local) {
     local.write("letter.txt", "x");
     let first = local.back_up(&local.plan(7)).snapshot_id;
+    // more than restic reads before it tells its progress (RESTIC_PROGRESS_FPS), also on a fast
+    // computer; zeros take next to nothing on the disk and in the repository
     let long = local.write_long();
+    std::fs::File::options()
+        .write(true)
+        .open(&long)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 * 1024)
+        .unwrap();
     // restic has read a part of the file
     let reads = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = reads.clone();
