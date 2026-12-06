@@ -391,6 +391,10 @@ jobs:
             ~/.cargo/git/db
             target
           key: rust-desktop-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      # on a tag the images of the release are <VERSION>-rc until the release retags them, the tests
+      # of sakadmin pull those; signed by the workflow at the tag as well
+      - if: github.ref_type == 'tag'
+        run: echo "SAK_DOCKER_IMAGE_TAG=${GITHUB_REF_NAME#v}-rc" >> "$GITHUB_ENV"
       - run: mise run admin-cli:test:integration
       - run: mise run backup:test:window
       - run: mise run desktop:test:keychain
