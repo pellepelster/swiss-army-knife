@@ -41,15 +41,6 @@ at once can abort the request, and the change never reaches the backend.
 
 Fix: the rule of grocery for both, in the shared code of `AR-11`. Effort S.
 
-### `AR-4` The pages of sakbackup take an answer that came late (suspected)
-
-sakadmin guards each load with `currentVisit()`/`isCurrent()` of the shared `views.js`. The shell of sakbackup changes
-pages with `shell.page()`, which counts no visit, and `showRepositories`, `showPlans` and the snapshots
-(`repositories.js:42`, `plans.js:66`, `snapshots.js:105`) check nothing: an answer of before can replace a newer list,
-also after a sign-out and the sign-in of another user, which `run.js` otherwise keeps apart.
-
-Fix: `shell.page()` counts the visit, the loads check `isCurrent`. Effort S.
-
 ## Could fix
 
 ### Backend

@@ -4,7 +4,7 @@ import { displayName, showLogin, signOut, startSession } from './shared/login.js
 import { closeMenu, menu } from './shared/menu.js';
 import { runChecks } from './shared/checks.js';
 import { showVersion } from './shared/update.js';
-import { invoke, loadTexts, show, text } from './shared/views.js';
+import { invoke, loadTexts, newVisit, show, text } from './shared/views.js';
 import { initPlans, showPlans } from './plans.js';
 import { initRepositories, showRepositories } from './repositories.js';
 import { forgetOthersRun, initRun, onRunsChanged, runningPlan } from './run.js';
@@ -49,7 +49,9 @@ const shell = {
   toolbar(...buttons) {
     document.getElementById('page-toolbar').replaceChildren(...buttons);
   },
+  // each page shown is a visit of its own: an answer of the one before changes nothing (isCurrent)
   page(id) {
+    newVisit();
     for (const section of document.querySelectorAll('.shell-main .page')) {
       section.hidden = section.id !== id;
     }

@@ -46,7 +46,8 @@ class SakbackupWindowTest {
             assertThat(page.locator("#view-login")).isVisible()
             assertThat(page.locator("#view-splash")).isHidden()
             // the footer below every view
-            assertThat(page.locator("#update-version")).hasText("sakbackup latest")
+            // the version of the build: latest, or the one of the release on a tag
+            assertThat(page.locator("#update-version")).hasText(java.util.regex.Pattern.compile("^sakbackup (latest|\\d+\\.\\d+\\.\\d+)$"))
             assertThat(page.locator("#update-button")).hasText("Check for updates")
             assertThat(page.locator(".app-footer")).isVisible()
         }
@@ -923,6 +924,42 @@ class SakbackupWindowTest {
             assertThat(cancel).hasAttribute("title", "This plan can only be changed on its own computer.")
             page.locator("#excludes-done").click()
             assertThat(page.locator("#excludes-dialog")).isHidden()
+        }
+    }
+
+    @Test
+    fun `a list that answers after another page was shown changes nothing there (AR-4)`() {
+        browser.window(ui = BACKUP_UI, fixtures = backupFixtures("excludes")).use { context ->
+            // the first answer of the plans comes when the test says so, the ones after it at once
+            context.answering(
+                """
+                (() => {
+                  const { invoke } = window.__TAURI__.core;
+                  let calls = 0;
+                  return {
+                    plans: () => {
+                      calls += 1;
+                      if (calls > 1) return invoke('plans');
+                      return new Promise((resolve) => { window.__sakLate = async () => resolve(await invoke('plans')); });
+                    },
+                  };
+                })()
+                """.trimIndent(),
+            )
+            val page = context.openWindow()
+            page.open("plans")
+            page.waitForFunction("() => window.__sakLate")
+            assertThat(page.locator("#plans-status")).hasText("Loading the plans…")
+            // another page, then the late answer
+            page.open("repositories")
+            assertThat(page.locator("#page-repositories")).isVisible()
+            page.evaluate("() => window.__sakLate()")
+            page.waitForTimeout(300.0)
+            assertThat(page.locator("#plans-list > li")).hasCount(0)
+            assertThat(page.locator("#plans-status")).hasText("Loading the plans…")
+            // a visit of its own loads the list again
+            page.open("plans")
+            assertThat(page.locator("#plans-list > li")).hasCount(1)
         }
     }
 

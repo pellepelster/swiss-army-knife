@@ -19,7 +19,7 @@ import {
 import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { failedText } from './shared/errors.js';
-import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
+import { $, currentVisit, invoke, isCurrent, setBusy, setFailure, setStatus, text } from './shared/views.js';
 
 const list = $('repositories-list');
 const status = $('repositories-status');
@@ -43,12 +43,15 @@ export async function showRepositories() {
   shell.title(text('ui.nav.repositories'));
   shell.toolbar(createButton(text('ui.repositories.create'), showCreate));
   shell.page('page-repositories');
+  // an answer that comes after another page was shown, or after another sign-in, changes nothing
+  const visit = currentVisit();
   list.replaceChildren();
   runs.clear();
   total.textContent = '';
   setStatus(status, text('ui.repositories.loading'));
   try {
     const repositories = await invoke('repositories');
+    if (!isCurrent(visit)) return;
     list.replaceChildren(...repositories.map(repositoryRow));
     // what they take on the instance together, as the web app shows it
     if (repositories.length > 0) {
@@ -56,7 +59,7 @@ export async function showRepositories() {
     }
     setStatus(status, repositories.length === 0 ? text('ui.repositories.empty') : '');
   } catch (error) {
-    loadFailed(error, status, shell);
+    if (isCurrent(visit)) loadFailed(error, status, shell);
   }
 }
 

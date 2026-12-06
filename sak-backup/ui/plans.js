@@ -29,7 +29,7 @@ import { editExcludes, patternLines } from './excludes-dialog.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { errorText, failedText } from './shared/errors.js';
 import { closeMenu } from './shared/menu.js';
-import { $, invoke, setBusy, setFailure, setStatus, text } from './shared/views.js';
+import { $, currentVisit, invoke, isCurrent, setBusy, setFailure, setStatus, text } from './shared/views.js';
 
 const list = $('plans-list');
 const status = $('plans-status');
@@ -70,12 +70,15 @@ export async function showPlans() {
   // a backup plan names a repository: none to choose before they are loaded
   disable(create, text('ui.plans.loading'));
   shell.page('page-plans');
+  // an answer that comes after another page was shown, or after another sign-in, changes nothing
+  const visit = currentVisit();
   list.replaceChildren();
   setStatus(status, text('ui.plans.loading'));
   let repositories = [];
   try {
     computer = await thisComputer();
     const [plans, loaded, keeps] = await Promise.all([invoke('plans'), invoke('repositories'), invoke('new_plan_keeps')]);
+    if (!isCurrent(visit)) return;
     newPlanKeeps = keeps;
     repositories = loaded;
     create.disabled = false;
@@ -95,7 +98,7 @@ export async function showPlans() {
       setStatus(status, text('ui.plans.empty'));
     }
   } catch (error) {
-    loadFailed(error, status, shell);
+    if (isCurrent(visit)) loadFailed(error, status, shell);
   }
 }
 

@@ -19,7 +19,7 @@ import {
 } from './rows.js';
 import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
 import { confirmAction } from './shared/confirm-dialog.js';
-import { $, invoke, setFailure, setStatus, text } from './shared/views.js';
+import { $, currentVisit, invoke, isCurrent, setFailure, setStatus, text } from './shared/views.js';
 
 const form = $('snapshots-form');
 const repository = $('snapshots-repository');
@@ -45,6 +45,8 @@ export async function showSnapshots() {
   shell.title(text('ui.nav.snapshots'));
   shell.toolbar();
   shell.page('page-snapshots');
+  // an answer that comes after another page was shown, or after another sign-in, changes nothing
+  const visit = currentVisit();
   list.replaceChildren();
   runs.clear();
   setStatus(status, '');
@@ -53,16 +55,17 @@ export async function showSnapshots() {
   try {
     computer = await thisComputer();
     const [repositories, loaded] = await Promise.all([invoke('repositories'), invoke('plans')]);
+    if (!isCurrent(visit)) return;
     plans = loaded;
     repositoryOptions(repository, repositories);
     // nothing to list without a repository: disabled, never hidden (UX-8)
     submit.disabled = repositories.length === 0;
     if (repositories.length === 0) setStatus(status, text('ui.snapshots.no_repository'));
-    $('snapshots-intro').textContent = text(
-      (await passwordFromEnvironment()) ? 'ui.snapshots.intro_environment' : 'ui.snapshots.intro',
-    );
+    const fromEnvironment = await passwordFromEnvironment();
+    if (!isCurrent(visit)) return;
+    $('snapshots-intro').textContent = text(fromEnvironment ? 'ui.snapshots.intro_environment' : 'ui.snapshots.intro');
   } catch (error) {
-    loadFailed(error, status, shell);
+    if (isCurrent(visit)) loadFailed(error, status, shell);
   }
 }
 
@@ -106,6 +109,8 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   listed = { id: Number(repository.value), name: repository.selectedOptions[0]?.textContent ?? '' };
   const name = listed.name;
+  // the list of a visit before, e.g. of another user after a sign-in, does not show
+  const visit = currentVisit();
   submit.disabled = true;
   list.replaceChildren();
   runs.clear();
@@ -114,6 +119,7 @@ form.addEventListener('submit', async (event) => {
     const done = await withPassword({ title: text('ui.snapshots.show'), hint: name }, (password, remember) =>
       invoke('snapshots', { repositoryId: listed.id, password, remember }),
     );
+    if (!isCurrent(visit)) return;
     if (done === null) {
       setStatus(status, '');
     } else if (!done.value.initialized) {
@@ -126,10 +132,12 @@ form.addEventListener('submit', async (event) => {
       list.replaceChildren(...done.value.snapshots.map(snapshotRow));
     }
   } catch (failure) {
+    if (!isCurrent(visit)) return;
     setStatus(status, '');
     failed(failure, 'ui.load_failed', (said) => setFailure(status, said));
   } finally {
-    submit.disabled = false;
+    // the page shown since decides about its button
+    if (isCurrent(visit)) submit.disabled = false;
   }
 });
 

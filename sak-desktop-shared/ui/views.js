@@ -62,8 +62,15 @@ export function setFailure(element, message) {
 // visit lasts (`isCurrent`)
 let visit = 0;
 
-export function show(id) {
+// a new visit: the work of the one before no longer updates the page; a shell that shows pages within
+// one view counts its own visits with it
+export function newVisit() {
   visit += 1;
+  return visit;
+}
+
+export function show(id) {
+  newVisit();
   for (const view of document.querySelectorAll('.view')) {
     view.hidden = view.id !== id;
   }
