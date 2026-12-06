@@ -1,8 +1,9 @@
-use super::{CheckResult, Found, Progress};
+use super::Found;
 use crate::core::providers::ProviderType;
 use crate::core::runtime::block_on;
 use rust_i18n::t;
 use sak_desktop_shared::checks::Check;
+use sak_desktop_shared::checks::{CheckResult, Progress};
 use zeroize::Zeroizing;
 
 /// the provider tokens given to sakadmin, each validated and given back, named by where it came

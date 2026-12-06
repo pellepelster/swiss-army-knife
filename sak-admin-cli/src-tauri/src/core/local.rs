@@ -4,8 +4,8 @@
 //! only that password reads them, on whatever machine; they hold the password of the mail server
 
 use crate::core::keys::BackupKey;
-use crate::core::private::{self, Access};
 use rust_i18n::t;
+use sak_desktop_shared::private::{self, Access};
 use sak_desktop_shared::secrets::write_checked;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -239,7 +239,7 @@ mod tests {
         let directory = std::env::temp_dir().join(format!(
             "sak-local-checked-{}-{}",
             std::process::id(),
-            crate::core::encoding::random_hex::<8>().unwrap()
+            sak_desktop_shared::encoding::random_hex::<8>().unwrap()
         ));
         let path = directory.join("config.json");
         let key = crate::core::keys::local_settings_key("alpha", "a password of sixteen").unwrap();

@@ -1,12 +1,12 @@
 //! the check of a hetzner token, through the client of sak-cloud (`HetznerApi`), the one client of
 //! the hetzner api sakadmin has
 
-use crate::core::config::with_causes;
-use crate::core::encoding::{random, random_hex};
 use rust_i18n::t;
 use sak_cloud::api::Labels;
 use sak_cloud::hetzner::api::ssh_keys::SshKeyCreate;
 use sak_cloud::hetzner::api::{ApiError, ErrorCode, HetznerApi, ListQuery};
+use sak_desktop_shared::encoding::{random, random_hex};
+use sak_desktop_shared::errors::with_causes;
 
 /// on the ssh key a check creates and deletes; the next check removes a key a check left
 const TOKEN_CHECK_LABEL: &str = "sak.pelle.io/token-check";

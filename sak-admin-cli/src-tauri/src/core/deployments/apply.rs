@@ -2,14 +2,12 @@
 
 use super::detect::LocalSettings;
 use super::input::{DeploymentRequest, acme_trust};
-use super::manager::{DeploymentManager, cloud_failure, failed};
+use super::messages::{cloud_failure, failed};
 use super::plan::{PlanResponse, PlannedResource, applied_key, destroyed_key};
-use super::prepare::{Prepared, Provisioning, Purpose, Users};
+use super::prepare::{Prepared, Provisioning, Purpose, Users, prepare};
 use crate::core::ansible_roles::{AnsibleRolesProvisioner, is_provisioning};
 use crate::core::container::ContainerRuntime;
-use crate::core::deployments::model::{
-    DataVolume, VERSION_LABEL, remove_records, set_server_labels,
-};
+use crate::core::deployments::model::{DataVolume, VERSION_LABEL, set_server_labels};
 use crate::core::error::SakadminError;
 use crate::core::progress::DeploymentEvent;
 use crate::core::providers::Tokens;
@@ -26,290 +24,271 @@ pub struct Planned {
     diffs: Vec<ResourceDiff>,
 }
 
-impl DeploymentManager {
-    /// the resources diffed against the project, the roles against the markers of the server
-    /// (read through ssh in the image of the tools)
-    pub async fn plan(
-        &self,
-        tokens: Tokens,
-        deployment: &DeploymentRequest,
-        container: &ContainerRuntime,
-    ) -> Result<PlanResponse, SakadminError> {
-        Ok(self.planned(tokens, deployment, container).await?.plan)
-    }
+/// the resources diffed against the project, the roles against the markers of the server
+/// (read through ssh in the image of the tools)
+pub async fn plan(
+    tokens: Tokens,
+    deployment: &DeploymentRequest,
+    container: &ContainerRuntime,
+) -> Result<PlanResponse, SakadminError> {
+    Ok(planned(tokens, deployment, container).await?.plan)
+}
 
-    /// `plan` kept for its apply: the window and the command line apply one this way
-    pub async fn planned(
-        &self,
-        tokens: Tokens,
-        deployment: &DeploymentRequest,
-        container: &ContainerRuntime,
-    ) -> Result<Planned, SakadminError> {
-        let prepared = self.prepare(tokens, deployment).await?;
-        self.plan_prepared(prepared, container).await
-    }
+/// `plan` kept for its apply: the window and the command line apply one this way
+pub async fn planned(
+    tokens: Tokens,
+    deployment: &DeploymentRequest,
+    container: &ContainerRuntime,
+) -> Result<Planned, SakadminError> {
+    let prepared = prepare(tokens, deployment).await?;
+    plan_prepared(prepared, container).await
+}
 
-    /// the plan of a deployment prepared already, kept for its apply
-    pub(super) async fn plan_prepared(
-        &self,
-        prepared: Prepared,
-        container: &ContainerRuntime,
-    ) -> Result<Planned, SakadminError> {
-        let intent = prepared.purpose.intent();
-        let delete_data = matches!(prepared.purpose, Purpose::Destroy { delete_data: true });
-        let force = prepared
-            .purpose
-            .provisioning()
-            .is_some_and(|provisioning| provisioning.force);
-        let volume = prepared.spec.data_volume().name;
-        let registry = prepared.registry(|run, force| AnsibleRolesProvisioner {
-            run,
-            runtime: container.clone(),
-            force,
-            events: None,
-        })?;
-        // a destroy creates nothing, so no refused recreate stops its plan
-        let diffs = match prepared.purpose {
-            Purpose::Destroy { .. } => registry.compare_all().await,
-            Purpose::Create { .. } | Purpose::Deploy { .. } => registry.diff_all().await,
-        }
-        .map_err(|error| {
-            cloud_failure("common.deployments.plan_failed", prepared.provider, error)
-        })?;
-        let plan = PlanResponse::new(
-            prepared.spec.name.clone(),
-            prepared.spec.public_key.clone(),
-            diffs
-                .iter()
-                .map(|diff| PlannedResource::of(diff, intent, &volume, delete_data, force))
-                .chain(
-                    prepared
-                        .stale_records
-                        .iter()
-                        .map(|record| Ok(PlannedResource::of_stale_record(record, intent))),
-                )
-                .chain(
-                    prepared
-                        .left_out
-                        .iter()
-                        .map(|left_out| Ok(PlannedResource::of_left_out(left_out, intent))),
-                )
-                .collect::<Result<Vec<_>, SakadminError>>()?,
-        );
-        Ok(Planned {
-            plan,
-            prepared,
-            diffs,
-        })
+/// the plan of a deployment prepared already, kept for its apply
+pub(super) async fn plan_prepared(
+    prepared: Prepared,
+    container: &ContainerRuntime,
+) -> Result<Planned, SakadminError> {
+    let intent = prepared.purpose.intent();
+    let delete_data = matches!(prepared.purpose, Purpose::Destroy { delete_data: true });
+    let force = prepared
+        .purpose
+        .provisioning()
+        .is_some_and(|provisioning| provisioning.force);
+    let volume = prepared.spec.data_volume().name;
+    let registry = prepared.registry(|run, force| AnsibleRolesProvisioner {
+        run,
+        runtime: container.clone(),
+        force,
+        events: None,
+    })?;
+    // a destroy creates nothing, so no refused recreate stops its plan
+    let diffs = match prepared.purpose {
+        Purpose::Destroy { .. } => registry.compare_all().await,
+        Purpose::Create { .. } | Purpose::Deploy { .. } => registry.diff_all().await,
     }
-
-    /// the apply of a plan made already (`planned`). A create or deploy applies the resources by their dependencies, the roles after the server
-    /// and the volume, then removes the dns records of an old dns mode or root domain, sets the
-    /// version label and waits for the api. What is up to date stays, so a next run finishes a
-    /// failed one. A destroy removes the dns records, then every resource, dependents first; the
-    /// data volume only with `delete_data`
-    pub async fn apply(
-        &self,
-        planned: Planned,
-        container: &ContainerRuntime,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> Result<(), SakadminError> {
-        let Planned {
-            prepared, diffs, ..
-        } = planned;
-        let provisioning = match &prepared.purpose {
-            Purpose::Create { provisioning } | Purpose::Deploy { provisioning } => provisioning,
-            Purpose::Destroy { delete_data } => {
-                let data_volume = if *delete_data {
-                    DataVolume::Delete
-                } else {
-                    DataVolume::Keep
-                };
-                self.destroy(&prepared, data_volume, on_event).await?;
-                // with its data the deployment is gone; else a create of the name finds them again
-                if *delete_data {
-                    let name = &prepared.spec.name;
-                    let path = crate::core::local::settings_path(name)?;
-                    return delete_settings(name, &path, &prepared.local_key);
-                }
-                return Ok(());
-            }
-        };
-        // kept before anything changes: a deploy that fails or is cancelled leaves the config it
-        // started with for a new try or the config form. A password that is not kept stops it
-        keep_settings(&prepared, provisioning, on_event)?;
-        let provisioned = self
-            .apply_resources(&prepared, diffs, container, on_event)
-            .await?;
-        // before anything else can fail: the markers say that it is provisioned, so a next deploy
-        // sets the label no more
-        let address = match provisioned {
-            true => Some(self.set_version(&prepared).await?),
-            false => None,
-        };
-        self.remove_records(&prepared, on_event)
-            .await
-            .map_err(|error| {
-                cloud_failure("common.deployments.create_failed", prepared.provider, error)
-            })?;
-        if let Some(address) = address {
-            wait_until_it_answers(&prepared, provisioning, address, on_event).await?;
-        }
-        Ok(())
-    }
-
-    /// the dns records of the deployment, then every resource, dependents first; the data volume
-    /// only with `DataVolume::Delete`
-    async fn destroy(
-        &self,
-        prepared: &Prepared,
-        data_volume: DataVolume,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> Result<(), SakadminError> {
-        let destroy_failed = |error| {
-            cloud_failure(
-                "common.deployments.destroy_failed",
-                prepared.provider,
-                error,
+    .map_err(|error| cloud_failure("common.deployments.plan_failed", prepared.provider, error))?;
+    let plan = PlanResponse::new(
+        prepared.spec.name.clone(),
+        prepared.spec.public_key.clone(),
+        diffs
+            .iter()
+            .map(|diff| PlannedResource::of(diff, intent, &volume, delete_data, force))
+            .chain(
+                prepared
+                    .stale_records
+                    .iter()
+                    .map(|record| Ok(PlannedResource::of_stale_record(record, intent))),
             )
-        };
-        self.remove_records(prepared, on_event)
-            .await
-            .map_err(destroy_failed)?;
-        let registry = prepared
-            .spec
-            .destroy_registry(&prepared.runtime, data_volume)
-            .map_err(|error| error.to_string())?;
-        let mut report = |event: ApplyEvent| {
-            let event = match event {
-                ApplyEvent::Started(resource) => DeploymentEvent::Started {
-                    resource: resource.log_text,
-                },
-                ApplyEvent::Destroyed(resource, gone) => DeploymentEvent::Destroyed {
-                    resource: resource.log_text,
-                    text: destroyed_key(gone),
-                },
-                ApplyEvent::Applied(_) => return,
+            .chain(
+                prepared
+                    .left_out
+                    .iter()
+                    .map(|left_out| Ok(PlannedResource::of_left_out(left_out, intent))),
+            )
+            .collect::<Result<Vec<_>, SakadminError>>()?,
+    );
+    Ok(Planned {
+        plan,
+        prepared,
+        diffs,
+    })
+}
+
+/// the apply of a plan made already (`planned`). A create or deploy applies the resources by their dependencies, the roles after the server
+/// and the volume, then removes the dns records of an old dns mode or root domain, sets the
+/// version label and waits for the api. What is up to date stays, so a next run finishes a
+/// failed one. A destroy removes the dns records, then every resource, dependents first; the
+/// data volume only with `delete_data`
+pub async fn apply(
+    planned: Planned,
+    container: &ContainerRuntime,
+    on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
+) -> Result<(), SakadminError> {
+    let Planned {
+        prepared, diffs, ..
+    } = planned;
+    let provisioning = match &prepared.purpose {
+        Purpose::Create { provisioning } | Purpose::Deploy { provisioning } => provisioning,
+        Purpose::Destroy { delete_data } => {
+            let data_volume = if *delete_data {
+                DataVolume::Delete
+            } else {
+                DataVolume::Keep
             };
-            on_event(event);
-        };
-        registry
-            .destroy_all_with(&mut report)
-            .await
-            .map_err(destroy_failed)?;
-        Ok(())
-    }
-
-    /// applies the resources and the roles; their events and those of the playbook go through one
-    /// channel to `on_event`. Whether the roles ran
-    async fn apply_resources(
-        &self,
-        prepared: &Prepared,
-        diffs: Vec<ResourceDiff>,
-        container: &ContainerRuntime,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> Result<bool, SakadminError> {
-        // the channel closes when the registry and its report are gone
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<DeploymentEvent>();
-        let registry = prepared.registry(|run, force| AnsibleRolesProvisioner {
-            run,
-            runtime: container.clone(),
-            force,
-            events: Some(sender.clone()),
-        })?;
-        let provisioned = Arc::new(AtomicBool::new(false));
-        let apply = {
-            let provisioned = provisioned.clone();
-            async move {
-                let mut report = |event: ApplyEvent| {
-                    let event = match event {
-                        ApplyEvent::Started(resource) => DeploymentEvent::Started {
-                            resource: resource.log_text,
-                        },
-                        ApplyEvent::Applied(result) => {
-                            if is_provisioning(&result.resource)
-                                && result.applied != Applied::Unchanged
-                            {
-                                provisioned.store(true, Ordering::SeqCst);
-                            }
-                            DeploymentEvent::Applied {
-                                resource: result.resource.log_text,
-                                text: applied_key(result.applied),
-                            }
-                        }
-                        ApplyEvent::Destroyed(..) => return,
-                    };
-                    let _ = sender.send(event);
-                };
-                let result = registry.apply_planned_with(diffs, &mut report).await;
-                drop(registry);
-                result
+            destroy(&prepared, data_volume, on_event).await?;
+            // with its data the deployment is gone; else a create of the name finds them again
+            if *delete_data {
+                let name = &prepared.spec.name;
+                let path = crate::core::local::settings_path(name)?;
+                return delete_settings(name, &path, &prepared.local_key);
             }
-        };
-        let forward = async {
-            while let Some(event) = receiver.recv().await {
-                on_event(event);
-            }
-        };
-        let (result, ()) = tokio::join!(apply, forward);
-        result.map_err(|error| {
-            cloud_failure("common.deployments.create_failed", prepared.provider, error)
-        })?;
-        Ok(provisioned.load(Ordering::SeqCst))
-    }
-
-    /// sets the version label of the server; its address, none when it has none
-    pub(super) async fn set_version(
-        &self,
-        prepared: &Prepared,
-    ) -> Result<Option<std::net::IpAddr>, SakadminError> {
-        let server = prepared
-            .runtime
-            .api
-            .servers()
-            .get_by_name(&prepared.spec.server().name)
-            .await
-            .map_err(|error| failed(prepared.provider, error))?
-            .ok_or_else(|| {
-                t!("common.deployments.not_found", name = prepared.spec.name).to_string()
-            })?;
-        set_server_labels(
-            &prepared.runtime.api,
-            server.id,
-            &[(VERSION_LABEL, Some(crate::core::VERSION))],
-        )
-        .await
-        .map_err(|error| failed(prepared.provider, error))?;
-        Ok(server
-            .public_net
-            .ipv4
-            .as_ref()
-            .and_then(|ip| ip.ip.parse::<std::net::IpAddr>().ok()))
-    }
-
-    /// removes the stale dns records, with an event when each starts and when it is done
-    pub(super) async fn remove_records(
-        &self,
-        prepared: &Prepared,
-        on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
-    ) -> sak_cloud::api::Result<()> {
-        for record in &prepared.stale_records {
-            on_event(DeploymentEvent::Started {
-                resource: record.log_text(),
-            });
+            return Ok(());
         }
-        remove_records(
-            &prepared.runtime,
-            &prepared.stale_records,
-            &mut |record, gone| {
-                on_event(DeploymentEvent::Destroyed {
-                    resource: record.log_text(),
-                    text: destroyed_key(gone),
-                })
-            },
-        )
-        .await
+    };
+    // kept before anything changes: a deploy that fails or is cancelled leaves the config it
+    // started with for a new try or the config form. A password that is not kept stops it
+    keep_settings(&prepared, provisioning, on_event)?;
+    let provisioned = apply_resources(&prepared, diffs, container, on_event).await?;
+    // before anything else can fail: the markers say that it is provisioned, so a next deploy
+    // sets the label no more
+    let address = match provisioned {
+        true => Some(set_version(&prepared).await?),
+        false => None,
+    };
+    remove_records(&prepared, on_event).await.map_err(|error| {
+        cloud_failure("common.deployments.create_failed", prepared.provider, error)
+    })?;
+    if let Some(address) = address {
+        wait_until_it_answers(&prepared, provisioning, address, on_event).await?;
     }
+    Ok(())
+}
+
+/// the dns records of the deployment, then every resource, dependents first; the data volume
+/// only with `DataVolume::Delete`
+async fn destroy(
+    prepared: &Prepared,
+    data_volume: DataVolume,
+    on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
+) -> Result<(), SakadminError> {
+    let destroy_failed = |error| {
+        cloud_failure(
+            "common.deployments.destroy_failed",
+            prepared.provider,
+            error,
+        )
+    };
+    remove_records(prepared, on_event)
+        .await
+        .map_err(destroy_failed)?;
+    let registry = prepared
+        .spec
+        .destroy_registry(&prepared.runtime, data_volume)
+        .map_err(|error| error.to_string())?;
+    let mut report = |event: ApplyEvent| {
+        let event = match event {
+            ApplyEvent::Started(resource) => DeploymentEvent::Started {
+                resource: resource.log_text,
+            },
+            ApplyEvent::Destroyed(resource, gone) => DeploymentEvent::Destroyed {
+                resource: resource.log_text,
+                text: destroyed_key(gone),
+            },
+            ApplyEvent::Applied(_) => return,
+        };
+        on_event(event);
+    };
+    registry
+        .destroy_all_with(&mut report)
+        .await
+        .map_err(destroy_failed)?;
+    Ok(())
+}
+
+/// applies the resources and the roles; their events and those of the playbook go through one
+/// channel to `on_event`. Whether the roles ran
+async fn apply_resources(
+    prepared: &Prepared,
+    diffs: Vec<ResourceDiff>,
+    container: &ContainerRuntime,
+    on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
+) -> Result<bool, SakadminError> {
+    // the channel closes when the registry and its report are gone
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<DeploymentEvent>();
+    let registry = prepared.registry(|run, force| AnsibleRolesProvisioner {
+        run,
+        runtime: container.clone(),
+        force,
+        events: Some(sender.clone()),
+    })?;
+    let provisioned = Arc::new(AtomicBool::new(false));
+    let apply = {
+        let provisioned = provisioned.clone();
+        async move {
+            let mut report = |event: ApplyEvent| {
+                let event = match event {
+                    ApplyEvent::Started(resource) => DeploymentEvent::Started {
+                        resource: resource.log_text,
+                    },
+                    ApplyEvent::Applied(result) => {
+                        if is_provisioning(&result.resource) && result.applied != Applied::Unchanged
+                        {
+                            provisioned.store(true, Ordering::SeqCst);
+                        }
+                        DeploymentEvent::Applied {
+                            resource: result.resource.log_text,
+                            text: applied_key(result.applied),
+                        }
+                    }
+                    ApplyEvent::Destroyed(..) => return,
+                };
+                let _ = sender.send(event);
+            };
+            let result = registry.apply_planned_with(diffs, &mut report).await;
+            drop(registry);
+            result
+        }
+    };
+    let forward = async {
+        while let Some(event) = receiver.recv().await {
+            on_event(event);
+        }
+    };
+    let (result, ()) = tokio::join!(apply, forward);
+    result.map_err(|error| {
+        cloud_failure("common.deployments.create_failed", prepared.provider, error)
+    })?;
+    Ok(provisioned.load(Ordering::SeqCst))
+}
+
+/// sets the version label of the server; its address, none when it has none
+pub(super) async fn set_version(
+    prepared: &Prepared,
+) -> Result<Option<std::net::IpAddr>, SakadminError> {
+    let server = prepared
+        .runtime
+        .api
+        .servers()
+        .get_by_name(&prepared.spec.server().name)
+        .await
+        .map_err(|error| failed(prepared.provider, error))?
+        .ok_or_else(|| t!("common.deployments.not_found", name = prepared.spec.name).to_string())?;
+    set_server_labels(
+        &prepared.runtime.api,
+        server.id,
+        &[(VERSION_LABEL, Some(crate::core::VERSION))],
+    )
+    .await
+    .map_err(|error| failed(prepared.provider, error))?;
+    Ok(server
+        .public_net
+        .ipv4
+        .as_ref()
+        .and_then(|ip| ip.ip.parse::<std::net::IpAddr>().ok()))
+}
+
+/// removes the stale dns records, with an event when each starts and when it is done
+pub(super) async fn remove_records(
+    prepared: &Prepared,
+    on_event: &mut (dyn FnMut(DeploymentEvent) + Send),
+) -> sak_cloud::api::Result<()> {
+    for record in &prepared.stale_records {
+        on_event(DeploymentEvent::Started {
+            resource: record.log_text(),
+        });
+    }
+    crate::core::deployments::model::remove_records(
+        &prepared.runtime,
+        &prepared.stale_records,
+        &mut |record, gone| {
+            on_event(DeploymentEvent::Destroyed {
+                resource: record.log_text(),
+                text: destroyed_key(gone),
+            })
+        },
+    )
+    .await
 }
 
 /// waits until the deployment answers through its ingress with its certificate. A backend that did

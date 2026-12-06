@@ -4,8 +4,7 @@
 
 use crate::core::i18n::Hint;
 
-pub use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
-pub use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
+use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_USAGE};
 
 /// domain mode asked, but another deployment manages the root domain in domain mode already
 pub const EXIT_DOMAIN_TAKEN: i32 = 3;
@@ -89,6 +88,8 @@ impl From<String> for SakadminError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sak_desktop_shared::exit::{EXIT_OK, EXIT_STOPPED};
+    use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 
     /// scripts use them, they stay
     #[test]

@@ -109,7 +109,7 @@ fn a_resource_of_someone_else_ends_with_its_own_exit_code() {
         ProviderType::Hetzner,
         sak_cloud::api::Error::message("timeout"),
     );
-    assert_eq!(other.exit_code(), crate::core::error::EXIT_FAILED);
+    assert_eq!(other.exit_code(), sak_desktop_shared::exit::EXIT_FAILED);
     assert!(other.message.contains("timeout"));
 }
 
@@ -159,7 +159,7 @@ fn a_destroy_deletes_only_the_settings_its_password_opens_and_says_what_stays() 
     };
     let stays = |key, parts: &[&str]| {
         let error = delete_settings("alpha", &path, key).unwrap_err();
-        assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
+        assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_FAILED);
         for part in parts {
             assert!(error.message.contains(part), "{}", error.message);
         }

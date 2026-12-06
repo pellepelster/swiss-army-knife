@@ -60,7 +60,7 @@ pub(super) fn message(error: &RunError) -> String {
         RunError::Cancelled => t!("cli.cancelled").to_string(),
         RunError::Running => t!("cli.running").to_string(),
         RunError::RunningElsewhere => t!("cli.running_elsewhere").to_string(),
-        RunError::NeedsInit => t!("cli.needs_init").to_string(),
+        RunError::NeedsInit => t!("common.run.needs_init").to_string(),
         RunError::Failed { message } => sak_desktop_shared::cli::failed_message(message),
     }
 }

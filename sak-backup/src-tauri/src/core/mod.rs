@@ -24,3 +24,12 @@ pub const IDENTIFIER: &str = "io.pelle.sak.backup";
 
 pub const APP: sak_desktop_shared::update::App =
     sak_desktop_shared::update::App::new("sakbackup", "sak-backup");
+
+#[cfg(test)]
+mod tests {
+    // the boundary: the shared code names neither the window nor the command line
+    sak_desktop_shared::core_tests!(
+        core: concat!(env!("CARGO_MANIFEST_DIR"), "/src/core"),
+        files: 15,
+    );
+}

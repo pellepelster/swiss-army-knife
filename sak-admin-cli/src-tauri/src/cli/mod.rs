@@ -21,13 +21,12 @@ use crate::core::container::ContainerRuntime;
 use crate::core::deployments::model::DnsMode;
 use crate::core::deployments::{
     ADMIN_EMAIL_VARIABLE, AcmeCa, DEFAULT_LOCATION, DEFAULT_SMTP_PORT, DEFAULT_SMTP_STARTTLS,
-    DeploymentEvent, DeploymentManager, DeploymentRequest, Intent, LOCATION_VARIABLE,
-    NAME_VARIABLE, PASSWORD_VARIABLE, PlanAction, ResourceStatus, SMTP_FROM_VARIABLE,
-    SMTP_HOST_VARIABLE, SMTP_PASSWORD_VARIABLE, SMTP_PORT_VARIABLE, SMTP_STARTTLS_VARIABLE,
-    SMTP_USERNAME_VARIABLE, Smtp, TaskOutcome, USER_MODE_VARIABLE, UserMode, Working, key,
-    parse_flag, parse_location,
+    DeploymentEvent, DeploymentRequest, Intent, LOCATION_VARIABLE, NAME_VARIABLE,
+    PASSWORD_VARIABLE, PlanAction, ResourceStatus, SMTP_FROM_VARIABLE, SMTP_HOST_VARIABLE,
+    SMTP_PASSWORD_VARIABLE, SMTP_PORT_VARIABLE, SMTP_STARTTLS_VARIABLE, SMTP_USERNAME_VARIABLE,
+    Smtp, TaskOutcome, USER_MODE_VARIABLE, UserMode, Working, key, parse_flag, parse_location,
 };
-use crate::core::error::{EXIT_OK, EXIT_UPDATE_AVAILABLE, ErrorKind, SakadminError};
+use crate::core::error::{ErrorKind, SakadminError};
 use crate::core::providers::ProviderType;
 use anstyle::{AnsiColor, Style};
 use args::*;
@@ -38,7 +37,7 @@ use log::*;
 use mail::*;
 use rust_i18n::t;
 use sak_cloud::hetzner::api::Location;
-use sak_desktop_shared::update;
+use sak_desktop_shared::exit::EXIT_OK;
 use secrets::*;
 use server::*;
 use std::collections::HashMap;
@@ -81,14 +80,10 @@ pub fn run(command: Command) -> i32 {
 }
 
 /// compares sakadmin with the newest release on github.com and, unless `check`, installs a newer one
-/// (sak_desktop_shared::update). With `check` a newer release ends with `EXIT_UPDATE_AVAILABLE`
+/// (sak_desktop_shared::cli). With `check` a newer release ends with `EXIT_UPDATE_AVAILABLE`
 async fn update(check: bool) -> Result<i32, SakadminError> {
-    let available = update::run(&APP, check, &|line| log(Level::Info, line)).await?;
-    Ok(if available {
-        EXIT_UPDATE_AVAILABLE
-    } else {
-        EXIT_OK
-    })
+    let info = |line: String| log(Level::Info, line);
+    Ok(sak_desktop_shared::cli::update(&APP, check, &info).await?)
 }
 
 /// the startup checks of the window with the token of the command, each one logged unless `quiet`
@@ -142,7 +137,6 @@ async fn check(provider: &HetznerToken, quiet: bool) -> Result<ContainerRuntime,
 
 /// the command; its exit code is `EXIT_OK`, or for `ssh` the one of the command on the server
 async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
-    let manager = DeploymentManager;
     let needs = command.needs();
     // asked before the checks, because they take some time
     let password = match needs.password {
@@ -161,27 +155,24 @@ async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
     let runtime = check(&token, command.prints_json()).await?;
     let done = match command {
         ProjectCommand::Ssh { name, command, .. } => {
-            return ssh(&manager, &token, &runtime, &name, &password.0, &command).await;
+            return ssh(&token, &runtime, &name, &password.0, &command).await;
         }
-        ProjectCommand::List(_) => list(&manager, &token).await,
+        ProjectCommand::List(_) => list(&token).await,
         ProjectCommand::Maintenance(command) => {
-            maintenance(&manager, &token, &runtime, &command, &password.0).await
+            maintenance(&token, &runtime, &command, &password.0).await
         }
         ProjectCommand::Config(ConfigCommand::Show { name, .. }) => {
-            show_config(&manager, &token, &name, &password.0).await
+            show_config(&token, &name, &password.0).await
         }
         ProjectCommand::SshConfig { name, output, .. } => {
-            ssh_config(&manager, &token, &name, &password.0, &output).await
+            ssh_config(&token, &name, &password.0, &output).await
         }
-        ProjectCommand::Backup { name, .. } => {
-            backup(&manager, &token, &runtime, &name, &password.0).await
-        }
+        ProjectCommand::Backup { name, .. } => backup(&token, &runtime, &name, &password.0).await,
         ProjectCommand::Restore {
             name, file, yes, ..
-        } => restore(&manager, &token, &runtime, &name, &password.0, &file, yes).await,
+        } => restore(&token, &runtime, &name, &password.0, &file, yes).await,
         ProjectCommand::Create { deployment, .. } => {
             plan_and_apply(
-                &manager,
                 &token,
                 &deployment.deployment(Intent::Create, password, &smtp_password),
                 &runtime,
@@ -191,14 +182,13 @@ async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
         }
         ProjectCommand::Deploy { deployment, .. } => {
             // what is not given comes from the deployment, as the window does
-            let new = manager
-                .completed(
-                    token.tokens(),
-                    deployment.deployment(Intent::Deploy, password, &smtp_password),
-                    &smtp_password,
-                )
-                .await?;
-            plan_and_apply(&manager, &token, &new, &runtime, &deployment).await
+            let new = crate::core::deployments::queries::completed(
+                token.tokens(),
+                deployment.deployment(Intent::Deploy, password, &smtp_password),
+                &smtp_password,
+            )
+            .await?;
+            plan_and_apply(&token, &new, &runtime, &deployment).await
         }
         ProjectCommand::Destroy {
             deployment,
@@ -206,7 +196,6 @@ async fn execute(command: ProjectCommand) -> Result<i32, SakadminError> {
             ..
         } => {
             plan_and_apply(
-                &manager,
                 &token,
                 &DeploymentRequest {
                     delete_data,

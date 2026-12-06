@@ -4,8 +4,8 @@
 //! of a sakadmin that ended on this machine. A process id would not tell that: it is used again, and
 //! on another machine with the same container runtime it is another process
 
-use crate::core::encoding::random_hex;
 use crate::core::local::{create_private_dir, create_private_file};
+use sak_desktop_shared::encoding::random_hex;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

@@ -8,27 +8,24 @@ async fn nothing_is_created_in_a_location_this_sakadmin_does_not_know() {
         location: Location::unknown,
         ..deploy()
     };
-    let Err(error) = DeploymentManager.prepare(Vec::new(), &unknown).await else {
+    let Err(error) = prepare(Vec::new(), &unknown).await else {
         panic!("a deploy into an unknown location was prepared");
     };
-    assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
+    assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_USAGE);
     assert!(error.message.contains("alpha"), "{}", error.message);
 }
 
 #[tokio::test]
 async fn a_wrong_name_is_a_usage_error_before_the_provider_is_asked() {
-    let manager = DeploymentManager;
-    let error = manager
-        .check_password(Vec::new(), "Not A Name", "p")
+    let error = queries::check_password(Vec::new(), "Not A Name", "p")
         .await
         .unwrap_err();
-    assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
+    assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_USAGE);
     // a valid name without a provider token fails as such
-    let error = manager
-        .check_password(Vec::new(), "alpha", "p")
+    let error = queries::check_password(Vec::new(), "alpha", "p")
         .await
         .unwrap_err();
-    assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
+    assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_FAILED);
     assert_eq!(
         error.message,
         t!("common.deployments.no_provider").to_string()

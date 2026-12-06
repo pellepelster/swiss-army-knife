@@ -81,7 +81,7 @@ pub fn fingerprints(run: &ProvisionRun) -> BTreeMap<String, String> {
             if *role == "backend" {
                 hash.update(run.backend_env().as_bytes());
             }
-            let hex = crate::core::encoding::hex(&hash.finalize());
+            let hex = sak_desktop_shared::encoding::hex(&hash.finalize());
             (role.to_string(), hex)
         })
         .collect()

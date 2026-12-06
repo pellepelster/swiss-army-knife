@@ -2,21 +2,18 @@
 //! and its running configuration
 
 use super::*;
-use crate::core::deployments::{Detected, SettingsSource, UserMode};
+use crate::core::deployments::{Detected, SettingsSource, UserMode, queries};
 
 /// what a command on the server needs: the name trimmed, the server and the keys to reach it (the
 /// password checked first), and the container runtime ssh runs in
 async fn session(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     runtime: &ContainerRuntime,
     name: &str,
     password: &str,
 ) -> Result<(String, crate::core::ssh::SshTarget, &'static str), SakadminError> {
     let name = name.trim().to_string();
-    let target = manager
-        .ssh_target(provider.tokens(), &name, password)
-        .await?;
+    let target = queries::ssh_target(provider.tokens(), &name, password).await?;
     let runtime = runtime.needed()?;
     Ok((name, target, runtime))
 }
@@ -24,14 +21,13 @@ async fn session(
 /// a session on the server, or its command; its exit code, the one of the command on the server,
 /// is the exit code of sakadmin
 pub(super) async fn ssh(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     runtime: &ContainerRuntime,
     name: &str,
     password: &str,
     command: &[String],
 ) -> Result<i32, SakadminError> {
-    let (name, target, runtime) = session(manager, provider, runtime, name, password).await?;
+    let (name, target, runtime) = session(provider, runtime, name, password).await?;
     log(
         Level::Info,
         t!(
@@ -55,16 +51,13 @@ pub(super) async fn ssh(
 /// the ssh configuration, the client key and the known hosts of the deployment written to
 /// `directory`, for the ssh of the user; the one command that writes the key (`SECURITY-2`)
 pub(super) async fn ssh_config(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     name: &str,
     password: &str,
     directory: &std::path::Path,
 ) -> Result<(), SakadminError> {
     let name = name.trim();
-    let target = manager
-        .ssh_target(provider.tokens(), name, password)
-        .await?;
+    let target = queries::ssh_target(provider.tokens(), name, password).await?;
     let config = crate::core::ssh_config::write(name, &target, directory)?;
     log(
         Level::Info,
@@ -91,7 +84,6 @@ pub(super) async fn ssh_config(
 /// --json, as it is. A reboot waits until the deployment answers again, unless --no-wait; an
 /// update with --reboot-server waits too
 pub(super) async fn maintenance(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     runtime: &ContainerRuntime,
     command: &MaintenanceCommand,
@@ -126,16 +118,8 @@ pub(super) async fn maintenance(
             log(Level::Info, line)
         }
     };
-    let answer = maintenance::perform(
-        manager,
-        provider.tokens(),
-        runtime,
-        name,
-        password,
-        action,
-        on_line,
-    )
-    .await?;
+    let answer =
+        maintenance::perform(provider.tokens(), runtime, name, password, action, on_line).await?;
     if json {
         let mut value = maintenance_json(&answer);
         if let (Some(failed), Some(object)) = (answer.failed(), value.as_object_mut()) {
@@ -182,28 +166,23 @@ fn maintenance_json(answer: &crate::core::maintenance::Answer) -> serde_json::Va
 /// a backup of the deployment to `~/.sak/<name>/backups/`, each step of the server logged
 /// (`core::backup::perform_backup`)
 pub(super) async fn backup(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     runtime: &ContainerRuntime,
     name: &str,
     password: &str,
 ) -> Result<(), SakadminError> {
-    let backup = crate::core::backup::perform_backup(
-        manager,
-        provider.tokens(),
-        runtime,
-        name,
-        password,
-        |line| log(Level::Info, line),
-    )
-    .await?;
+    let backup =
+        crate::core::backup::perform_backup(provider.tokens(), runtime, name, password, |line| {
+            log(Level::Info, line)
+        })
+        .await?;
     log(
         Level::Info,
         t!(
             "cli.backup_done",
             name = name.trim(),
             path = backup.path.display(),
-            size = size(backup.size)
+            size = sak_desktop_shared::cli::size(backup.size)
         ),
     );
     Ok(())
@@ -212,7 +191,6 @@ pub(super) async fn backup(
 /// replaces the data of the deployment with the backup in `file`, after the user typed the name
 /// (or gave --yes) (`core::backup::perform_restore`)
 pub(super) async fn restore(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     runtime: &ContainerRuntime,
     name: &str,
@@ -221,7 +199,6 @@ pub(super) async fn restore(
     yes: bool,
 ) -> Result<(), SakadminError> {
     crate::core::backup::perform_restore(
-        manager,
         provider.tokens(),
         runtime,
         name,
@@ -251,12 +228,11 @@ pub(super) async fn restore(
 /// prints the settings a redeploy of the deployment takes and where they come from, one line for
 /// each setting
 pub(super) async fn show_config(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     name: &str,
     password: &str,
 ) -> Result<(), SakadminError> {
-    let detected = manager.detected(provider.tokens(), name, password).await?;
+    let detected = queries::detected(provider.tokens(), name, password).await?;
     for line in shown_lines(name, &detected) {
         log(Level::Info, line);
     }

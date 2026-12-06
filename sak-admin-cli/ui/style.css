@@ -11,10 +11,8 @@
   overflow-y: auto;
 }
 
+/* the base of .page-header and .page-form is shared/views.css */
 .page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--sak-space-4);
 }
 
@@ -32,15 +30,11 @@
 }
 
 .page-header h1 {
-  margin: 0;
   font-weight: 600;
 }
 
 .page-form {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sak-space-3);
 }
 
 .page-form input {

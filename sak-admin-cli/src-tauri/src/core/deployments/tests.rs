@@ -8,6 +8,7 @@ mod password;
 pub(crate) mod plan;
 mod prepare;
 
+use super::messages::*;
 use super::password::*;
 use super::prepare::*;
 use super::*;

@@ -1,22 +1,21 @@
 // the repositories of restic the instance keeps (BACKUP-1): their list by description, a card each with
 // a ⋮ menu, and the form that creates one by its description; the instance derives its name for the
 // command line. Their tokens never come to the page (BACKUP-2)
+import { size } from './format.js';
+import { loadFailed, runRows, signedOut } from './rows.js';
+import { isRunning, onRunsChanged, runFailure, whileChanging } from './run.js';
 import {
   button,
   copyEntry,
   createButton,
   disableFor,
   entry,
-  loadFailed,
   row,
   rowDetail,
   rowError,
   rowName,
-  runRows,
   saveFailed,
-  signedOut,
-} from './rows.js';
-import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
+} from './shared/rows.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { failedText } from './shared/errors.js';
 import { $, currentVisit, invoke, isCurrent, setBusy, setFailure, setStatus, text } from './shared/views.js';

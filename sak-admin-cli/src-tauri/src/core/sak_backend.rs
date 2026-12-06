@@ -3,9 +3,9 @@
 //! calls it through ssh (`ssh::run_streaming`); each line it writes to its standard error goes to
 //! the caller while it runs, its standard output carries the data of a backup or a json answer
 
-use crate::core::encoding::printable;
 use crate::core::ssh::{SSH_FAILED, SshTarget, Stream, run_streaming};
 use rust_i18n::t;
+use sak_desktop_shared::encoding::printable;
 use serde::Deserialize;
 use serde_json::Value;
 

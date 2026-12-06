@@ -2,13 +2,10 @@
 //! plan
 
 use super::*;
-use crate::core::deployments::PlanResponse;
+use crate::core::deployments::{PlanResponse, apply, queries};
 
-pub(super) async fn list(
-    manager: &DeploymentManager,
-    provider: &HetznerToken,
-) -> Result<(), SakadminError> {
-    let deployments = manager.list(provider.tokens()).await?;
+pub(super) async fn list(provider: &HetznerToken) -> Result<(), SakadminError> {
+    let deployments = queries::list(provider.tokens()).await?;
     if deployments.is_empty() {
         log(Level::Info, t!("cli.deployments.empty"));
     }
@@ -75,7 +72,6 @@ pub(super) async fn list(
 /// window does; a plan that deletes or replaces resources asks first, unless --yes. Prints each
 /// resource when it is done; the output of ansible only with --show-log
 pub(super) async fn plan_and_apply(
-    manager: &DeploymentManager,
     provider: &HetznerToken,
     deployment: &DeploymentRequest,
     runtime: &ContainerRuntime,
@@ -83,9 +79,7 @@ pub(super) async fn plan_and_apply(
 ) -> Result<(), SakadminError> {
     let DeploymentArgs { show_log, yes, .. } = *args;
     // the project and the markers are read once, for the plan and the apply
-    let planned = manager
-        .planned(provider.tokens(), deployment, runtime)
-        .await?;
+    let planned = apply::planned(provider.tokens(), deployment, runtime).await?;
     let plan = &planned.plan;
     let texts = PlanTexts::of(plan);
     print_plan(deployment.intent, plan, &texts);
@@ -98,7 +92,7 @@ pub(super) async fn plan_and_apply(
             log(level, line);
         }
     };
-    manager.apply(planned, runtime, &mut report).await?;
+    apply::apply(planned, runtime, &mut report).await?;
     let done = match deployment.intent {
         Intent::Destroy if deployment.delete_data => {
             t!("cli.destroyed_with_data", name = deployment.name)

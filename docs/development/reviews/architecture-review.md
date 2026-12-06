@@ -7,7 +7,7 @@ weight: 14
 
 # Review: architecture, module size and simplifications
 
-**Created:** 2026-12-06, at commit `9bb619a1`. Since then `AR-1` to `AR-5` are fixed.
+**Created:** 2026-12-06, at commit `9bb619a1`. Since then `AR-1` to `AR-5` and `AR-16` to `AR-18` are fixed.
 
 Scope: the backend (`sak-backend` and the modules it is made of), the web frontend (`sak-frontend`) and the desktop
 apps (sakadmin, sak-cloud, sakbackup, sak-desktop-shared and their pages), against
@@ -144,39 +144,7 @@ from it.
 
 Fix: `Repository` and `Plan` with serde in core, for the window and the command line, with an `own` from rust. Effort M.
 
-#### `AR-16` What both apps have twice or in one only (read)
-
-- "A file only the user reads" three times: sakadmin `core/private.rs`, `sak-desktop-shared/src/instances.rs:129–155`,
-  sakbackup `core/restic.rs` (`private_file`): `private.rs` into sak-desktop-shared (DESKTOP-5).
-- `size()` and the command `update` of both command lines (`cli/log.rs:22`/`cli/progress.rs:153`,
-  `cli/mod.rs:85`/`cli/mod.rs:123`): to `sak_desktop_shared::cli`.
-- The rows of the lists of the UX rules (`row` with its menu, `createButton`, `checkedFields`, `saveFailed`, `badge`)
-  are in `sak-backup/ui/rows.js` only, next to code of sakbackup; sakadmin makes its rows otherwise (one reason it has
-  no row menu, DA-96); 39 `document.createElement` next to the shared `element()`; `.page-header`, `.app-icon` and
-  `.page-form` differ between the two `style.css`: a shared `rows.js` and `rows.css`.
-- The tests `core_knows_neither_tauri_nor_clap` and `the_stylesheet_has_no_color_of_its_own` are sakadmin's only:
-  macros in sak-desktop-shared.
-
-#### `AR-17` Modules of sakbackup that do several jobs (read)
-
-- `core/restic.rs` (875 lines without its tests): the program and its environment, the commands, the expiry, the
-  reading of standard error (`error_of`, `lock_age`), the access to the REST backend and the private files: a module
-  `restic/` with one file each.
-- `ui/run.js` (439): the log of the run, the formatting of sizes and durations (which `repositories.js` and
-  `snapshots.js` import from it), the state of the run and the runs: `run-log.js` and `format.js`.
-- `cli/mod.rs` (647 production lines): `repo.rs`, `plan.rs`, `snapshot.rs`, as the command line of sakadmin.
-
-#### `AR-18` Smaller things of the desktop apps (read)
-
-- `DeploymentManager` (`core/deployments/manager.rs:47`) has no fields, is managed by tauri and passed in 50 places:
-  free functions, `manager.rs` as `messages.rs`.
-- The window of sakbackup takes texts of the command line (`gui/errors.rs:61–64, 82`: `cli.needs_init`,
-  `cli.repository_missing`, which names a command), against I18N-2.
-- sakadmin reaches shared code through re-exports (`core/encoding.rs`, `core/error.rs:7–8`, `core/config.rs:246`,
-  `core/checks/mod.rs:11`), sakbackup directly: direct imports.
-- The test of the plus signs names `ui.token.add` twice (`sak-admin-cli/.../gui/mod.rs:155`).
-
 ## Order
 
-What makes the next feature cheaper first (`AR-8`, `AR-11`, `AR-12`, `AR-15`, `AR-16`); `AR-6` and `AR-7` need texts
+What makes the next feature cheaper first (`AR-8`, `AR-11`, `AR-12`, `AR-15`); `AR-6` and `AR-7` need texts
 of the architecture agreed with the user.

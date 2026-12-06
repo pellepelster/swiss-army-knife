@@ -179,4 +179,22 @@ mod tests {
         unused: [],
         invokes: 20,
     );
+
+    /// the window shows its texts and the common ones, never those only the command line shows
+    /// (I18N-2)
+    #[test]
+    fn the_window_takes_no_text_of_the_command_line() {
+        let key = concat!("\"cli", ".");
+        for (name, source) in [
+            ("commands.rs", include_str!("commands.rs")),
+            ("errors.rs", include_str!("errors.rs")),
+            ("mod.rs", include_str!("mod.rs")),
+            ("tray.rs", include_str!("tray.rs")),
+        ] {
+            assert!(!source.contains(key), "{name}");
+        }
+    }
+
+    // every color of the page is a token of sak-theme
+    sak_desktop_shared::stylesheet_tests!(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/style.css"));
 }

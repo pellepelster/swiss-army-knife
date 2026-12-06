@@ -1,7 +1,8 @@
-use super::{CheckResult, Found, Progress};
+use super::Found;
 use crate::core::{cleanup, container};
 use rust_i18n::t;
 use sak_desktop_shared::checks::Check;
+use sak_desktop_shared::checks::{CheckResult, Progress};
 
 /// docker or podman, proven by the canary; the one found is used by the checks after it
 pub struct ContainerRuntimeCheck;

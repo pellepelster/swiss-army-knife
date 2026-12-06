@@ -4,9 +4,9 @@
 //! itself never reads it back. No existing file is replaced, so a directory that has files of
 //! these names (e.g. `~/.ssh`) keeps them
 
-use crate::core::private::{self, Access};
 use crate::core::ssh::SshTarget;
 use rust_i18n::t;
+use sak_desktop_shared::private::{self, Access};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 

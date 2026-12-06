@@ -1,8 +1,9 @@
 use super::*;
 use crate::core::error::{
-    EXIT_DOMAIN_TAKEN, EXIT_FAILED, EXIT_MIXED_DNS_MODES, EXIT_NOT_OWNED, EXIT_RECREATE_REFUSED,
-    EXIT_STOPPED, EXIT_UPDATE_AVAILABLE, EXIT_USAGE,
+    EXIT_DOMAIN_TAKEN, EXIT_MIXED_DNS_MODES, EXIT_NOT_OWNED, EXIT_RECREATE_REFUSED,
 };
+use sak_desktop_shared::exit::{EXIT_FAILED, EXIT_STOPPED, EXIT_USAGE};
+use sak_desktop_shared::update::EXIT_UPDATE_AVAILABLE;
 
 fn parse(words: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("sakadmin").chain(words.iter().copied()))
@@ -334,9 +335,12 @@ fn backup_takes_the_name_and_restore_the_name_and_the_file() {
 
 #[test]
 fn a_size_is_shown_in_the_largest_unit_below_1024() {
-    assert_eq!(size(812), "812 B");
-    assert_eq!(size(3 * 1024 * 1024 + 400 * 1024), "3.4 MiB");
-    assert_eq!(size(2048), "2.0 KiB");
+    assert_eq!(sak_desktop_shared::cli::size(812), "812 B");
+    assert_eq!(
+        sak_desktop_shared::cli::size(3 * 1024 * 1024 + 400 * 1024),
+        "3.4 MiB"
+    );
+    assert_eq!(sak_desktop_shared::cli::size(2048), "2.0 KiB");
 }
 
 fn secret(text: &str) -> Zeroizing<String> {

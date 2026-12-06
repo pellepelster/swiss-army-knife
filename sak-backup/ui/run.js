@@ -3,9 +3,11 @@
 // keychain, or the dialog (twice on the first backup into a repository, again when it was wrong); the
 // page shows the progress and ends with what restic did, what it skipped, or why it failed (UX-15).
 // One run at a time; it goes on while another page is open, and its row opens its page again
+import { progressText, size } from './format.js';
 import { withPassword } from './password-dialog.js';
 import { signedOut } from './rows.js';
 import { NotAsked, asOwner, isOthers, isOwn } from './run-owner.js';
+import { addFile, addSkipped, clearLog, endLog, labelLog, moreSkipped, showSkipped, startLog } from './run-log.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { errorOf, errorText, failedText } from './shared/errors.js';
 import { $, Channel, invoke, setFailure, setStatus, text } from './shared/views.js';
@@ -24,9 +26,6 @@ const progress = $('run-progress');
 const bar = $('run-bar');
 const status = $('run-status');
 const numbers = $('run-numbers');
-// what restic does, as in a terminal: the files it reads and what it skipped. Apart from the live
-// region: it changes too often to be read out
-const log = $('run-log');
 const close = $('run-close');
 
 // a failure that does not fit is a box that scrolls, also with the keyboard (style.css: .run-long);
@@ -37,97 +36,6 @@ new ResizeObserver(() => {
   if (long) status.tabIndex = 0;
   else status.removeAttribute('tabindex');
 }).observe(status);
-
-// how many skipped paths the list shows, then "and n more"; rust sends no more of them than this
-// (core/restic.rs: Skipped::SHOWN), then their number. The command line of a backup says them all
-const MAX_SKIPPED = 1000;
-// how many files the log keeps, the oldest go: one comes each second, the skipped ones all stay
-const MAX_FILES = 500;
-// how many were skipped, the lines the log does not have yet, the files in it, the line of the rest
-// and the file of the last line
-let skippedCount = 0;
-let pending = [];
-let files = [];
-let skippedMore = null;
-let lastFile = null;
-// the log gets its lines together, not with a layout for each. No animation frame: there is none
-// while the window is in the tray
-let logTimer = null;
-
-function clearLog() {
-  clearTimeout(logTimer);
-  logTimer = null;
-  skippedCount = 0;
-  pending = [];
-  files = [];
-  skippedMore = null;
-  lastFile = null;
-  log.replaceChildren();
-}
-
-function logLine(kind, message) {
-  const line = document.createElement('li');
-  line.className = `run-log-${kind}`;
-  line.textContent = message;
-  return line;
-}
-
-// the log follows its end unless the user scrolled up to read
-function flushLog() {
-  logTimer = null;
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 4;
-  const lines = document.createDocumentFragment();
-  for (const { kind, message } of pending) {
-    const line = logLine(kind, message);
-    if (kind === 'file') files.push(line);
-    lines.append(line);
-  }
-  pending = [];
-  log.append(lines);
-  while (files.length > MAX_FILES) files.shift().remove();
-  if (skippedCount > MAX_SKIPPED) {
-    skippedMore ??= logLine('skipped', '');
-    skippedMore.textContent = text('ui.plans.run_skipped_more', { count: skippedCount - MAX_SKIPPED });
-    // the last line, below the files that came after it
-    log.append(skippedMore);
-  }
-  log.hidden = !running && log.childElementCount === 0;
-  if (atEnd) log.scrollTop = log.scrollHeight;
-}
-
-function toLog(kind, message) {
-  pending.push({ kind, message });
-  logTimer ??= setTimeout(flushLog, 100);
-}
-
-// the file restic reads now, a line when it is another one
-function addFile(path) {
-  if (!path || path === lastFile) return;
-  lastFile = path;
-  toLog('file', path);
-}
-
-// another path that was skipped
-function addSkipped(message) {
-  skippedCount += 1;
-  if (skippedCount <= MAX_SKIPPED) toLog('skipped', message);
-  // past the log: its line of the rest changes
-  else logTimer ??= setTimeout(flushLog, 100);
-}
-
-// the paths past the log, `count` of them so far
-function moreSkipped(count) {
-  skippedCount = MAX_SKIPPED + count;
-  logTimer ??= setTimeout(flushLog, 100);
-}
-
-function showSkipped(messages, more = 0) {
-  clearLog();
-  for (const message of messages) addSkipped(message);
-  if (more > 0) skippedCount = MAX_SKIPPED + more;
-  clearTimeout(logTimer);
-  flushLog();
-}
 
 let shell = null;
 // the backup plan whose run the page shows, the name of its repository and what the run does,
@@ -191,39 +99,6 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
-// bytes in the unit that fits, in the locale of the user
-export function size(bytes) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
-}
-
-// a time left, in its largest units
-export function duration(seconds) {
-  if (seconds < 60) return text('common.duration.seconds', { seconds });
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return text('common.duration.minutes', { minutes });
-  return text('common.duration.hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
-}
-
-// how far a backup is: the files and bytes, how fast restic reads them, and the time left
-function progressText(event) {
-  const parts = [text('ui.plans.run_progress', {
-    files: event.files_done,
-    total: event.total_files,
-    done: size(event.bytes_done),
-    size: size(event.total_bytes),
-  })];
-  if (event.bytes_per_second != null) parts.push(text('common.progress.rate', { rate: size(event.bytes_per_second) }));
-  if (event.seconds_remaining != null && event.percent < 100) parts.push(text('common.progress.left', { left: duration(event.seconds_remaining) }));
-  return parts.join(' · ');
-}
-
 // nothing of the run of another user stays on its page, and no row is its one; for the one who
 // signs in. A run that goes on does so without its page
 export function forgetOthersRun() {
@@ -238,7 +113,6 @@ function clearRun() {
   numbers.hidden = true;
   numbers.textContent = '';
   clearLog();
-  log.hidden = true;
 }
 
 // the run is over: nothing of it for another user; while nobody is signed in it stays for its user
@@ -252,7 +126,7 @@ export function showRun() {
   const title = shown.kind === 'restore' ? 'ui.plans.restore_title' : 'ui.plans.run_title';
   shell.title(text(title, { name: shown.plan.name, repository: shown.repository }));
   shell.toolbar();
-  log.setAttribute('aria-label', text('ui.plans.run_log_label'));
+  labelLog();
   shell.page('page-run');
 }
 
@@ -274,9 +148,8 @@ async function asRun(button, said, work) {
   percent = null;
   changed();
   hideProgress();
-  clearLog();
   // the log fills the page while the run goes on, also before its first line
-  log.hidden = false;
+  startLog();
   close.textContent = button;
   setStatus(status, said);
   try {
@@ -288,9 +161,7 @@ async function asRun(button, said, work) {
   } finally {
     running = false;
     percent = null;
-    // an empty log goes with the run
-    clearTimeout(logTimer);
-    flushLog();
+    endLog();
     close.textContent = text('ui.plans.run_back');
     runEnded();
     changed();

@@ -4,7 +4,6 @@
 //! cancelled, each command on the server has its timeout; while it runs, sakadmin is not restarted
 
 use crate::core::container::ContainerRuntime;
-use crate::core::deployments::DeploymentManager;
 use crate::core::maintenance::{self, Line};
 use crate::core::providers::ProviderTokens;
 use crate::gui::state::RunningWork;
@@ -35,7 +34,6 @@ pub struct MaintenanceRequest {
 
 #[tauri::command]
 pub async fn run_maintenance(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     container: State<'_, ContainerRuntime>,
     running: State<'_, RunningWork>,
@@ -60,7 +58,6 @@ pub async fn run_maintenance(
         let _ = on_line.send(line);
     };
     let work = maintenance::perform(
-        &manager,
         tokens.tokens(),
         &container,
         name,

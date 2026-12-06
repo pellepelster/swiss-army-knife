@@ -38,7 +38,7 @@ fn a_root_domain_must_be_a_zone_of_the_project() {
     // a failure of its own, not one of the root domain conflicts
     let en = |result: Result<String, SakadminError>| {
         let error = result.unwrap_err();
-        assert_eq!(error.exit_code(), crate::core::error::EXIT_FAILED);
+        assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_FAILED);
         error.message
     };
     assert_eq!(

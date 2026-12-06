@@ -25,6 +25,7 @@ pub mod install;
 pub mod instances;
 #[cfg(feature = "sign-in")]
 pub mod loopback;
+pub mod private;
 pub mod process;
 pub mod response;
 pub mod secrets;
@@ -32,6 +33,7 @@ pub mod secrets;
 pub mod session;
 pub mod signals;
 pub mod sigstore;
+pub mod source_tests;
 pub mod update;
 #[cfg(all(feature = "tauri", feature = "sign-in"))]
 pub mod window;

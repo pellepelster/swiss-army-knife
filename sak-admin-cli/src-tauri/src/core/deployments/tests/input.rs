@@ -173,7 +173,7 @@ fn the_location_of_the_environment_is_a_known_one_or_an_error_and_never_another_
     for value in ["hel2", "unknown"] {
         unsafe { std::env::set_var(LOCATION_VARIABLE, value) };
         let error = default_location().unwrap_err();
-        assert_eq!(error.exit_code(), crate::core::error::EXIT_USAGE);
+        assert_eq!(error.exit_code(), sak_desktop_shared::exit::EXIT_USAGE);
         for part in ["SAK_LOCATION", value, "nbg1, hel1, fsn1, ash, hil, sin"] {
             assert!(error.message.contains(part), "{}", error.message);
         }

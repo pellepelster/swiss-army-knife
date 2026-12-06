@@ -4,7 +4,7 @@
 // { excludes, excludeCaches }, or null when it is cancelled; a plan of another computer is only shown
 import { errorText } from './shared/errors.js';
 import { toggleOf } from './shared/menu.js';
-import { disableFor } from './rows.js';
+import { disableFor } from './shared/rows.js';
 import { $, invoke, text } from './shared/views.js';
 
 const dialog = $('excludes-dialog');

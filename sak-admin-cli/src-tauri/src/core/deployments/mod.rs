@@ -1,16 +1,18 @@
 //! the sak deployments at the providers: the resources grouped by their name label and diffed
-//! against the resource group of a deployment, planned and applied from its name and password
+//! against the resource group of a deployment, planned and applied from its name and password.
+//! Listed and read in `queries`, prepared in `prepare`, planned, created, deployed and destroyed in
+//! `apply`; every call gets the tokens, so a token added later counts at once
 
-mod apply;
+pub mod apply;
 mod detect;
 mod dns;
 mod input;
-mod manager;
+mod messages;
 pub mod model;
 mod password;
 mod plan;
 mod prepare;
-mod queries;
+pub mod queries;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -23,9 +25,7 @@ pub use crate::core::smtp::{DEFAULT_SMTP_PORT, DEFAULT_SMTP_STARTTLS, Smtp};
 pub use detect::*;
 pub use dns::*;
 pub use input::*;
-pub use manager::*;
 pub use plan::*;
-pub use queries::*;
 use sak_cloud::hetzner::api::Location;
 use serde::Serialize;
 

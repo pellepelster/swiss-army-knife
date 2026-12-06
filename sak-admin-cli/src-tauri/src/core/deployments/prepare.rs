@@ -5,7 +5,7 @@ use super::dns::{check_root_domain, resolve_dns};
 use super::input::{
     DeploymentRequest, Intent, MIN_PASSWORD_CHARS, acme_directory, checked_name, server_type_of,
 };
-use super::manager::{DeploymentManager, failed};
+use super::messages::failed;
 use super::password::{check_password, verify_password};
 use crate::core::ansible_roles::{AnsibleRoles, AnsibleRolesProvisioner};
 use crate::core::deployments::model::{
@@ -240,89 +240,86 @@ impl Prepared {
     }
 }
 
-impl DeploymentManager {
-    /// checks the name (free for a create, existing otherwise), the password (hard to guess for a
-    /// create, the one of the deployment otherwise) and, but for a destroy, the root domain (a zone
-    /// that allows the dns mode). Then derives the keys and lays out the resource group
-    pub async fn prepare(
-        &self,
-        tokens: Tokens,
-        deployment: &DeploymentRequest,
-    ) -> Result<Prepared, SakadminError> {
-        let name = checked_request(deployment)?;
-        let (password, intent) = (deployment.password.as_str(), deployment.intent);
-        let (provider, api) = hetzner_api(&tokens)?;
-        let runtime = crate::core::deployments::model::provider(api);
-        // one read of the zones: the domain of the deployment, the root domains, the records of the
-        // deployment, those in the way
-        let mut listings = runtime
-            .dns_zones()
-            .list_in_order()
-            .await
-            .map_err(|error| failed(provider, error))?;
-        let existing = existing(&runtime.api, &listings, provider, name).await?;
-        listings.sort_by(|a, b| a.zone.name.cmp(&b.zone.name));
-        let (purpose, acme_ca) = users_and_acme_ca(deployment)?;
-        let (dns_mode, root_domain) = resolve_dns(
-            name,
-            intent,
-            deployment.dns_mode,
-            deployment.root_domain.as_deref(),
-            existing.as_ref().and_then(DiscoveredDeployment::dns_mode),
-            existing
-                .as_ref()
-                .and_then(DiscoveredDeployment::root_domain),
-        )?;
-        let records = deployment_records(&listings, name);
-        let left_out = existing
+/// checks the name (free for a create, existing otherwise), the password (hard to guess for a
+/// create, the one of the deployment otherwise) and, but for a destroy, the root domain (a zone
+/// that allows the dns mode). Then derives the keys and lays out the resource group
+pub async fn prepare(
+    tokens: Tokens,
+    deployment: &DeploymentRequest,
+) -> Result<Prepared, SakadminError> {
+    let name = checked_request(deployment)?;
+    let (password, intent) = (deployment.password.as_str(), deployment.intent);
+    let (provider, api) = hetzner_api(&tokens)?;
+    let runtime = crate::core::deployments::model::provider(api);
+    // one read of the zones: the domain of the deployment, the root domains, the records of the
+    // deployment, those in the way
+    let mut listings = runtime
+        .dns_zones()
+        .list_in_order()
+        .await
+        .map_err(|error| failed(provider, error))?;
+    let existing = existing(&runtime.api, &listings, provider, name).await?;
+    listings.sort_by(|a, b| a.zone.name.cmp(&b.zone.name));
+    let (purpose, acme_ca) = users_and_acme_ca(deployment)?;
+    let (dns_mode, root_domain) = resolve_dns(
+        name,
+        intent,
+        deployment.dns_mode,
+        deployment.root_domain.as_deref(),
+        existing.as_ref().and_then(DiscoveredDeployment::dns_mode),
+        existing
             .as_ref()
-            .map(|existing| existing.left_out.clone())
-            .unwrap_or_default();
-        let server_type = existing
-            .as_ref()
-            .and_then(|existing| existing.server.as_ref())
-            .map(|server| server.server_type);
-        let location = location_of(
-            name,
-            password,
-            intent,
-            existing,
-            deployment.location,
-            &records,
-        )?;
-        let purpose = purpose.then(|users| {
-            let domains: Vec<RootDomain> = listings.iter().map(RootDomain::of).collect();
-            Ok::<_, SakadminError>(Settings {
-                users,
-                root_domain: check_root_domain(&domains, root_domain.as_deref(), name, dns_mode)?,
-            })
-        })?;
-        let (spec, keys) = laid_out(
-            name,
-            password,
-            location,
-            server_type_of(server_type, location),
-            dns_mode,
-            purpose.provisioning(),
-            acme_ca,
-        )?;
-        let stale_records = stale_records(&records, &spec.dns_records(), &spec.identity());
-        if intent != Intent::Destroy {
-            check_records_in_the_way(&listings, &spec)?;
-        }
-        // not for a destroy: the argon2id of the admin password is slow
-        let purpose =
-            purpose.then(|settings| provisioning(deployment, name, settings, keys, acme_ca))?;
-        Ok(Prepared {
-            provider,
-            runtime,
-            spec,
-            stale_records,
-            purpose,
-            left_out,
-            local_key: crate::core::keys::local_settings_key(name, password)?,
+            .and_then(DiscoveredDeployment::root_domain),
+    )?;
+    let records = deployment_records(&listings, name);
+    let left_out = existing
+        .as_ref()
+        .map(|existing| existing.left_out.clone())
+        .unwrap_or_default();
+    let server_type = existing
+        .as_ref()
+        .and_then(|existing| existing.server.as_ref())
+        .map(|server| server.server_type);
+    let location = location_of(
+        name,
+        password,
+        intent,
+        existing,
+        deployment.location,
+        &records,
+    )?;
+    let purpose = purpose.then(|users| {
+        let domains: Vec<RootDomain> = listings.iter().map(RootDomain::of).collect();
+        Ok::<_, SakadminError>(Settings {
+            users,
+            root_domain: check_root_domain(&domains, root_domain.as_deref(), name, dns_mode)?,
         })
+    })?;
+    let (spec, keys) = laid_out(
+        name,
+        password,
+        location,
+        server_type_of(server_type, location),
+        dns_mode,
+        purpose.provisioning(),
+        acme_ca,
+    )?;
+    let stale_records = stale_records(&records, &spec.dns_records(), &spec.identity());
+    if intent != Intent::Destroy {
+        check_records_in_the_way(&listings, &spec)?;
     }
+    // not for a destroy: the argon2id of the admin password is slow
+    let purpose =
+        purpose.then(|settings| provisioning(deployment, name, settings, keys, acme_ca))?;
+    Ok(Prepared {
+        provider,
+        runtime,
+        spec,
+        stale_records,
+        purpose,
+        left_out,
+        local_key: crate::core::keys::local_settings_key(name, password)?,
+    })
 }
 
 /// the deployment `name` as the project has it, none when it has none

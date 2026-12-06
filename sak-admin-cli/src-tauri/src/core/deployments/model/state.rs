@@ -1,6 +1,5 @@
 //! a deployment compared with what a deploy declares, for the list of deployments
 
-use crate::core::config::with_causes;
 use crate::core::deployments::model::spec::ObservedSpec;
 use crate::core::deployments::model::{DiscoveredDeployment, DnsMode};
 use sak_cloud::api::{DiffStatus, ResourceRef, Result};
@@ -12,6 +11,7 @@ use sak_cloud::hetzner::server::HetznerServerLookup;
 use sak_cloud::hetzner::ssh_key::HetznerSshKeyLookup;
 use sak_cloud::hetzner::volume::HetznerVolumeLookup;
 use sak_cloud::providers::hetzner::HetznerProviderRuntime;
+use sak_desktop_shared::errors::with_causes;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]

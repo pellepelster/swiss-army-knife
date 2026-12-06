@@ -8,7 +8,6 @@ pub mod config;
 pub mod container;
 pub mod deployments;
 pub mod dns_mode;
-pub mod encoding;
 pub mod error;
 pub mod events;
 pub mod i18n;
@@ -17,7 +16,6 @@ pub mod instances;
 pub mod keys;
 pub mod local;
 pub mod maintenance;
-pub(crate) mod private;
 pub mod progress;
 pub mod providers;
 pub mod provision;
@@ -99,37 +97,9 @@ mod tests {
         }
     }
 
-    /// the boundary: the shared code names neither the window nor the command line
-    #[test]
-    fn core_knows_neither_tauri_nor_clap() {
-        // every file below src/core, so a new one is checked too
-        fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-            for entry in std::fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    sources(&path, found);
-                } else if path.extension().is_some_and(|extension| extension == "rs") {
-                    found.push(path);
-                }
-            }
-        }
-        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
-        let mut found = Vec::new();
-        sources(&core, &mut found);
-        assert!(found.len() > 20, "{found:?}");
-        // this file names the words, in its doc and here
-        for path in found
-            .into_iter()
-            .filter(|path| *path != core.join("mod.rs"))
-        {
-            let source = std::fs::read_to_string(&path).unwrap();
-            for word in ["tauri", "clap"] {
-                assert!(
-                    !source.contains(word),
-                    "{} mentions {word}",
-                    path.strip_prefix(&core).unwrap().display()
-                );
-            }
-        }
-    }
+    // the boundary: the shared code names neither the window nor the command line
+    sak_desktop_shared::core_tests!(
+        core: concat!(env!("CARGO_MANIFEST_DIR"), "/src/core"),
+        files: 20,
+    );
 }

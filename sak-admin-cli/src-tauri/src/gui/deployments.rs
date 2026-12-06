@@ -3,8 +3,8 @@
 
 use crate::core::container::ContainerRuntime;
 use crate::core::deployments::{
-    DeploymentDefaults, DeploymentEvent, DeploymentManager, DeploymentRequest, DeploymentResponse,
-    Detected, Intent, LocationResponse, PlanResponse, RootDomainResponse, completed_with, defaults,
+    DeploymentDefaults, DeploymentEvent, DeploymentRequest, DeploymentResponse, Detected, Intent,
+    LocationResponse, PlanResponse, RootDomainResponse, apply, defaults, queries,
 };
 use crate::core::error::SakadminError;
 use crate::core::providers::ProviderTokens;
@@ -91,13 +91,11 @@ pub fn locations() -> Vec<LocationResponse> {
 
 #[tauri::command]
 pub async fn root_domains(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     name: String,
 ) -> Result<Vec<RootDomainResponse>, ErrorResponse> {
     let tokens = tokens.tokens();
-    manager
-        .root_domains(tokens, &name)
+    queries::root_domains(tokens, &name)
         .await
         .map_err(ErrorResponse::failed)
 }
@@ -107,7 +105,6 @@ pub async fn root_domains(
 /// applies what the page shows (DA-27)
 #[tauri::command]
 pub async fn plan_deployment(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     container: State<'_, ContainerRuntime>,
     checked: State<'_, CheckedDeployment>,
@@ -116,8 +113,8 @@ pub async fn plan_deployment(
 ) -> Result<CheckResponse, ErrorResponse> {
     let number = checked.start();
     let tokens = tokens.tokens();
-    let deployment = completed_config(&manager, tokens.clone(), &loaded, deployment).await?;
-    let plan = manager.plan(tokens, &deployment, &container).await?;
+    let deployment = completed_config(tokens.clone(), &loaded, deployment).await?;
+    let plan = apply::plan(tokens, &deployment, &container).await?;
     checked.done(number, deployment, plan.seen());
     Ok(CheckResponse {
         check: number,
@@ -128,47 +125,38 @@ pub async fn plan_deployment(
 /// a config of the form completed from the settings of the deployment; a create or destroy
 /// as it is
 async fn completed_config(
-    manager: &DeploymentManager,
     tokens: Tokens,
     loaded: &LoadedSettings,
     deployment: DeploymentRequest,
 ) -> Result<DeploymentRequest, SakadminError> {
     match deployment.intent {
         Intent::Deploy => {
-            let detected = settings_of(
-                manager,
-                tokens,
-                loaded,
-                &deployment.name,
-                &deployment.password,
-            )
-            .await?;
-            completed_with(deployment, &detected, "")
+            let detected =
+                settings_of(tokens, loaded, &deployment.name, &deployment.password).await?;
+            queries::completed_with(deployment, &detected, "")
         }
         _ => Ok(deployment),
     }
 }
 
 /// the settings of the deployment and where they come from: the running deployment, else this
-/// machine (`DeploymentManager::detected`). Read once when its page opens; the page shows them,
+/// machine (`queries::detected`). Read once when its page opens; the page shows them,
 /// the check deploys with them and the config form is filled with them
 #[tauri::command]
 pub async fn deployment_settings(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     loaded: State<'_, LoadedSettings>,
     name: String,
     // wiped when the command ends
     password: Zeroizing<String>,
 ) -> Result<Detected, ErrorResponse> {
-    let detected = manager.detected(tokens.tokens(), &name, &password).await?;
+    let detected = queries::detected(tokens.tokens(), &name, &password).await?;
     loaded.set(&name, detected.clone());
     Ok(detected)
 }
 
 /// the settings read when the page of `name` opened, read now when it was not
 async fn settings_of(
-    manager: &DeploymentManager,
     tokens: Tokens,
     loaded: &LoadedSettings,
     name: &str,
@@ -177,7 +165,7 @@ async fn settings_of(
     if let Some(detected) = loaded.get(name) {
         return Ok(detected);
     }
-    let detected = manager.detected(tokens, name, password).await?;
+    let detected = queries::detected(tokens, name, password).await?;
     loaded.set(name, detected.clone());
     Ok(detected)
 }
@@ -190,13 +178,12 @@ pub struct CheckResponse {
     plan: PlanResponse,
 }
 
-/// the check of the page of a deployment (`DeploymentManager::check`); the deploy it planned is
+/// the check of the page of a deployment (`queries::check`); the deploy it planned is
 /// kept for `apply_checked`, so a deploy applies what was checked
 // tauri hands over its states and the page each argument one by one
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn check_deployment(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     container: State<'_, ContainerRuntime>,
     checked: State<'_, CheckedDeployment>,
@@ -210,17 +197,16 @@ pub async fn check_deployment(
     // none when no located resource is left (no server, volume or address). It counts only for what
     // a deploy creates or replaces
     let location = location.map_or_else(crate::core::deployments::default_location, Ok)?;
-    let detected = settings_of(&manager, tokens.tokens(), &loaded, &name, &password).await?;
-    let (deployment, plan) = manager
-        .check(
-            tokens.tokens(),
-            &name,
-            &password,
-            location,
-            &detected,
-            &container,
-        )
-        .await?;
+    let detected = settings_of(tokens.tokens(), &loaded, &name, &password).await?;
+    let (deployment, plan) = queries::check(
+        tokens.tokens(),
+        &name,
+        &password,
+        location,
+        &detected,
+        &container,
+    )
+    .await?;
     checked.done(number, deployment, plan.seen());
     Ok(CheckResponse {
         check: number,
@@ -239,7 +225,6 @@ pub struct CheckedDeploy {
 /// not the newest one, or when the plan is not what the page showed
 #[tauri::command]
 pub async fn apply_checked(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     container: State<'_, ContainerRuntime>,
     running: State<'_, RunningWork>,
@@ -260,14 +245,11 @@ pub async fn apply_checked(
     // plans again and refuses when the plan is not what the page showed: the project changed
     // since the check
     let work = async {
-        let planned = manager
-            .planned(tokens.tokens(), &deployment, &container)
-            .await?;
+        let planned = apply::planned(tokens.tokens(), &deployment, &container).await?;
         if planned.plan.seen() != seen {
             return Err(errors::changed_since_check());
         }
-        manager
-            .apply(planned, &container, &mut report)
+        apply::apply(planned, &container, &mut report)
             .await
             .map_err(ErrorResponse::from)
     };
@@ -303,26 +285,22 @@ pub fn quit_working(app: AppHandle, running: State<'_, RunningWork>) {
 /// whether the password is the one of the deployment, asked while it is typed
 #[tauri::command]
 pub async fn check_deployment_password(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     name: String,
     // wiped when the command ends
     password: Zeroizing<String>,
 ) -> Result<(), ErrorResponse> {
-    manager
-        .check_password(tokens.tokens(), &name, &password)
-        .await?;
+    queries::check_password(tokens.tokens(), &name, &password).await?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn list_deployments(
-    manager: State<'_, DeploymentManager>,
     tokens: State<'_, ProviderTokens>,
     frontend_urls: State<'_, FrontendUrls>,
 ) -> Result<Vec<DeploymentResponse>, ErrorResponse> {
     let tokens = tokens.tokens();
-    let deployments = manager.list(tokens).await.map_err(ErrorResponse::failed)?;
+    let deployments = queries::list(tokens).await.map_err(ErrorResponse::failed)?;
     // the page can open the frontends of these deployments and no other url
     *frontend_urls
         .0

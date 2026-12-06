@@ -365,11 +365,11 @@ fn pump_output(
     {
         let sender = sender.clone();
         readers.push(std::thread::spawn(move || {
-            for line in crate::core::encoding::lines(stream) {
+            for line in sak_desktop_shared::encoding::lines(stream) {
                 if sender
-                    .send(ProvisionOutput::Line(crate::core::encoding::printable(
-                        &line,
-                    )))
+                    .send(ProvisionOutput::Line(
+                        sak_desktop_shared::encoding::printable(&line),
+                    ))
                     .is_err()
                 {
                     break;

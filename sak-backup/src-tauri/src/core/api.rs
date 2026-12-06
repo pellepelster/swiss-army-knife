@@ -1,6 +1,6 @@
 //! the repositories and the backup plans of the user on the instance (BACKUP-1 to BACKUP-7), through
 //! its api with the session of the app, and the host name of this computer. The token of a
-//! repository is read only where restic needs it (restic.rs)
+//! repository is read only where restic needs it (restic/access.rs)
 
 use sak_desktop_shared::api::{self, ApiError};
 use sak_desktop_shared::session::SessionManager;

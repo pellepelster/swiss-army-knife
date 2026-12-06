@@ -38,6 +38,7 @@ common:
     locked: "The repository is locked by another restic (%{by}). Try again when it is done. If that restic was stopped, its lock goes 15 minutes after it stopped on this computer, 30 minutes on another one."
     expire_failed: "The backup is done, but the older snapshots could not be deleted: %{error}"
     expire_cancelled: "The backup is done, but deleting the older snapshots was cancelled. Some may already be deleted."
+    needs_init: "The repository has no backup yet. Run the backup again to create it with a password."
   password:
     differ: "The passwords do not match."
     wrong: "This is not the password of the repository."
@@ -67,7 +68,6 @@ cli:
   cancelled: "The run was cancelled."
   running: "Another backup or a restore is running."
   running_elsewhere: "SAK Restic Backup uses this repository at the moment, e.g. in its window. Try again when that is done."
-  needs_init: "The repository has no backup yet. Run the backup again to create it with a password."
   restored_in_place: "Restored the newest snapshot of %{plan} where its files were."
   restored_in_place_partly: "Restored the newest snapshot of %{plan} where its files were, but %{count} files could not be written."
   restored_partly: "Restored the newest snapshot of %{plan} below %{target}, but %{count} files could not be written."
@@ -231,6 +231,7 @@ ui:
     run_init_unreadable: "The SAK instance has no data of %{repository}, but the keychain of this computer cannot be read, so its password may be remembered there. If it had backups, cancel and check the SAK instance. Create it only if it is new."
     run_init_environment_action: "Create and back up"
     run_repository_missing: "The SAK instance has no data of %{repository}, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance, or forget the password in the menu of the repository to start a new one."
+    repository_missing: "The SAK instance has no data of the repository, but this computer remembers its password, so it had backups. It is not created again: check the SAK instance, or forget the password in the menu of the repository to start a new one."
     run_empty: "The snapshot has no files: is a disk not mounted? No older snapshots were deleted."
   snapshots:
     size: "Its files take %{size}"

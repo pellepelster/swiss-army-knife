@@ -115,9 +115,10 @@ How the backend keeps its data is in [MODEL.md](MODEL.md).
 
 - `EXT-1` **One manager for each external system.** A class (a struct in rust) that manages resources outside the
   process, at a cloud provider, in a container runtime or behind a remote api, is called `<name>Manager` after what it
-  manages. It is the one place they are looked up, created, changed and deleted, and the one place its clients are made;
-  the rest of the code asks it and holds no client of its own. sakadmin has one for the deployments, the provisioning
-  and the container runtime (e.g. `DeploymentManager`), the backend one for the AI provider (`OpenRouterManager`) and
+  manages; one that keeps no state is a module of rust named after what it manages, with free functions. It is the one
+  place they are looked up, created, changed and deleted, and the one place its clients are made; the rest of the code
+  asks it and holds no client of its own. sakadmin has one for the deployments (the module `core::deployments`), the
+  provisioning and the container runtime, the backend one for the AI provider (`OpenRouterManager`) and
   one for the access logs in victorialogs (`AccessLogsManager`). (RULE-3[OK])
 
 ## The server of a deployment

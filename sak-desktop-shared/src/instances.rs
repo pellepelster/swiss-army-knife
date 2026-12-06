@@ -4,6 +4,7 @@
 //! writes it anew
 
 use crate::address::Address;
+use crate::private::{self, Access};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -127,28 +128,12 @@ fn not_written(path: &Path, error: std::io::Error) -> String {
 
 /// the directory and those above it, each only for the user
 fn create_private_dir(path: &Path) -> Result<(), String> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .create(path)
-        .map_err(|error| not_written(path, error))
+    private::dirs(path).map_err(|error| not_written(path, error))
 }
 
 /// a new file only the user reads
 fn create_private_file(path: &Path) -> Result<std::fs::File, String> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path).map_err(|error| not_written(path, error))
+    private::new_file(path, Access::ReadWrite).map_err(|error| not_written(path, error))
 }
 
 #[cfg(test)]

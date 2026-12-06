@@ -154,7 +154,7 @@ fn a_container_stopped_on_its_own_leaves_the_other_runs_going() {
 fn a_run_dir_is_never_created_where_something_is() {
     let base = std::env::temp_dir().join(format!(
         "sakadmin-test-{}",
-        crate::core::encoding::random_hex::<16>().unwrap()
+        sak_desktop_shared::encoding::random_hex::<16>().unwrap()
     ));
     std::fs::create_dir(&base).unwrap();
     let taken = base.join("taken");
@@ -175,7 +175,7 @@ fn a_run_dir_is_never_created_where_something_is() {
 fn only_the_run_dirs_of_the_given_sakadmin_go() {
     let base = std::env::temp_dir().join(format!(
         "sakadmin-test-{}",
-        crate::core::encoding::random_hex::<16>().unwrap()
+        sak_desktop_shared::encoding::random_hex::<16>().unwrap()
     ));
     std::fs::create_dir(&base).unwrap();
     let (ended, other) = ("a".repeat(32), "b".repeat(32));
@@ -197,7 +197,7 @@ fn only_the_run_dirs_of_the_given_sakadmin_go() {
 fn a_stop_deletes_the_tracked_files_and_no_other() {
     let base = std::env::temp_dir().join(format!(
         "sakadmin-test-{}",
-        crate::core::encoding::random_hex::<16>().unwrap()
+        sak_desktop_shared::encoding::random_hex::<16>().unwrap()
     ));
     std::fs::create_dir(&base).unwrap();
     let (partial, finished) = (base.join("partial"), base.join("finished"));
@@ -272,5 +272,5 @@ fn a_hangup_the_process_was_started_to_ignore_stays_ignored() {
         assert!(Instant::now() < deadline, "the termination did not end it");
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert_eq!(code, Some(crate::core::error::EXIT_STOPPED));
+    assert_eq!(code, Some(sak_desktop_shared::exit::EXIT_STOPPED));
 }

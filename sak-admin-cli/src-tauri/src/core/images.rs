@@ -9,9 +9,9 @@
 //! so the signed digest of one image under the tag of another is refused (SC-7).
 //! A tag no workflow pushes (set with SAK_DOCKER_IMAGE_TAG) has no signer: pulled by tag, unchecked
 
-use crate::core::config::with_causes;
 use reqwest::Client;
 use rust_i18n::t;
+use sak_desktop_shared::errors::with_causes;
 use sak_desktop_shared::sigstore::{self, Identity, SIGNER_ISSUER, Signed};
 use semver::Version;
 use serde::Deserialize;
@@ -238,7 +238,7 @@ impl Registry {
                 // the registry answers the blob of the digest asked for, or it is no bundle of it
                 if format!(
                     "sha256:{}",
-                    crate::core::encoding::hex(&Sha256::digest(&bytes))
+                    sak_desktop_shared::encoding::hex(&Sha256::digest(&bytes))
                 ) == layer.digest
                 {
                     bundles.push(bytes.to_vec());
@@ -439,7 +439,7 @@ mod tests {
     fn sha256(bytes: &[u8]) -> String {
         format!(
             "sha256:{}",
-            crate::core::encoding::hex(&Sha256::digest(bytes))
+            sak_desktop_shared::encoding::hex(&Sha256::digest(bytes))
         )
     }
 

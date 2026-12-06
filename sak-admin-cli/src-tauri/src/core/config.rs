@@ -8,6 +8,7 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, StatusCode};
 use rust_i18n::t;
 use sak_desktop_shared::body;
+use sak_desktop_shared::errors::with_causes;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -81,7 +82,7 @@ pub fn signed_text(
     format!(
         "sak-api-v1\n{method}\n{}\n{path_and_query}\n{timestamp}\n{nonce}\n{}",
         host.to_ascii_lowercase(),
-        crate::core::encoding::hex(&Sha256::digest(body))
+        sak_desktop_shared::encoding::hex(&Sha256::digest(body))
     )
 }
 
@@ -91,7 +92,7 @@ fn authorization(key: &ApiKey, method: &str, url: &reqwest::Url) -> Result<Strin
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_secs();
-    let nonce = crate::core::encoding::random_hex::<16>()?;
+    let nonce = sak_desktop_shared::encoding::random_hex::<16>()?;
     let path_and_query = match url.query() {
         Some(query) => format!("{}?{query}", url.path()),
         None => url.path().to_string(),
@@ -242,8 +243,6 @@ fn client_builder(transport: Transport, trust: Trust) -> Result<reqwest::ClientB
     }
     Ok(builder)
 }
-
-pub use sak_desktop_shared::errors::with_causes;
 
 /// the time a new deployment has to answer at its public endpoint, with its certificate
 pub const API_WAIT: Duration = Duration::from_secs(300);

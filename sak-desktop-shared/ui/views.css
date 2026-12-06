@@ -46,6 +46,25 @@ body {
   padding: 0;
 }
 
+/* the header of a page, its actions at the top right (UX-10); its gap, its place and the size of its
+   title are the app's */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.page-header h1 {
+  margin: 0;
+}
+
+/* a form of a page, its fields one under the other; its width is the app's */
+.page-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sak-space-3);
+}
+
 /* the buttons of a form or of the steps of a wizard, bottom right (UX-9) */
 .form-buttons {
   display: flex;

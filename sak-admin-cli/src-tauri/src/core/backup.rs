@@ -224,7 +224,6 @@ pub fn restore(
 /// the server go to `on_line`. The command line and the window share it, each says the rest in its
 /// own words (DA-48)
 pub async fn perform_backup(
-    manager: &crate::core::deployments::DeploymentManager,
     tokens: crate::core::providers::Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
@@ -232,7 +231,7 @@ pub async fn perform_backup(
     mut on_line: impl FnMut(String) + Send + 'static,
 ) -> Result<Backup, crate::core::error::SakadminError> {
     let name = name.trim().to_string();
-    let target = manager.ssh_target(tokens, &name, password).await?;
+    let target = crate::core::deployments::queries::ssh_target(tokens, &name, password).await?;
     let runtime = runtime_of(container)?;
     let key = crate::core::keys::backup_key(&name, password)?;
     let path = directory(&name)?.join(file_name(&name, chrono::Utc::now()));
@@ -253,10 +252,7 @@ pub async fn perform_backup(
 /// replaces the data of the deployment `name` with the backup in `file`, its password checked
 /// first; `confirm` is asked with the name before anything changes, the face asks the user there
 /// (the command line: the name typed, or --yes). Each step and each line go to `on_line` (DA-48)
-// the parts of a restore as a face has them, as `maintenance::perform` takes them
-#[allow(clippy::too_many_arguments)]
 pub async fn perform_restore(
-    manager: &crate::core::deployments::DeploymentManager,
     tokens: crate::core::providers::Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
@@ -266,7 +262,7 @@ pub async fn perform_restore(
     mut on_line: impl FnMut(String) + Send + 'static,
 ) -> Result<(), crate::core::error::SakadminError> {
     let name = name.trim().to_string();
-    let target = manager.ssh_target(tokens, &name, password).await?;
+    let target = crate::core::deployments::queries::ssh_target(tokens, &name, password).await?;
     let runtime = runtime_of(container)?;
     let key = crate::core::keys::backup_key(&name, password)?;
     confirm(&name)?;

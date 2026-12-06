@@ -17,9 +17,12 @@ pub(super) async fn mail_test(args: MailTestArgs) -> Result<i32, SakadminError> 
                 std::env::var("HCLOUD_TOKEN").ok().map(Zeroizing::new),
             )?;
             log(Level::Info, t!("cli.mail.reading", name = name));
-            DeploymentManager
-                .detected(vec![(ProviderType::Hetzner, token.0)], name, &password.0)
-                .await?
+            crate::core::deployments::queries::detected(
+                vec![(ProviderType::Hetzner, token.0)],
+                name,
+                &password.0,
+            )
+            .await?
         }
         None => Detected::default(),
     };

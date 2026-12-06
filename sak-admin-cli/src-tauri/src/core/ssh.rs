@@ -8,12 +8,12 @@
 //! a command with a stream instead of the terminal (backup, restore)
 
 use crate::core::container::{self, Purpose, run_arguments};
-use crate::core::encoding::random_hex;
 use crate::core::keys::DerivedKey;
 use crate::core::runs::{
     remove_container, stop_container, stopped, track_container, untrack_container,
 };
 use rust_i18n::t;
+use sak_desktop_shared::encoding::random_hex;
 use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -524,8 +524,8 @@ pub fn run_streaming(
     let copied = std::thread::scope(|scope| {
         if let Some(stderr) = stderr {
             scope.spawn(move || {
-                for line in crate::core::encoding::lines(stderr) {
-                    on_line(crate::core::encoding::printable(&line));
+                for line in sak_desktop_shared::encoding::lines(stderr) {
+                    on_line(sak_desktop_shared::encoding::printable(&line));
                 }
             });
         }

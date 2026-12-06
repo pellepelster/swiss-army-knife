@@ -1,7 +1,8 @@
-use super::{CheckResult, Found, Progress};
+use super::Found;
 use crate::core::container;
 use rust_i18n::t;
 use sak_desktop_shared::checks::Check;
+use sak_desktop_shared::checks::{CheckResult, Progress};
 
 /// pulls the image of the tools again; the progress is the megabytes pulled
 pub struct ImageCheck;

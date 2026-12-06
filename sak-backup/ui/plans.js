@@ -3,6 +3,16 @@
 // of another computer opens read only
 import { createRepositoryButton } from './repositories.js';
 import {
+  invalidName,
+  isOwnPlan,
+  loadFailed,
+  otherComputer,
+  repositoryOptions,
+  runRows,
+  signedOut,
+  thisComputer,
+} from './rows.js';
+import {
   badge,
   button,
   checkedFields,
@@ -10,20 +20,12 @@ import {
   disable,
   disableFor,
   entry,
-  invalidName,
-  loadFailed,
-  repositoryOptions,
   row,
   rowDetail,
   rowError,
   rowName,
-  runRows,
   saveFailed,
-  signedOut,
-  isOwnPlan,
-  otherComputer,
-  thisComputer,
-} from './rows.js';
+} from './shared/rows.js';
 import { isRunning, onRunsChanged, runningPlan, runProgress, showRun, startRestore, startRun } from './run.js';
 import { editExcludes, patternLines } from './excludes-dialog.js';
 import { confirmAction } from './shared/confirm-dialog.js';

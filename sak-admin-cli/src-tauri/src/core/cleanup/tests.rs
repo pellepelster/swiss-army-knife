@@ -1,6 +1,6 @@
 use super::*;
-use crate::core::encoding::random_hex;
 use crate::core::instances::Instance;
+use sak_desktop_shared::encoding::random_hex;
 
 fn temp_dir() -> PathBuf {
     let dir =

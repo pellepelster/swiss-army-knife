@@ -20,7 +20,7 @@ tauri = { version = "2.12.6", features = ["tray-icon"] }
 # the pictures of the icon in the tray, the decoder of png that tauri has already
 png = "0.18.1"
 tauri-plugin-opener = "2.7.2"
-# the dialog of the system that picks the paths of a backup, opened from rust only (restic.rs)
+# the dialog of the system that picks the paths of a backup, opened from rust only (gui/commands.rs)
 tauri-plugin-dialog = "2.8.4"
 # the threads of restic and of the keychain in core, the runtime and the signals of the command line
 tokio = { version = "1", features = ["rt-multi-thread", "signal"] }

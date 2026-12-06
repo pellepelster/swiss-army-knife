@@ -216,11 +216,11 @@ async fn the_plan_of_a_destroy_shows_a_second_server_it_leaves() {
         }],
         local_key: crate::core::keys::local_settings_key("alpha", "a password of sixteen").unwrap(),
     };
-    let plan = DeploymentManager
-        .plan_prepared(prepared, &ContainerRuntime::default())
-        .await
-        .unwrap()
-        .plan;
+    let plan =
+        crate::core::deployments::apply::plan_prepared(prepared, &ContainerRuntime::default())
+            .await
+            .unwrap()
+            .plan;
     let second = plan
         .resources
         .iter()

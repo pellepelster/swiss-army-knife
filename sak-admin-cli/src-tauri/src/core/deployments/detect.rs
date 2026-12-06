@@ -63,7 +63,7 @@ where
     Ok(serde_json::from_value(value).ok())
 }
 
-/// `DeploymentManager::detected`
+/// `queries::detected`
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Detected {

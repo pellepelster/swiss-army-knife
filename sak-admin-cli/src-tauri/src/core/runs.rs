@@ -4,7 +4,7 @@
 //! (`cleanup`)
 
 use crate::core::container;
-use crate::core::private::{self, Access};
+use sak_desktop_shared::private::{self, Access};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -56,7 +56,7 @@ impl RunDir {
         let name = format!(
             "{RUN_PREFIX}{}-{}",
             crate::core::instances::id()?,
-            crate::core::encoding::random_hex::<16>()?
+            sak_desktop_shared::encoding::random_hex::<16>()?
         );
         let base = bases().swap_remove(0);
         Self::create_at(base.join(&name), runtime, name)
@@ -317,7 +317,7 @@ pub fn stop_runs_on_signal() {
                 return;
             }
             stop_runs();
-            std::process::exit(crate::core::error::EXIT_STOPPED);
+            std::process::exit(sak_desktop_shared::exit::EXIT_STOPPED);
         })
     });
 }

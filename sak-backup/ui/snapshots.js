@@ -3,21 +3,10 @@
 // deletes one with the data no other snapshot needs; a snapshot of a backup of the user shows the
 // name of the backup plan
 import { passwordFromEnvironment, withPassword } from './password-dialog.js';
-import {
-  badge,
-  copyEntry,
-  disableFor,
-  loadFailed,
-  repositoryOptions,
-  row,
-  rowDetail,
-  rowError,
-  rowName,
-  runRows,
-  entry,
-  thisComputer,
-} from './rows.js';
-import { isRunning, onRunsChanged, runFailure, size, whileChanging } from './run.js';
+import { size } from './format.js';
+import { loadFailed, repositoryOptions, runRows, thisComputer } from './rows.js';
+import { isRunning, onRunsChanged, runFailure, whileChanging } from './run.js';
+import { badge, copyEntry, disableFor, entry, row, rowDetail, rowError, rowName } from './shared/rows.js';
 import { confirmAction } from './shared/confirm-dialog.js';
 import { $, currentVisit, invoke, isCurrent, setFailure, setStatus, text } from './shared/views.js';
 

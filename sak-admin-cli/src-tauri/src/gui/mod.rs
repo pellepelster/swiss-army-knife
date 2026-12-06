@@ -10,7 +10,6 @@ pub mod providers;
 pub mod state;
 pub mod update;
 
-use crate::core::deployments::DeploymentManager;
 use crate::core::error::SakadminError;
 use crate::core::i18n::Hint;
 use crate::core::providers::ProviderTokens;
@@ -50,7 +49,6 @@ pub fn run() {
     tauri::Builder::default()
         .manage(crate::core::container::ContainerRuntime::default())
         .manage(ProviderTokens::default())
-        .manage(DeploymentManager)
         .manage(deployments::FrontendUrls::default())
         .manage(state::RunningWork::default())
         // what the commands of the update compare and replace (sak_desktop_shared::update)
@@ -129,19 +127,8 @@ mod tests {
         invokes: 20,
     );
 
-    /// every color of the page is a token of sak-theme; the stylesheet has no color of its own
-    #[test]
-    fn the_stylesheet_has_no_color_of_its_own() {
-        let css = include_str!("../../../ui/style.css");
-        let literal = css
-            .lines()
-            .find(|line| line.contains('#') || line.contains("rgb(") || line.contains("rgba("));
-        assert_eq!(
-            literal, None,
-            "a color literal in ui/style.css, use a var(--sak-…) of sak-theme"
-        );
-        assert!(css.contains("var(--sak-accent)"));
-    }
+    // every color of the page is a token of sak-theme
+    sak_desktop_shared::stylesheet_tests!(concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/style.css"));
 
     /// every button that creates or adds something starts with the plus sign of sak-theme
     #[test]
@@ -150,7 +137,7 @@ mod tests {
         let mut creates = 0;
         for button in html.split("<button").skip(1) {
             let button = button.split("</button>").next().unwrap_or_default();
-            let creating = ["ui.token.add", "ui.token.add", "ui.deployments.create"]
+            let creating = ["ui.token.add", "ui.deployments.create"]
                 .iter()
                 .any(|key| button.contains(key));
             if creating {

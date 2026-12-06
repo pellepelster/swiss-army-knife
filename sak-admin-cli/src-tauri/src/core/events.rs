@@ -54,7 +54,7 @@ pub enum AnsibleEvent {
 impl AnsibleEvent {
     /// the event with its text as sakadmin prints it, without control characters
     pub fn printable(self) -> Self {
-        use crate::core::encoding::printable;
+        use sak_desktop_shared::encoding::printable;
         let message = |msg: Option<String>| msg.map(|text| printable(&text));
         match self {
             Self::PlayStart { play } => Self::PlayStart {
@@ -147,7 +147,7 @@ impl EventServer {
             .server_addr()
             .to_ip()
             .ok_or_else(|| t!("common.provision.no_events_address").to_string())?;
-        let token = crate::core::encoding::random_hex::<32>()?;
+        let token = sak_desktop_shared::encoding::random_hex::<32>()?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let (token, stop) = (token.clone(), stop.clone());

@@ -58,10 +58,14 @@ impl From<RunError> for ErrorResponse {
         match error {
             RunError::Api { error } => error.into(),
             RunError::Failed { message } => ErrorResponse::failed(message),
-            RunError::NeedsInit => new(codes::NEEDS_INIT, "cli.needs_init"),
+            RunError::NeedsInit => new(codes::NEEDS_INIT, "common.run.needs_init"),
             // the page asks with texts of its own, the options of the command line are none of it
-            RunError::NeedsInitEnvironment => new(codes::NEEDS_INIT_ENVIRONMENT, "cli.needs_init"),
-            RunError::NeedsInitUnreadable => new(codes::NEEDS_INIT_UNREADABLE, "cli.needs_init"),
+            RunError::NeedsInitEnvironment => {
+                new(codes::NEEDS_INIT_ENVIRONMENT, "common.run.needs_init")
+            }
+            RunError::NeedsInitUnreadable => {
+                new(codes::NEEDS_INIT_UNREADABLE, "common.run.needs_init")
+            }
             RunError::NoPassword => new(codes::NO_PASSWORD, "ui.plans.run_no_password"),
             RunError::WrongPassword => new(codes::WRONG_PASSWORD, "common.password.wrong"),
             RunError::WrongEnvironmentPassword => new(
@@ -79,7 +83,9 @@ impl From<RunError> for ErrorResponse {
                 texts::not_stored(created, uncertain),
                 json!({ "created": created }),
             ),
-            RunError::RepositoryMissing => new(codes::REPOSITORY_MISSING, "cli.repository_missing"),
+            RunError::RepositoryMissing => {
+                new(codes::REPOSITORY_MISSING, "ui.plans.repository_missing")
+            }
             RunError::OldRestic { version } => {
                 ErrorResponse::new(codes::OLD_RESTIC, texts::old_restic(&version))
             }
@@ -293,13 +299,12 @@ mod tests {
     #[test]
     fn every_text_of_an_error_is_there_in_english_and_german() {
         for key in [
-            "cli.needs_init",
-            "cli.repository_missing",
             "common.password.not_stored",
             "common.password.not_stored_created",
             "common.password.other_new",
             "common.password.uncertain",
             "common.password.wrong",
+            "common.run.needs_init",
             "common.run.locked",
             "common.run.delete_stopped",
             "common.run.not_in_place",
@@ -310,6 +315,7 @@ mod tests {
             "ui.plans.delete_other_computer",
             "ui.plans.no_snapshot",
             "ui.plans.other_computer_hint",
+            "ui.plans.repository_missing",
             "ui.plans.run_busy",
             "ui.plans.run_cancelled",
             "ui.plans.run_elsewhere",

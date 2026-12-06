@@ -11,10 +11,7 @@ async fn a_deploy_is_completed_only_when_something_is_not_given_and_a_failed_rea
         acme_ca: Some(AcmeCa::Production),
         ..deploy()
     };
-    let completed = DeploymentManager
-        .completed(Vec::new(), single, "")
-        .await
-        .unwrap();
+    let completed = queries::completed(Vec::new(), single, "").await.unwrap();
     assert_eq!(completed.user_mode, Some(UserMode::Single));
 
     let given = DeploymentRequest {
@@ -31,15 +28,10 @@ async fn a_deploy_is_completed_only_when_something_is_not_given_and_a_failed_rea
         }),
         ..deploy()
     };
-    assert!(
-        DeploymentManager
-            .completed(Vec::new(), given, "")
-            .await
-            .is_ok()
-    );
+    assert!(queries::completed(Vec::new(), given, "").await.is_ok());
 
     // the mail server is missing: the error is why the deployment cannot be read
-    let Err(error) = DeploymentManager.completed(Vec::new(), deploy(), "").await else {
+    let Err(error) = queries::completed(Vec::new(), deploy(), "").await else {
         panic!("a deploy without its mail server was completed without the deployment");
     };
     assert_eq!(
@@ -257,7 +249,7 @@ fn a_deploy_takes_what_it_is_not_told_from_the_detected_settings() {
         complete(deploy(), &before, "")
             .err()
             .map(|error| error.exit_code()),
-        Some(crate::core::error::EXIT_USAGE)
+        Some(sak_desktop_shared::exit::EXIT_USAGE)
     );
 }
 
@@ -376,16 +368,15 @@ async fn the_check_stops_before_its_plan_when_the_server_tells_another_root_doma
         ("pelle.io", DnsMode::Domain),
     ] {
         let detected = running_with_records(domain, mode);
-        let result = DeploymentManager
-            .check(
-                Vec::new(),
-                "alpha",
-                "a password of sixteen",
-                Location::nbg1,
-                &detected,
-                &container,
-            )
-            .await;
+        let result = queries::check(
+            Vec::new(),
+            "alpha",
+            "a password of sixteen",
+            Location::nbg1,
+            &detected,
+            &container,
+        )
+        .await;
         errors.push(result.err().map(|error| error.message).unwrap_or_default());
     }
     assert!(

@@ -1,5 +1,5 @@
 //! runs restic of this computer for a backup plan (BACKUP-3, BACKUP-5) into its repository on the
-//! instance (restic.rs); the paths go to its standard input. Nothing of it is kept after
+//! instance (restic/); the paths go to its standard input. Nothing of it is kept after
 //! the run
 
 use crate::core::api::{NotOwn, own_machine};

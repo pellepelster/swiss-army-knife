@@ -9,12 +9,12 @@
 //! the exception: the backend checks a typed password against it, so it is an argon2id of the
 //! password itself
 
-use crate::core::encoding::hex;
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hkdf::Hkdf;
 use p384::ecdsa::{SigningKey, VerifyingKey};
+use sak_desktop_shared::encoding::hex;
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 use unicode_normalization::UnicodeNormalization;

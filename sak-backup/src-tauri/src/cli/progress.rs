@@ -2,6 +2,7 @@
 
 use crate::core::run::RunEvent;
 use rust_i18n::t;
+use sak_desktop_shared::cli::size;
 use sak_desktop_shared::encoding::printable;
 use std::io::IsTerminal;
 use unicode_width::UnicodeWidthChar;
@@ -147,22 +148,6 @@ fn progress_text(event: &RunEvent) -> String {
         parts.push(t!("common.progress.left", left = duration(seconds)).to_string());
     }
     parts.join(" · ")
-}
-
-/// bytes in the largest unit below 1024, as the window shows them
-pub(super) fn size(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
 }
 
 /// a time left, in its largest units

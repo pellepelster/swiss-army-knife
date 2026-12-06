@@ -34,7 +34,8 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
   and the answer as json, the errors as the api gives them (API-1).
 - `cli`: what the command lines of the desktop apps share: when the arguments ask for the command line, where the app
   keeps its files, the session of a command (from two variables, else the sign-in of the window in the keychain,
-  DESKTOP-1), a secret typed on the terminal (`prompt_secret`), and the texts of what failed.
+  DESKTOP-1), a secret typed on the terminal (`prompt_secret`), the command `update` (`update`), a size for people
+  (`size`) and the texts of what failed.
 - `exit`: the exit codes that both desktop apps have.
 - `signals`: the signals that end an app (Ctrl-C, on unix also a termination and a hangup), the ones the app was
   started to ignore left out (`nohup`, a job in the background).
@@ -43,11 +44,16 @@ from the GitHub release, the texts and the desktop entry of linux. The architect
 - `command_tests`: the test that every `invoke` of the page of an app names a command of its `generate_handler!`
   with the arguments the command takes, and that every command that fails does so with an `ErrorResponse`; an app
   calls the macro `command_tests!` in its tests.
+- `source_tests`: the tests that read the sources of an app: its core names neither tauri nor clap (`core_tests!`),
+  its stylesheet has no color of its own (`stylesheet_tests!`); an app calls the macros in its tests. The crate checks
+  the stylesheets of `ui/` itself.
+- `private`: the files and the directories that only the user can use, private from the start (`new_file`,
+  `new_dir`, `dirs`), and a file of the temporary folder that goes when it is dropped (`Temporary`).
 - `response`: the one answer of every command that fails (`ErrorResponse`), the codes of the apps (`error_codes!`) and
   the test that the page names each code it must act on and no other (`error_code_tests!`). `ui/errors.js` reads it.
 - `encoding`, `errors`: hex and random bytes, an error with its causes.
 - `VERSION`: the version of SAK of the build (`build.rs`).
-- `ui/`: the views with their base stylesheet (`views.js`, `views.css`), the view of the sign-in, the footer of the
+- `ui/`: the views with their base stylesheet (`views.js`, `views.css`), the rows of the lists with their menu (`rows.js`, `rows.css`), the view of the sign-in, the footer of the
   update (`update.js`, `update.css`), the confirm dialog (`confirm-dialog.js`), the menu (`menu.js`) and the splash screen with the checks (`checks.js`,
   `checks.css`). `mise run desktop:ui` copies them to `ui/shared/` of each app,
   next to the theme in `ui/theme/`.

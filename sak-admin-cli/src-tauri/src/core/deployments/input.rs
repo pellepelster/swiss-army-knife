@@ -255,7 +255,7 @@ pub fn checked_name(name: &str) -> Result<&str, SakadminError> {
 
 impl DeploymentRequest {
     /// a deploy of `name` as it is: its settings come from the deployment
-    /// (`DeploymentManager::completed`)
+    /// (`queries::completed`)
     pub fn as_it_is(name: &str, password: &str, location: Location) -> Self {
         DeploymentRequest {
             name: name.to_string(),

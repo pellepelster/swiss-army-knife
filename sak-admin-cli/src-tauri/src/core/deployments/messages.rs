@@ -1,10 +1,9 @@
-//! the one place deployments are listed (`queries`), prepared (`prepare`), planned, created,
-//! deployed and destroyed (`apply`), and the messages of a failed call of a provider
+//! the messages of a failed call of a provider
 
-use crate::core::config::with_causes;
 use crate::core::error::{ErrorKind, SakadminError};
 use crate::core::providers::ProviderType;
 use rust_i18n::t;
+use sak_desktop_shared::errors::with_causes;
 
 pub(super) fn failed(provider: ProviderType, error: impl std::error::Error) -> String {
     message("common.deployments.failed", provider, error)
@@ -40,8 +39,3 @@ pub(super) fn cloud_failure(
 pub(super) fn message(key: &str, provider: ProviderType, error: impl std::error::Error) -> String {
     t!(key, provider = provider.name(), error = with_causes(&error)).to_string()
 }
-
-/// manages the sak deployments at the providers: finds them by the name label, plans and applies
-/// a create, deploy or destroy. Every call gets the tokens, so a token added later counts at once
-#[derive(Default)]
-pub struct DeploymentManager;

@@ -1,18 +1,21 @@
 //! what the command lines of the desktop apps share: when the arguments ask for the command line,
 //! where the app keeps its files, the session a command runs with: the one of two variables
 //! (scripts and tests), else the sign-in of the window kept in the keychain for the address used
-//! last (DESKTOP-1), a secret typed on the terminal, and the texts of what failed
+//! last (DESKTOP-1), a secret typed on the terminal, the command `update`, a size for people and
+//! the texts of what failed
 
 #[cfg(feature = "sign-in")]
 use crate::address::Address;
 #[cfg(feature = "sign-in")]
 use crate::api::ApiError;
+use crate::exit::EXIT_OK;
 #[cfg(feature = "sign-in")]
 use crate::instances::{FILE_NAME, InstanceStore};
 #[cfg(feature = "sign-in")]
 use crate::secrets::Secrets;
 #[cfg(feature = "sign-in")]
 use crate::session::{LOGIN_TIMEOUT, RestoreError, SessionManager};
+use crate::update::{App, EXIT_UPDATE_AVAILABLE};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
@@ -133,6 +136,33 @@ pub fn prompt_secret<E: From<String>>(
     Ok((first, second))
 }
 
+/// the command `update` of the command line of `app`: compares it with the newest release on
+/// github.com and, unless `check`, installs a newer one (`update::run`), each step a line for `log`.
+/// It asks github, not the SAK instance: it needs no sign-in. A newer release `check` did not
+/// install ends with `EXIT_UPDATE_AVAILABLE`
+pub async fn update(app: &App, check: bool, log: &dyn Fn(String)) -> Result<i32, String> {
+    Ok(match crate::update::run(app, check, log).await? {
+        true => EXIT_UPDATE_AVAILABLE,
+        false => EXIT_OK,
+    })
+}
+
+/// bytes in the largest unit below 1024, as the window shows them: `812 B`, `3.4 MiB`
+pub fn size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 /// the text of something that failed with `error`
 pub fn failed_message(error: impl std::fmt::Display) -> String {
     rust_i18n::t!("cli.failed", error = error.to_string()).to_string()
@@ -189,6 +219,15 @@ mod tests {
             ),
             "It failed: connection refused"
         );
+    }
+
+    #[test]
+    fn a_size_is_in_the_largest_unit_below_1024() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(812), "812 B");
+        assert_eq!(size(2048), "2.0 KiB");
+        assert_eq!(size(3 * 1024 * 1024 + 400 * 1024), "3.4 MiB");
+        assert_eq!(size(5 * 1024u64.pow(5)), "5120.0 TiB");
     }
 
     #[test]

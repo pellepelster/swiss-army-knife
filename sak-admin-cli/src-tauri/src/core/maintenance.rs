@@ -2,7 +2,7 @@
 //! services on old libraries, coordinated reboot. `sak-backend` on the server does the work and
 //! answers as json on stdout; each line of its stderr goes to the caller while it runs
 
-use crate::core::deployments::DeploymentManager;
+use crate::core::deployments::queries;
 use crate::core::error::SakadminError;
 use crate::core::i18n::Hint;
 use crate::core::providers::Tokens;
@@ -235,7 +235,6 @@ impl Answer {
 /// Each line of the server and each step goes to `on_line` while it runs; each command on the
 /// server has its timeout (`limited`)
 pub async fn perform(
-    manager: &DeploymentManager,
     tokens: Tokens,
     container: &crate::core::container::ContainerRuntime,
     name: &str,
@@ -243,7 +242,7 @@ pub async fn perform(
     action: Action,
     on_line: impl FnMut(String) + Send + Clone + 'static,
 ) -> Result<Answer, SakadminError> {
-    let target = Arc::new(manager.ssh_target(tokens.clone(), name, password).await?);
+    let target = Arc::new(queries::ssh_target(tokens.clone(), name, password).await?);
     let runtime = container.needed()?;
     let mut on_step = on_line.clone();
     on_step(
@@ -255,7 +254,6 @@ pub async fn perform(
         .to_string(),
     );
     let server = Server {
-        manager,
         tokens,
         runtime,
         target,
@@ -297,7 +295,6 @@ pub async fn perform(
 
 /// the server of a maintenance, and what finds it again after a reboot
 struct Server<'a> {
-    manager: &'a DeploymentManager,
     tokens: Tokens,
     runtime: &'static str,
     target: Arc<SshTarget>,
@@ -350,14 +347,7 @@ impl Server<'_> {
         // the wait takes minutes, what it waits for is said first
         let mut on_step = on_line;
         on_step(reboot_line(self.name, &reboot).text);
-        wait_after_reboot(
-            self.manager,
-            self.tokens,
-            self.name,
-            self.password,
-            &mut on_step,
-        )
-        .await?;
+        wait_after_reboot(self.tokens, self.name, self.password, &mut on_step).await?;
         Ok(Answer::Reboot { reboot, back: true })
     }
 }
@@ -516,13 +506,12 @@ fn change_line(change: &PackageChange) -> String {
 /// waits until the deployment answers at its public endpoint again, after a reboot of its server;
 /// the wait goes to `on_line`
 async fn wait_after_reboot(
-    manager: &DeploymentManager,
     tokens: Tokens,
     name: &str,
     password: &str,
     on_line: &mut (dyn FnMut(String) + Send),
 ) -> Result<(), SakadminError> {
-    let endpoint = manager.public_endpoint(tokens, name, password).await?;
+    let endpoint = queries::public_endpoint(tokens, name, password).await?;
     // the server goes down some seconds after the answer; before that it answers no request,
     // the ingress stopped first
     tokio::time::sleep(Duration::from_secs(10)).await;

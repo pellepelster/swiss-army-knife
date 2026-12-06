@@ -18,22 +18,6 @@ pub(super) fn print_json(value: &impl serde::Serialize) -> Result<(), SakadminEr
     Ok(())
 }
 
-/// a size in bytes for people: `812 B`, `3.4 MiB`
-pub(super) fn size(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
 /// the level of a line of the log, with its colour on a terminal
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
