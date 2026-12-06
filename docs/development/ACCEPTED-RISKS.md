@@ -107,9 +107,10 @@ is in [SYSTEM.md](architecture/SYSTEM.md).
   deployment. Accepted until the login has a password of its own or the server never sees it.
 
 - **The token of a repository of restic deletes all of it.** Whoever has the token, which is on the computer of the
-  user, can delete every file of the repository; the server keeps nothing of what was deleted. Accepted for now,
-  though the review rates it a must fix: deleting snapshots needs deletes. To revisit: the server keeps deleted
-  files for some days, and a token can be replaced.
+  user, can delete every file of the repository; the server keeps nothing of what was deleted. Accepted: deleting
+  snapshots and the expiry of a backup plan (`BACKUP-8`) need deletes, and a sign-out everywhere or the delete of the
+  user renews every token of the user. To revisit: the server keeps deleted files for some days, and the token of one
+  repository can be replaced.
 
 - **A user has no quota.** The file storage takes any number of files of up to 10 MiB from each user, and a user can
   not delete a file (`DM-6` of the review of the data model). The REST backend of restic takes any number of

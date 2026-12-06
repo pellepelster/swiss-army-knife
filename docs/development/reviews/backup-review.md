@@ -15,7 +15,7 @@ volume or in the S3 storage (`BlobResticFileStorage` on a `LocalBlobStore` or th
 the volume below holds for the volume only. `BK-18` is withdrawn: `ResticStore.save` checks and moves under the lock
 of the repository, so the second of two writes of a config is refused. Since then: `BK-21` is fixed, and so are the
 empty entry of `PATH` and the rate of the progress of restic in `BK-22`; then `BK-20` and the test of two configs at
-once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`; `BK-9` is accepted in ACCEPTED-RISKS.md.
+once, and `BK-10`; then `BK-14` and the tests that were missing, and `BK-12`; `BK-9` and `BK-7` are accepted in ACCEPTED-RISKS.md.
 
 Scope: the repositories of restic and their REST backend (`io.pelle.sak.backend.restic`, `sak-model` `restic/`, the
 route `/restic` of caddy), how a backup of the deployment treats them (`sak-backend` of the role backend), the web app
@@ -37,19 +37,6 @@ the token in what it prints; the page has no `innerHTML` and a strict CSP; a pas
 the window asks before a restore in place and before a snapshot is deleted; `/restic` is behind TLS only.
 
 Only the open findings are listed.
-
-## Must fix: data can be lost
-
-### `BK-7` Whoever has the token of a repository can delete all of it (read)
-
-`DELETE` is allowed on every file of a repository, and the token is on the computer of the user. A sign-out
-everywhere or the delete of the user renews all tokens of the user (`ResticRepositoryService.renewTokens`), but the
-token of one repository can not be replaced. Malware there, or a leaked token, removes every backup; nothing on the
-server keeps what was deleted. Append-only was
-left for later when the REST backend was designed; deleting snapshots and the expiry (`BACKUP-8`) now need deletes.
-
-Fix, to decide: the server keeps deleted files for some days before it removes them (locks apart); and a token can be
-replaced. Until then the risk is accepted in [ACCEPTED-RISKS.md](../ACCEPTED-RISKS.md).
 
 ## Could fix
 
