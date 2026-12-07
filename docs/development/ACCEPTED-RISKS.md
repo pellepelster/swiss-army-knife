@@ -112,6 +112,14 @@ is in [SYSTEM.md](architecture/SYSTEM.md).
   user renews every token of the user. To revisit: the server keeps deleted files for some days, and the token of one
   repository can be replaced.
 
+- **restic gets the proxy of the user, and sakbackup reads the snapshot list in one piece.** restic gets the
+  environment of the user without the variables of restic but the four that tune it, so a proxy the user set
+  (`HTTPS_PROXY`, …) also carries the traffic to the SAK instance; it sees the host, not what is sent (TLS). sakbackup
+  reads all of `restic snapshots --json`, also to look up one snapshot, and the window shows the whole list at once
+  (`BK-22` of the review of the backups). Accepted: a proxy behind which restic reaches the instance at all must stay,
+  and the list grows only with the snapshots restic keeps, which the plans limit. To revisit: an environment of known
+  variables with the proxy as an exception, and a lookup of one snapshot by its ID.
+
 - **A user has no quota.** The file storage takes any number of files of up to 10 MiB from each user, and a user can
   not delete a file (`DM-6` of the review of the data model). The REST backend of restic takes any number of
   repositories of each user, with files of up to 512 MiB (`BK-9` of the review of the backups). On the data volume

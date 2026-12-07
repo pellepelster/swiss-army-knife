@@ -39,5 +39,5 @@ alwaysopen: true
 ## Reviews
 
 - [Security](reviews/security-review.md), [supply chain](reviews/supply-chain-review.md),
-  [backups with restic](reviews/backup-review.md), [data model](reviews/data-model-review.md),
+  [architecture](reviews/architecture-review.md), [data model](reviews/data-model-review.md),
   [desktop apps](reviews/desktop-apps-review.md), [texts](reviews/i18n-texts-review.md).
