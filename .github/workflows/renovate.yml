@@ -9,7 +9,8 @@ name: renovate
 
 on:
   schedule:
-    # 03:17 UTC, before 06:00 in Berlin in winter and in summer
+    # 03:17 UTC, before 06:00 in Berlin in winter and in summer; the window of renovate.json lasts
+    # until 12:00, so a run that GitHub starts hours late still opens the pull requests of Monday
     - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:

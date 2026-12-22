@@ -37,10 +37,10 @@ ARG ANSIBLE_VERSION=11.13.0
 
 ## When
 
-- Renovate opens pull requests on Monday before 06:00 (Europe/Berlin), at most 5 at the same time. The other daily
+- Renovate opens pull requests on Monday before 12:00 (Europe/Berlin), at most 5 at the same time. The other daily
   runs merge the green pull requests and rebase the pull requests.
 - Renovate uses a release only when it is 7 days old. A release that is removed again in this time does not come in.
-- On the first day of each month Renovate updates the lock files (`Cargo.lock`, `package-lock.json`).
+- On the first day of each month before 12:00 Renovate updates the lock files (`Cargo.lock`, `package-lock.json`).
 - Renovate does not use a Dependency Dashboard: it only opens pull requests. To run it at once, use
   `mise run renovate:run`.
 
