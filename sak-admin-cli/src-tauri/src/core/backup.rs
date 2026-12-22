@@ -301,8 +301,7 @@ mod tests {
 
     /// what `age -r <recipient>` on the server writes, with the crate
     fn encrypted(key: &BackupKey, plain: &[u8]) -> Vec<u8> {
-        use std::str::FromStr;
-        let recipient = age::x25519::Recipient::from_str(&key.recipient()).unwrap();
+        let recipient = key.identity().to_public();
         let encryptor =
             age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
                 .unwrap();

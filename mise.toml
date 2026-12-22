@@ -293,12 +293,11 @@ tauri() {
 build() {
   tauri build --no-bundle "$@" -- --locked
 }
-# what tauri downloads for an AppImage, pinned: the file, its address, the sha-256 of the download, and
-# of the file in the cache. tauri zeroes the magic bytes of linuxdeploy (8 to 10) after its download,
-# so it runs without fuse; done here the same way
-tools="AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
-linuxdeploy-07333c6-x86_64.AppImage https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 bd9521cd5ff3ca351fecb78cd9b236a4e37b3621014ac05cac0c2d767ffa0474
-linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3"
+# what tauri downloads for an AppImage, pinned: the file in its cache, its address, the sha-256. tauri
+# copies them next to the bundle and changes only the copies
+tools="AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3"
 # a cache of this build only: the one of the user can have the tools of other projects
 cache_home="{{config_root}}/build/tauri-cache"
 cache="$cache_home/tauri"
@@ -307,36 +306,30 @@ is_tool() {
 }
 appimage_tools() {
   mkdir -p "$cache"
-  # tauri writes its own scripts again, nothing else stays
-  find "$cache" -mindepth 1 -maxdepth 1 | while read -r path; do
-    is_tool "$(basename "$path")" || rm -rf "$path"
+  # nothing else stays
+  find "$cache" -mindepth 1 ! -type d | while read -r path; do
+    is_tool "$(realpath --no-symlinks --relative-to="$cache" "$path")" || rm -f "$path"
   done
-  while read -r file url downloaded cached; do
-    if ! echo "$cached  $cache/$file" | sha256sum --check --status 2>/dev/null; then
+  while read -r file url sha256; do
+    if ! echo "$sha256  $cache/$file" | sha256sum --check --status 2>/dev/null; then
+      mkdir -p "$(dirname "$cache/$file")"
       curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors -o "$cache/$file.part" "$url"
-      echo "$downloaded  $cache/$file.part" | sha256sum --check --quiet
-      if [ "$cached" != "$downloaded" ]; then
-        printf '\000\000\000' | dd of="$cache/$file.part" bs=1 seek=8 conv=notrunc status=none
-        echo "$cached  $cache/$file.part" | sha256sum --check --quiet
-      fi
+      echo "$sha256  $cache/$file.part" | sha256sum --check --quiet
       chmod +x "$cache/$file.part"
       mv "$cache/$file.part" "$cache/$file"
     fi
   done <<< "$tools"
 }
-# after the build: the tools are the pinned ones, and nothing else is there but the two scripts that
-# are in tauri itself, so tauri downloaded nothing, whatever its log says
+# after the build: the tools are the pinned ones, and nothing else is there, so tauri downloaded
+# nothing, whatever its log says
 check_appimage_tools() {
-  while read -r file _ _ cached; do
-    echo "$cached  $cache/$file" | sha256sum --check --quiet || { echo "$file is not the pinned one" >&2; return 1; }
+  while read -r file _ sha256; do
+    echo "$sha256  $cache/$file" | sha256sum --check --quiet || { echo "$file is not the pinned one" >&2; return 1; }
   done <<< "$tools"
   while read -r path; do
     file="$(realpath --no-symlinks --relative-to="$cache" "$path")"
-    case "$file" in
-      linuxdeploy-plugin-gtk.sh | linuxdeploy-plugin-gstreamer.sh) continue ;;
-    esac
     is_tool "$file" || { echo "$file is not pinned in desktop:build, pin it" >&2; return 1; }
-  done <<< "$(find "$cache" -mindepth 1)"
+  done <<< "$(find "$cache" -mindepth 1 ! -type d)"
 }
 # the newest glibc a program needs, at most the one of the runner (ubuntu-24.04): it decides on which
 # systems the apps start (DA-64), so a newer runner does not raise it without a word
