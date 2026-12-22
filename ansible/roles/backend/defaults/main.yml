@@ -58,7 +58,7 @@ backend_ingress_data_path: "{{ sak_data_dir }}/ingress"
 # victorialogs keeps the ingress access logs the backend computes the metrics of the sites
 # from, it only listens on localhost; both log images are pulled at a pinned tag and its digest, so
 # the server runs the image the release was tested with (renovate updates both)
-backend_victorialogs_image: docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1
+backend_victorialogs_image: docker.io/victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
 backend_victorialogs_data_path: "{{ sak_data_dir }}/victorialogs"
 # longer than the longest range of the access logs (30 days)
 backend_victorialogs_retention: 35d
@@ -69,7 +69,7 @@ backend_victorialogs_auth_key_file: "{{ backend_base_path }}/victorialogs-partit
 # a snapshot that a killed sak-backend backup did not delete goes after this time
 backend_victorialogs_snapshots_max_age: 1d
 # vector ships the access log from the ingress data directory to victorialogs
-backend_vector_image: docker.io/timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
+backend_vector_image: docker.io/timberio/vector:0.64.0-alpine@sha256:27d3b143120b514d456d5bb0efbce544971321cbefe158c57995506fe45608c7
 backend_vector_data_path: "{{ sak_data_dir }}/vector"
 backend_vector_config_file: "{{ backend_base_path }}/vector.yaml"
 # sak-backend backup and restore keep their working copies on the data volume,
