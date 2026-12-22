@@ -6,7 +6,7 @@ node = "26.15.0"
 # the python of the pipx tools, ansible-core needs 3.13 or newer
 python = { version = "3.15.3", os = ["linux", "macos"] }
 # linux and macOS only; sakadmin itself runs ansible in the tools image
-"pipx:ansible-core" = { version = "2.22.0", os = ["linux", "macos"] }
+"pipx:ansible-core" = { version = "2.22.1", os = ["linux", "macos"] }
 pipx = { version = "1.21.5", os = ["linux", "macos"] }
 # the icon font of sak-frontend cut to the icons it uses (frontend:icons), woff2 needs brotli
 "pipx:fonttools" = { version = "4.69.1", extras = "woff", os = ["linux", "macos"] }
