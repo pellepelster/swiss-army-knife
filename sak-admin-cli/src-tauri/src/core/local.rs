@@ -68,13 +68,11 @@ fn write_settings_to<T: Serialize>(
     key: &BackupKey,
     settings: &T,
 ) -> Result<(), String> {
-    use std::str::FromStr;
     let directory = path.parent().unwrap_or(Path::new("."));
     create_private_dir(directory)?;
     let plain = serde_json::to_vec(settings).map_err(|error| not_written(path, error))?;
     let plain = Zeroizing::new(plain);
-    let recipient = age::x25519::Recipient::from_str(&key.recipient())
-        .map_err(|error| not_written(path, error))?;
+    let recipient = key.identity().to_public();
     let encrypted = age::encrypt(&recipient, &plain).map_err(|error| not_written(path, error))?;
     replace_checked(path, key, &plain, |file| {
         file.write_all(&encrypted).and_then(|()| file.sync_all())

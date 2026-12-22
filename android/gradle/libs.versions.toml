@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 # the kotlin of the backend build (../gradle/libs.versions.toml)
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.0"
 lifecycle = "2.11.1"
@@ -10,7 +10,7 @@ ktor = "3.6.2"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 ktlint = "1.8.0"
-ktlint-gradle = "14.2.0"
+ktlint-gradle = "15.0.1"
 junit = "4.13.2"
 emoji2 = "1.7.0"
 # the scan of the QR code of the web app that connects an app (SECURITY-3): the camera by camerax,
