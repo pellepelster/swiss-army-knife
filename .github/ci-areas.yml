@@ -1,0 +1,131 @@
+# The parts of the workflow swiss-army-knife that a pull request runs, by the files it changes
+# (.github/ci-changes.py, job changes). A push to main, a tag and a run started by hand run everything.
+#
+# Each list is a job, or as <job>/<row> a row of the matrix of the job: it runs when a changed file
+# matches one of its paths. A path that ends with / is everything below it, * is a part of a name, **
+# any number of directories, !<path> takes files away again. @<list> adds the paths of another list;
+# the lists that start with _ are only for that. A file that matches _all runs everything. A path that
+# matches no file of the repository fails the job changes, so a moved directory shows here.
+#
+# A file no list matches (README.md, renovate.json, config/, ...) runs nothing.
+
+_all:
+  - .github/workflows/swiss-army-knife.yml
+  - .github/ci-areas.yml
+  - .github/ci-changes.py
+  - mise.toml
+
+# the build of the backend, the frontend and sak-e2e
+_gradle:
+  - build.gradle.kts
+  - settings.gradle.kts
+  - buildSrc/
+  - gradle/
+  - gradle.properties
+  - gradlew
+  - gradlew.bat
+
+# the modules of settings.gradle.kts
+_gradle-modules:
+  - sak-config/
+  - sak-core/
+  - sak-api/
+  - sak-model/
+  - sak-storage-local/
+  - sak-storage-s3/
+  - sak-settings/
+  - sak-s3/
+  - sak-ingress/
+  - sak-auth/
+  - sak-logs/
+  - sak-frontend/
+  - sak-openrouter/
+  - sak-dns/
+  - sak-backend/
+  - sak-e2e/
+  - sak-i18n/
+  - sak-theme/
+  - openapi.json
+
+# what the test of sak-i18n compares: the texts and the files generated from them
+_i18n:
+  - i18n/
+  - android/apps.txt
+  - android/**/src/main/res/values/
+  - android/**/src/main/res/values-de/
+  - sak-admin-cli/src-tauri/locales/
+  - sak-backup/src-tauri/locales/
+  - sak-desktop-shared/locales/
+
+# the cargo workspace without the apps
+_rust:
+  - Cargo.toml
+  - Cargo.lock
+  - sak-desktop-shared/
+  - sak-theme/
+  - i18n/
+
+# sakadmin and sakbackup; sakadmin builds the digests of the ansible roles in (build.rs)
+_desktop:
+  - "@_rust"
+  - sak-admin-cli/
+  - "!sak-admin-cli/Dockerfile"
+  - "!sak-admin-cli/Dockerfile.dockerignore"
+  - "!sak-admin-cli/canary/"
+  - "!sak-admin-cli/image-test/"
+  - sak-backup/
+  - ansible/roles/
+
+test-unit/backend:
+  - "@_gradle"
+  - "@_gradle-modules"
+  - "@_i18n"
+
+test-unit/frontend:
+  - "@_gradle"
+  - sak-frontend/
+  - sak-theme/
+  - i18n/
+
+test-unit/admin-cli:
+  - "@_desktop"
+
+sak-backend-images/backend:
+  - "@_gradle"
+  - "@_gradle-modules"
+
+sak-backend-images/ingress:
+  - sak-ingress/
+
+# the tools image has the ansible collection in it
+sak-admin-cli-images/tools:
+  - sak-admin-cli/Dockerfile
+  - sak-admin-cli/Dockerfile.dockerignore
+  - sak-admin-cli/image-test/
+  - ansible/
+
+sak-admin-cli-images/canary:
+  - sak-admin-cli/canary/
+
+desktop-apps:
+  - "@_desktop"
+
+restic:
+  - "@_rust"
+  - sak-backup/
+
+# the integration tests of sakadmin (the images), of sakbackup (the backend) and the windows (sak-e2e)
+desktop-tests:
+  - "@_desktop"
+  - "@sak-admin-cli-images/tools"
+  - "@sak-admin-cli-images/canary"
+  - "@_gradle"
+  - "@_gradle-modules"
+
+sak-android-apps:
+  - android/
+  - sak-theme/images/android/
+
+docs-build:
+  - docs/
+  - site/

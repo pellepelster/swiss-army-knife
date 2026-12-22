@@ -6,6 +6,9 @@
 # publishes: the images pushed as <VERSION>-rc, then all of them as <VERSION> (release), and after
 # the release the documentation as the github pages of the repository. Every image pushed is
 # signed with cosign, keyless, as the workflow at its ref.
+# A pull request runs only the jobs (and the rows of a matrix) whose files it changes, by the lists of
+# .github/ci-areas.yml (job changes); a push to main, a tag and a run started by hand run everything.
+# The job ci-ok is the result of a run, a skipped job counts as passed.
 # Cached: the mise tools, gradle, npm, cargo (written by main only) and the docker layers (in the
 # registry). Every action is pinned to the commit of its version (renovate moves the pins), and the
 # actions of others are few: a moved tag of an action runs nothing here, the jobs sign the releases
@@ -48,23 +51,45 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  # what this run runs (.github/ci-areas.yml): <job>=true|false, and for a matrix the json list of its
+  # rows. A pull request by the files it changes against its base (the first parent of the merge
+  # commit it is checked out as), everything else everything. The python of the runner, no mise
+  changes:
+    runs-on: ubuntu-26.04
+    outputs:
+      test-unit: ${{ steps.changes.outputs.test-unit }}
+      sak-backend-images: ${{ steps.changes.outputs.sak-backend-images }}
+      sak-admin-cli-images: ${{ steps.changes.outputs.sak-admin-cli-images }}
+      desktop-apps: ${{ steps.changes.outputs.desktop-apps }}
+      restic: ${{ steps.changes.outputs.restic }}
+      desktop-tests: ${{ steps.changes.outputs.desktop-tests }}
+      sak-android-apps: ${{ steps.changes.outputs.sak-android-apps }}
+      docs-build: ${{ steps.changes.outputs.docs-build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 -I .github/ci-changes.py HEAD^1 HEAD
+          else
+            python3 -I .github/ci-changes.py --all
+          fi
+
   # the unit tests of the backend, the frontend and the cli (mise run <part>:test:unit), each in a
   # job of its own. The images are built only when all of them are green
   test-unit:
     name: test-unit (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.test-unit != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # the jdk of the gradle toolchain, node for the frontend the build calls npm for
-          - part: backend
-            tools: java node
-          - part: frontend
-            tools: java node
-          # the desktop apps (sakadmin, sakbackup, sak-desktop-shared): node copies sak-theme, nextest
-          # runs the tests
-          - part: admin-cli
-            tools: rust node github:nextest-rs/nextest
+        # backend, frontend, admin-cli (the desktop apps sakadmin, sakbackup and sak-desktop-shared)
+        part: ${{ fromJSON(needs.changes.outputs.test-unit) }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,8 +99,10 @@ jobs:
         with:
           install: false
           cache_save_post: true
-      # every tool with the tries of tool:install, java and node too (DA-103)
-      - run: mise run tool:install ${{ matrix.tools }}
+      # every tool with the tries of tool:install, java and node too (DA-103): the jdk of the gradle
+      # toolchain and node for the frontend the build calls npm for; for the desktop apps node copies
+      # sak-theme, nextest runs the tests
+      - run: mise run tool:install ${{ matrix.part == 'admin-cli' && 'rust node github:nextest-rs/nextest' || 'java node' }}
       - if: matrix.part != 'admin-cli'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - if: matrix.part != 'admin-cli'
@@ -113,18 +140,19 @@ jobs:
             target
           key: rust-test-unit-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
 
+  # after a green test-unit, or when this run has no test-unit (the same below for desktop-tests and
+  # docs-build: a skipped job before would skip them too)
   sak-backend-images:
     name: sak-backend-images (${{ matrix.image }})
-    needs: test-unit
+    needs: [changes, test-unit]
+    if: >-
+      !cancelled() && needs.changes.outputs.sak-backend-images != '[]' &&
+      (needs.test-unit.result == 'success' || (needs.test-unit.result == 'skipped' && needs.changes.outputs.test-unit == '[]'))
     strategy:
       fail-fast: false
       matrix:
-        # the mise tasks <tasks>:test and <tasks>:push of the root mise.toml
-        include:
-          - image: backend
-            tasks: backend:image
-          - image: ingress
-            tasks: ingress:image
+        # backend, ingress: the mise tasks <image>:image:test and <image>:image:push of the root mise.toml
+        image: ${{ fromJSON(needs.changes.outputs.sak-backend-images) }}
     # the id token of the job signs its images (mise run image:sign)
     permissions:
       contents: read
@@ -152,22 +180,25 @@ jobs:
         env:
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-      - run: mise run ${{ matrix.tasks }}:test
+      - run: mise run ${{ matrix.image }}:image:test
       # a tag as <VERSION>-rc, main as latest; signed as the workflow at the tag or at main
       - if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-        run: mise run tool:install cosign && mise run ${{ matrix.tasks }}:push
+        run: mise run tool:install cosign && mise run ${{ matrix.image }}:image:push
         env:
           # empty for a tag: the push tasks push <VERSION>-rc
           SAK_PUSH_TAG: ${{ github.ref_type != 'tag' && 'latest' || '' }}
 
   sak-admin-cli-images:
     name: sak-admin-cli-images (${{ matrix.image }})
-    needs: test-unit
+    needs: [changes, test-unit]
+    if: >-
+      !cancelled() && needs.changes.outputs.sak-admin-cli-images != '[]' &&
+      (needs.test-unit.result == 'success' || (needs.test-unit.result == 'skipped' && needs.changes.outputs.test-unit == '[]'))
     strategy:
       fail-fast: false
       matrix:
-        # the mise tasks <image>:image:test and <image>:image:push
-        image: [tools, canary]
+        # tools, canary: the mise tasks <image>:image:test and <image>:image:push
+        image: ${{ fromJSON(needs.changes.outputs.sak-admin-cli-images) }}
     # the id token of the job signs its images (mise run image:sign)
     permissions:
       contents: read
@@ -207,6 +238,8 @@ jobs:
   # the signatures (SC-4). Both need webkitgtk for their window on linux
   desktop-apps:
     name: ${{ matrix.app }} (${{ matrix.platform }})
+    needs: changes
+    if: needs.changes.outputs.desktop-apps == 'true'
     # the id token of the job signs its zip (mise run desktop:sign)
     permissions:
       contents: read
@@ -303,6 +336,8 @@ jobs:
   # tests check the sha-256 of each before they use it, also of one from the cache
   restic:
     name: restic (${{ matrix.platform }})
+    needs: changes
+    if: needs.changes.outputs.restic == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -366,9 +401,14 @@ jobs:
   # sakadmin (docker) and of sakbackup (restic, the backend of sak-backend:installDist), the windows
   # of both apps in chromium (sak-e2e e2eWindow) and the keychain of linux in a Secret Service of its
   # own. The release needs them. After the images: the integration tests pull the latest of main, which
-  # a push to main has signed by then
+  # a push to main has signed by then (a pull request without changes of the images the latest of the
+  # last push to main)
   desktop-tests:
-    needs: sak-admin-cli-images
+    needs: [changes, sak-admin-cli-images]
+    if: >-
+      !cancelled() && needs.changes.outputs.desktop-tests == 'true' &&
+      (needs.sak-admin-cli-images.result == 'success' ||
+       (needs.sak-admin-cli-images.result == 'skipped' && needs.changes.outputs.sak-admin-cli-images == '[]'))
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -415,6 +455,8 @@ jobs:
   # apps of latest stay unsigned. The apks and their checksums are one artifact, the bundles and the
   # maps of r8 another
   sak-android-apps:
+    needs: changes
+    if: needs.changes.outputs.sak-android-apps == 'true'
     runs-on: ubuntu-26.04
     environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
     steps:
@@ -455,9 +497,13 @@ jobs:
 
   # the site of docs/ (site/, hugo and the theme relearn); a link that does not resolve fails it, on
   # a pull request too. The address of the pages is its base url, the installation gets the
-  # checksums of the zips of sakadmin (mise run docs:data)
+  # checksums of the zips of sakadmin (mise run docs:data). A pull request without changes of the
+  # desktop apps has no zips: the installation then shows <sha256>
   docs-build:
-    needs: desktop-apps
+    needs: [changes, desktop-apps]
+    if: >-
+      !cancelled() && needs.changes.outputs.docs-build == 'true' &&
+      (needs.desktop-apps.result == 'success' || (needs.desktop-apps.result == 'skipped' && needs.changes.outputs.desktop-apps == 'false'))
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -465,22 +511,26 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: hugo-extended go
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.desktop-apps.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sak-admin-cli-*.sha256
           path: sak-admin-cli/build
           merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.desktop-apps.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sak-backup-*.sha256
           path: sak-backup/build
           merge-multiple: true
       # the checksums of the deb, the rpm and the AppImage are in the artifact of the packages
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.desktop-apps.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-packages-sak-admin-cli
           path: sak-admin-cli/build
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.desktop-apps.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-packages-sak-backup
           path: sak-backup/build
@@ -574,3 +624,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # the result of the run as one check: failed when a job failed or was cancelled, a skipped job passes
+  ci-ok:
+    if: always()
+    needs: [changes, test-unit, sak-backend-images, sak-admin-cli-images, desktop-apps, restic, desktop-tests, sak-android-apps, docs-build, release, docs-publish]
+    runs-on: ubuntu-26.04
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
