@@ -2,12 +2,12 @@
 # the jdk of the gradle toolchain
 java = "temurin-25.0.5.1+2.0.LTS"
 # sak-frontend, called by the gradle build
-node = "26.13.1"
+node = "26.15.0"
 # the python of the pipx tools, ansible-core needs 3.13 or newer
-python = { version = "3.15.2", os = ["linux", "macos"] }
+python = { version = "3.15.3", os = ["linux", "macos"] }
 # linux and macOS only; sakadmin itself runs ansible in the tools image
 "pipx:ansible-core" = { version = "2.22.0", os = ["linux", "macos"] }
-pipx = { version = "1.19.2", os = ["linux", "macos"] }
+pipx = { version = "1.21.5", os = ["linux", "macos"] }
 # the icon font of sak-frontend cut to the icons it uses (frontend:icons), woff2 needs brotli
 "pipx:fonttools" = { version = "4.69.1", extras = "woff", os = ["linux", "macos"] }
 # sakadmin (sak-admin-cli) and sakbackup: tauri 2, the rust core in src-tauri/, the web ui in ui/; the tauri
@@ -16,9 +16,9 @@ pipx = { version = "1.19.2", os = ["linux", "macos"] }
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # the docs site (site/), go for the hugo modules
 "hugo-extended" = "0.170.1"
-go = "1.27.4"
+go = "1.27.5"
 # the rust tests
-"github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
+"github:nextest-rs/nextest" = { version = "0.9.154", version_prefix = "cargo-nextest-" }
 # the next version for `release`, from the tags v<version>
 svu = "3.4.4"
 # the signatures of the zips of sakadmin (admin-cli:release), keyless with a certificate of the workflow
