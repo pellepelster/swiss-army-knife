@@ -15,7 +15,7 @@ pipx = { version = "1.21.5", os = ["linux", "macos"] }
 # (admin-cli:install)
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # the docs site (site/), go for the hugo modules
-"hugo-extended" = "0.170.1"
+"hugo-extended" = "0.172.3"
 go = "1.27.5"
 # the rust tests
 "github:nextest-rs/nextest" = { version = "0.9.154", version_prefix = "cargo-nextest-" }
