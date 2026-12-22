@@ -63,6 +63,14 @@
       "automerge": false
     },
     {
+      "description": "Angular in one PR, the dependencies and the dev dependencies: @angular/compiler-cli needs exactly the version of @angular/compiler",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["/^@angular\\//"],
+      "groupName": "angular",
+      "groupSlug": "angular",
+      "automerge": false
+    },
+    {
       "description": "Before 1.0 a minor version can break the api (cargo), so by hand",
       "matchCurrentValue": "/^[~^]?0\\./",
       "matchUpdateTypes": ["minor"],
