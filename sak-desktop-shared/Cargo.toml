@@ -18,7 +18,7 @@ sign-in = ["dep:tiny_http", "dep:keyring", "dep:secret-service", "dep:tauri-plug
 
 [dependencies]
 # the commands of the window (commands.rs, window.rs); the opener is the browser the sign-in opens
-tauri = { version = "2.12.6", features = [], optional = true }
+tauri = { version = "2.13.1", features = [], optional = true }
 tauri-plugin-opener = { version = "2.7.2", optional = true }
 # the texts of locales/, generated from `desktop_shared` of i18n/texts.yml; the locale is the one the
 # app sets, rust_i18n has one for all crates
@@ -48,7 +48,7 @@ self-replace = "1.5.1"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 # the cosign signature of an update and of an image (sigstore.rs), offline against the trusted root
 # of sigstore
-sigstore-verify = { version = "0.17.0", default-features = false, features = ["aws-lc-rs"] }
+sigstore-verify = { version = "0.18.0", default-features = false, features = ["aws-lc-rs"] }
 
 # whether a signal is ignored (signals.rs)
 [target.'cfg(unix)'.dependencies]
