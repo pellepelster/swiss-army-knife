@@ -63,10 +63,13 @@ impl Purpose {
     }
 }
 
-/// `run` of a container that goes when it ends, with its labels: the one way sakadmin starts one
+/// `run` of a container that goes when it ends, with its labels: the one way sakadmin starts one.
+/// `rm --force` of podman waits for the stop timeout of the container, 10 seconds unless set, before
+/// it kills one that ignores the signal, longer than `runs` waits for the removal; docker kills at
+/// once. Set here, as `rm --time` is new in podman 4
 pub(crate) fn run_arguments(runtime: &str, purpose: Purpose) -> Result<Vec<String>, String> {
     let instance = crate::core::instances::id_for(runtime)?;
-    Ok([
+    let mut arguments = [
         "run",
         "--rm",
         "--label",
@@ -77,7 +80,11 @@ pub(crate) fn run_arguments(runtime: &str, purpose: Purpose) -> Result<Vec<Strin
         &format!("{INSTANCE_LABEL}={instance}"),
     ]
     .map(str::to_string)
-    .to_vec())
+    .to_vec();
+    if runtime == "podman" {
+        arguments.push("--stop-timeout=0".to_string());
+    }
+    Ok(arguments)
 }
 
 /// how long the runtime gets to list containers
@@ -292,12 +299,18 @@ mod tests {
             (Purpose::Provisioning, "provisioning"),
             (Purpose::Ssh, "ssh"),
         ] {
+            let arguments = format!(
+                "run --rm --label sak.pelle.io/component=sakadmin \
+                 --label sak.pelle.io/purpose={name} --label sak.pelle.io/instance={instance}"
+            );
             assert_eq!(
                 run_arguments("docker", purpose).unwrap().join(" "),
-                format!(
-                    "run --rm --label sak.pelle.io/component=sakadmin \
-                     --label sak.pelle.io/purpose={name} --label sak.pelle.io/instance={instance}"
-                )
+                arguments
+            );
+            // else `rm --force` of podman waits 10 seconds
+            assert_eq!(
+                run_arguments("podman", purpose).unwrap().join(" "),
+                format!("{arguments} --stop-timeout=0")
             );
         }
         for dockerfile in [
