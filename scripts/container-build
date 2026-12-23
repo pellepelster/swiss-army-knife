@@ -1,0 +1,15 @@
+#!/bin/sh
+# builds <image>:latest for this platform into the local images of scripts/container; the other
+# arguments go to the build. docker reads the layers the workflow cached in the registry, which podman
+# can not
+set -eu
+image="$1"
+shift
+case "$("$(dirname "$0")/container" --which)" in
+  docker)
+    exec docker buildx build --load --tag "$image:latest" --cache-from "type=registry,ref=$image:buildcache" "$@"
+    ;;
+  # the format of docker, as buildx pushes it
+  podman) exec podman build --format docker --tag "$image:latest" "$@" ;;
+  *) exit 1 ;;
+esac

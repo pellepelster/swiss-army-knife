@@ -271,8 +271,8 @@ Each test is of one kind, by what it needs to run:
 - `TEST-1` **Unit tests run standalone.** They run with no dependencies: nothing but the tools of the build. Mock
   servers and files in the process are allowed. A unit test that needs more is an integration test.
 - `TEST-2` **Integration tests use resources of the machine.** They need resources of the machine that runs them:
-  Docker, a browser, a specific program such as `ssh-keygen`. A missing resource fails the test, unless the resource is
-  optional.
+  Podman or Docker, a browser, a specific program such as `ssh-keygen`. A missing resource fails the test, unless the
+  resource is optional.
 - `TEST-3` **End to end tests need outside resources.** They need resources outside of the machine: cloud servers, a
   cloud project, its API. They can take long and cost money. Images pulled from the GitHub container registry (ghcr.io),
   e.g. those of SAK and its tools, do not count: an integration test may pull them.

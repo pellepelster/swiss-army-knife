@@ -1,9 +1,12 @@
 #!/bin/bash
-# the tests of sak-backend (templates/sak-backend.j2), in docker: a debian 13 like the servers
+# the tests of sak-backend (templates/sak-backend.j2), in containers (scripts/container): a debian 13 like the servers
 # next to a real victorialogs of the image the role pins, sharing its network; systemctl,
 # systemd-run, needrestart and podman are stubs, apt is real, the backend is a static answer of
 # /api/v1/info. Run by `mise run backend:test:integration`
 set -euo pipefail
+
+repository=$(cd "$(dirname "$0")/../../../.." && pwd)
+container() { "$repository/scripts/container" "$@"; }
 
 role=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -12,8 +15,10 @@ chmod 0755 "$work"
 name=sak-backend-test-$$
 victorialogs_image=$(sed -n 's/^backend_victorialogs_image: //p' "$role/defaults/main.yml")
 cleanup() {
-  docker rm -f "$name-logs" "$name" >/dev/null 2>&1 || true
-  docker run --rm -v "$work:/work" debian:trixie sh -c 'rm -rf /work/* /work/.[!.]*' >/dev/null 2>&1 || true
+  # one after the other: podman does not remove the one whose network the other still uses
+  container rm -f "$name-logs" >/dev/null 2>&1 || true
+  container rm -f "$name" >/dev/null 2>&1 || true
+  container run --rm -v "$work:/work" docker.io/library/debian:trixie sh -c 'rm -rf /work/* /work/.[!.]*' >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -25,17 +30,17 @@ ansible localhost --connection local -m ansible.builtin.template \
   -e sak_version=0.2.0 -e backend_restore_wait=30 -e backend_apt_wait=10 >/dev/null
 
 data=/work/storage/data/alpha
-docker run -d --name "$name" -v "$work:/work" debian:trixie sleep infinity >/dev/null
-docker exec "$name" bash -euc "mkdir -p $data/victorialogs $data/backend
+container run -d --stop-timeout 0 --name "$name" -v "$work:/work" docker.io/library/debian:trixie sleep infinity >/dev/null
+container exec "$name" bash -euc "mkdir -p $data/victorialogs $data/backend
 head -c 32 /dev/urandom | base64 > $data/backend/victorialogs-partition.key
 chown -R 10000:10000 $data/victorialogs $data/backend/victorialogs-partition.key"
-docker run -d --name "$name-logs" --network "container:$name" --user 10000:10000 \
+container run -d --name "$name-logs" --network "container:$name" --user 10000:10000 \
   -v "$work/storage/data/alpha/victorialogs:/victoria-logs-data" \
   -v "$work/storage/data/alpha/backend/victorialogs-partition.key:/etc/victoria-logs/partition.key:ro" \
   "$victorialogs_image" -storageDataPath=/victoria-logs-data -httpListenAddr=127.0.0.1:9428 \
   -partitionManageAuthKey=file:///etc/victoria-logs/partition.key -snapshotsMaxAge=1d >/dev/null
 
-on_server() { docker exec -i "$name" bash -euo pipefail -c "$1"; }
+on_server() { container exec -i "$name" bash -euo pipefail -c "$1"; }
 fail() {
   echo "FAILED: $*" >&2
   exit 1
@@ -138,12 +143,12 @@ on_server "runuser -u sak -- sqlite3 -cmd '.timeout 10000' $data/backend/data/sa
 rm $data/backend/data/files/1.jpg && echo photo-two > $data/backend/data/files/2.jpg
 mkdir -p $data/backend/data/restic/2 && echo repository-two > $data/backend/data/restic/2/config && chown -R sak:sak $data/backend/data/restic
 echo provisioned-again > $data/backend/config.yaml"
-docker stop "$name-logs" >/dev/null
+container stop "$name-logs" >/dev/null
 on_server "age -d -i /work/backup.key /work/backup.age | sak-backend restore 2> /work/restore.log" || {
   on_server "cat /work/restore.log" >&2
   fail "the restore"
 }
-docker start "$name-logs" >/dev/null
+container start "$name-logs" >/dev/null
 
 echo "the data is that of the backup, the files of the provisioning are those of now"
 [ "$(on_server "sqlite3 $data/backend/data/sak.db 'SELECT text FROM notes ORDER BY rowid' | paste -sd,")" = "first,second" ] \
@@ -205,7 +210,7 @@ EOF" || fail "the answer of the update"
 
 echo "an update, a restart or a reboot waits for no backup: it stops while one holds the lock"
 on_server "rm -f /work/systemctl.log"
-docker exec -d "$name" flock /run/sak-backend.lock sleep 20
+container exec -d "$name" flock /run/sak-backend.lock sleep 20
 sleep 1
 for command in update restart-services reboot; do
   on_server "set +e; sak-backend $command >/dev/null 2>&1; [ \$? = 2 ]" || fail "$command does not stop while the lock is held"
@@ -255,7 +260,7 @@ on_server "[ \"\$(cat /work/systemctl.log)\" = \"\$(printf '%s\\n' 'restart cron
 
 echo "a backup takes no path of victorialogs but its snapshots, no link out of them (SEC-52)"
 # a victorialogs that answers what it likes, in place of the real one for this test
-docker stop "$name-logs" >/dev/null
+container stop "$name-logs" >/dev/null
 on_server "cat > /work/fake-snapshots.py <<'EOF'
 import http.server, json, sys
 answer = json.dumps([sys.argv[1]]).encode()
@@ -281,7 +286,7 @@ kill \$fake; wait \$fake 2>/dev/null; [ \$code != 0 ]" || fail "a backup took th
     || { on_server "cat /work/planted.log" >&2; fail "the backup with $planted did not stop clean"; }
 done
 on_server "rm -rf $data/victorialogs/partitions/20990101 $data/victorialogs/partitions/20990102 /work/planted.age"
-docker start "$name-logs" >/dev/null
+container start "$name-logs" >/dev/null
 on_server "for _ in \$(seq 100); do curl -fsS http://127.0.0.1:9428/health >/dev/null 2>&1 && exit 0; sleep 0.1; done; exit 1" \
   || fail "victorialogs did not start again"
 

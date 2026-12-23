@@ -14,6 +14,7 @@ _all:
   - .github/ci-areas.yml
   - .github/ci-changes.py
   - mise.toml
+  - scripts/
 
 # the build of the backend, the frontend and sak-e2e
 _gradle:

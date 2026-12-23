@@ -40,8 +40,8 @@ val npmTest by tasks.registering(Exec::class) {
     commandLine("npm", "test", "--", "--watch=false")
 }
 
-// drives the apps in a browser against the controller, mailpit (docker) receives the login links,
-// vector and victorialogs (docker) the access log; not part of check because it needs docker and
+// drives the apps in a browser against the controller, mailpit (a container) receives the login links,
+// vector and victorialogs (containers) the access log; not part of check because it needs podman or docker and
 // a playwright browser
 val playwrightInstall by tasks.registering(Exec::class) {
     description = "Install the browser the end-to-end tests run in"
