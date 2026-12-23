@@ -320,14 +320,16 @@ appimage_tools() {
     fi
   done <<< "$tools"
 }
-# after the build: the tools are the pinned ones, and nothing else is there, so tauri downloaded
-# nothing, whatever its log says
+# after the build: the tools are the pinned ones, and nothing else is there but the plugin of gstreamer
+# that is in tauri itself (written for the deb and the rpm), so tauri downloaded nothing, whatever its
+# log says
 check_appimage_tools() {
   while read -r file _ sha256; do
     echo "$sha256  $cache/$file" | sha256sum --check --quiet || { echo "$file is not the pinned one" >&2; return 1; }
   done <<< "$tools"
   while read -r path; do
     file="$(realpath --no-symlinks --relative-to="$cache" "$path")"
+    [ "$file" != gstreamer-1.0/x86_64/libgsttauriasset.so ] || continue
     is_tool "$file" || { echo "$file is not pinned in desktop:build, pin it" >&2; return 1; }
   done <<< "$(find "$cache" -mindepth 1 ! -type d)"
 }
