@@ -180,7 +180,10 @@ jobs:
         env:
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      # docker, which reads the cached layers
       - run: mise run ${{ matrix.image }}:image:test
+        env:
+          SAK_CONTAINER_RUNTIME: docker
       # a tag as <VERSION>-rc, main as latest; signed as the workflow at the tag or at main
       - if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: mise run tool:install cosign && mise run ${{ matrix.image }}:image:push
@@ -219,7 +222,10 @@ jobs:
         env:
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      # docker, which reads the cached layers
       - run: mise run ${{ matrix.image }}:image:test
+        env:
+          SAK_CONTAINER_RUNTIME: docker
       # a tag as <VERSION>-rc, main as latest; signed as the workflow at the tag or at main
       - if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: mise run tool:install cosign && mise run ${{ matrix.image }}:image:push
@@ -398,7 +404,7 @@ jobs:
           key: rust-restic-${{ matrix.platform }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
 
   # the tests of the desktop apps that need more than a build (DA-103): the integration tests of
-  # sakadmin (docker) and of sakbackup (restic, the backend of sak-backend:installDist), the windows
+  # sakadmin (podman and docker) and of sakbackup (restic, the backend of sak-backend:installDist), the windows
   # of both apps in chromium (sak-e2e e2eWindow) and the keychain of linux in a Secret Service of its
   # own. The release needs them. After the images: the integration tests pull the latest of main, which
   # a push to main has signed by then (a pull request without changes of the images the latest of the
@@ -435,6 +441,8 @@ jobs:
       # of sakadmin pull those; signed by the workflow at the tag as well
       - if: github.ref_type == 'tag'
         run: echo "SAK_DOCKER_IMAGE_TAG=${GITHUB_REF_NAME#v}-rc" >> "$GITHUB_ENV"
+      # the tests of sakadmin run with each runtime that works: here both have to
+      - run: podman info >/dev/null && docker info >/dev/null
       - run: mise run admin-cli:test:integration
       - run: mise run backup:test:window
       - run: mise run desktop:test:keychain

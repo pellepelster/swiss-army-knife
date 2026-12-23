@@ -1,0 +1,35 @@
+#!/bin/sh
+# podman, or docker when podman is not installed or does not work, with the arguments given: what the
+# tests and the tasks of mise run containers with. SAK_CONTAINER_RUNTIME=podman|docker takes that one
+# and no other. `scripts/container --which` prints the one it takes.
+# It becomes the runtime (exec), so a signal reaches it.
+set -eu
+
+works() {
+  command -v "$1" >/dev/null 2>&1 && "$1" info >/dev/null 2>&1
+}
+
+runtime="${SAK_CONTAINER_RUNTIME:-}"
+case "$runtime" in
+  podman | docker) ;;
+  "")
+    if works podman; then
+      runtime=podman
+    elif works docker; then
+      runtime=docker
+    else
+      echo "neither podman nor docker works here: install podman, 'podman info' says what is wrong" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "SAK_CONTAINER_RUNTIME is $runtime, not podman or docker" >&2
+    exit 1
+    ;;
+esac
+
+if [ "${1:-}" = --which ]; then
+  echo "$runtime"
+  exit
+fi
+exec "$runtime" "$@"

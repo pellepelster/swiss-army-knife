@@ -99,10 +99,10 @@ val integrationTest by tasks.registering(Test::class) {
     )
 }
 
-// runs with the image the role deploys; needs docker, so not part of check (the console's e2eTest depends on it)
+// runs with the image the role deploys; needs podman or docker, so not part of check (the console's e2eTest depends on it)
 val vectorTest by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Run the unit tests of the vector configuration in docker"
+    description = "Run the unit tests of the vector configuration in a container"
     val files = rootProject.file("ansible/roles/backend/files")
     val image =
         rootProject
@@ -112,5 +112,5 @@ val vectorTest by tasks.registering(Exec::class) {
             .substringAfter(":")
             .trim()
     inputs.dir(files)
-    commandLine("docker", "run", "--rm", "--volume", "$files:/etc/vector:ro", image, "test", "/etc/vector/vector.yaml", "/etc/vector/vector-tests.yaml")
+    commandLine(rootProject.file("scripts/container"), "run", "--rm", "--volume", "$files:/etc/vector:ro", image, "test", "/etc/vector/vector.yaml", "/etc/vector/vector-tests.yaml")
 }

@@ -258,13 +258,50 @@ pub(crate) fn command(program: &str) -> Command {
     command
 }
 
+/// the runtimes that work on this machine, for the integration tests, which need one at least: only
+/// the one of SAK_CONTAINER_RUNTIME when that is set, as scripts/container takes it
+#[cfg(test)]
+pub(crate) fn working() -> Vec<&'static str> {
+    let only = std::env::var("SAK_CONTAINER_RUNTIME").unwrap_or_default();
+    let found: Vec<_> = RUNTIMES
+        .iter()
+        .copied()
+        .filter(|runtime| only.is_empty() || only == *runtime)
+        .filter(|runtime| succeeds(runtime, &["info"]))
+        .collect();
+    assert!(
+        !found.is_empty(),
+        "the integration tests need podman or docker"
+    );
+    found
+}
+
+/// `working`, each with the image of the tools
+#[cfg(test)]
+pub(crate) fn working_with_image() -> Vec<&'static str> {
+    let runtimes = working();
+    for runtime in &runtimes {
+        assert!(
+            succeeds(runtime, &["image", "inspect", image()])
+                || succeeds(runtime, &["pull", image()]),
+            "{runtime} could not pull {}",
+            image()
+        );
+    }
+    runtimes
+}
+
+#[cfg(test)]
+fn succeeds(runtime: &str, args: &[&str]) -> bool {
+    command(runtime)
+        .args(args)
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn installed(runtime: &str) -> bool {
-        Command::new(runtime).arg("--version").output().is_ok()
-    }
 
     #[cfg(unix)]
     #[test]
@@ -338,49 +375,45 @@ mod tests {
         );
     }
 
-    /// the integration tests (`mise run admin-cli:test:integration`): the real runtimes, docker
-    /// required, podman skipped when it is not installed; they pull the canary and the image
-    /// from ghcr.io
+    /// the integration tests (`mise run admin-cli:test:integration`): each runtime that works here;
+    /// they pull the canary and the image from ghcr.io
     mod integration {
         use super::*;
 
         #[test]
-        fn docker_runs_the_canary() {
-            assert!(installed("docker"), "the integration tests need docker");
-            assert!(canary("docker").is_ok(), "{:?}", canary("docker"));
-        }
-
-        // reports progress only when the image is not pulled already
-        #[test]
-        fn docker_pulls_the_image() {
-            assert!(installed("docker"), "the integration tests need docker");
-            let updates = Mutex::new(Vec::new());
-            let on_progress = |fraction: f64, text: &str| {
-                updates
-                    .lock()
-                    .unwrap()
-                    .push(format!("{fraction:.3} {text}"));
-            };
-            assert_eq!(pull("docker", &on_progress), Ok(()));
-            let updates = updates.into_inner().unwrap();
-            eprintln!("{} updates, the last {:?}", updates.len(), updates.last());
-        }
-
-        #[test]
-        fn podman_runs_the_canary_and_pulls_the_image() {
-            if !installed("podman") {
-                eprintln!("podman is not installed, skipped");
-                return;
+        fn each_runtime_runs_the_canary() {
+            for runtime in working() {
+                assert!(canary(runtime).is_ok(), "{:?}", canary(runtime));
             }
-            assert!(canary("podman").is_ok(), "{:?}", canary("podman"));
-            assert_eq!(pull("podman", &|_, _| {}), Ok(()));
+        }
+
+        // only docker reports progress, and only when the image is not pulled already
+        #[test]
+        fn each_runtime_pulls_the_image() {
+            for runtime in working() {
+                let updates = Mutex::new(Vec::new());
+                let on_progress = |fraction: f64, text: &str| {
+                    updates
+                        .lock()
+                        .unwrap()
+                        .push(format!("{fraction:.3} {text}"));
+                };
+                assert_eq!(pull(runtime, &on_progress), Ok(()), "{runtime}");
+                let updates = updates.into_inner().unwrap();
+                eprintln!(
+                    "{runtime}: {} updates, the last {:?}",
+                    updates.len(),
+                    updates.last()
+                );
+            }
         }
 
         #[test]
         fn the_next_runtime_is_tried_when_one_is_missing() {
-            assert!(installed("docker"), "the integration tests need docker");
-            let (runtime, _) = find(&["sakadmin-no-such-runtime", "docker"]).unwrap();
-            assert_eq!(runtime, "docker");
+            for works in working() {
+                let (runtime, _) = find(&["sakadmin-no-such-runtime", works]).unwrap();
+                assert_eq!(runtime, works);
+            }
         }
     }
 }

@@ -111,30 +111,15 @@ fn what_a_killed_sakadmin_left_goes_and_nothing_else() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// with the real runtimes, skipped without the image of the tools
-/// (`mise run admin-cli:test:integration`)
+/// with each runtime that works here (`mise run admin-cli:test:integration`)
 #[cfg(unix)]
 mod integration {
     use super::*;
-    use crate::core::container::{Purpose, image, run_arguments};
+    use crate::core::container::{Purpose, image, run_arguments, working_with_image};
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
 
     const HELPER: &str = "SAK_TEST_HELPER";
-
-    fn runtimes() -> Vec<&'static str> {
-        let with_image = |runtime: &&&str| {
-            Command::new(runtime)
-                .args(["image", "inspect", image()])
-                .output()
-                .is_ok_and(|output| output.status.success())
-        };
-        let found: Vec<_> = RUNTIMES.iter().filter(with_image).copied().collect();
-        if found.is_empty() {
-            eprintln!("no runtime with {}, skipped", image());
-        }
-        found
-    }
 
     /// another sakadmin: this test program, which runs only `sakadmin_of_a_test` with a container of
     /// `kind`; its id
@@ -192,7 +177,7 @@ mod integration {
 
     #[test]
     fn the_container_of_a_killed_sakadmin_goes_the_one_of_another_stays() {
-        for runtime in runtimes() {
+        for runtime in working_with_image() {
             let dir = temp_dir();
             let locks = dir.join("instances");
             let (mut killed, ended) = sakadmin(&locks, runtime, "other");
@@ -241,7 +226,7 @@ mod integration {
 
     #[test]
     fn the_container_of_a_session_ends_with_its_killed_sakadmin() {
-        for runtime in runtimes() {
+        for runtime in working_with_image() {
             let dir = temp_dir();
             let (mut killed, id) = sakadmin(&dir.join("instances"), runtime, "session");
             assert_eq!(containers(runtime, &id), 1);

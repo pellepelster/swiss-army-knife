@@ -8,6 +8,8 @@ python = { version = "3.15.3", os = ["linux", "macos"] }
 # linux and macOS only; sakadmin itself runs ansible in the tools image
 "pipx:ansible-core" = { version = "2.22.1", os = ["linux", "macos"] }
 pipx = { version = "1.21.5", os = ["linux", "macos"] }
+# podman compose runs it (local:env:run)
+"pipx:podman-compose" = { version = "1.6.0", os = ["linux", "macos"] }
 # the icon font of sak-frontend cut to the icons it uses (frontend:icons), woff2 needs brotli
 "pipx:fonttools" = { version = "4.69.1", extras = "woff", os = ["linux", "macos"] }
 # sakadmin (sak-admin-cli) and sakbackup: tauri 2, the rust core in src-tauri/, the web ui in ui/; the tauri
@@ -60,8 +62,7 @@ printf '%s' "$REGISTRY_PASSWORD" | docker login ghcr.io --username "$REGISTRY_US
 description = "Build the sak-backend image"
 run = """
 ./gradlew :sak-backend:installDist
-docker buildx build --load --tag {{vars.backend_image}}:latest \
-  --cache-from type=registry,ref={{vars.backend_image}}:buildcache sak-backend
+{{config_root}}/scripts/container-build {{vars.backend_image}} sak-backend
 """
 
 [tasks."backend:image:test"]
@@ -70,9 +71,9 @@ depends = ["backend:image:build"]
 run = """
 set -e
 image={{vars.backend_image}}:latest
-[ "$(docker run --rm --entrypoint id "$image" -u)" = "10000" ]
-docker run --rm --entrypoint java "$image" -version
-docker run --rm --entrypoint test "$image" -x /opt/sak-backend/bin/sak-backend
+[ "$({{config_root}}/scripts/container run --rm --entrypoint id "$image" -u)" = "10000" ]
+{{config_root}}/scripts/container run --rm --entrypoint java "$image" -version
+{{config_root}}/scripts/container run --rm --entrypoint test "$image" -x /opt/sak-backend/bin/sak-backend
 echo "the image of sak-backend works"
 """
 
@@ -94,8 +95,7 @@ IMAGE={{vars.backend_image}} METADATA="$metadata" mise run image:sign
 [tasks."ingress:image:build"]
 description = "Build the sak-ingress image"
 run = """
-docker buildx build --load --tag {{vars.ingress_image}}:latest \
-  --cache-from type=registry,ref={{vars.ingress_image}}:buildcache sak-ingress
+{{config_root}}/scripts/container-build {{vars.ingress_image}} sak-ingress
 """
 
 [tasks."ingress:image:test"]
@@ -104,23 +104,23 @@ depends = ["ingress:image:build"]
 run = """
 set -e
 image={{vars.ingress_image}}:latest
-[ "$(docker run --rm --entrypoint id "$image" -u)" = "10000" ]
-docker run --rm "$image" version
-docker run --rm "$image" validate --config /etc/caddy/Caddyfile --adapter caddyfile
+[ "$({{config_root}}/scripts/container run --rm --entrypoint id "$image" -u)" = "10000" ]
+{{config_root}}/scripts/container run --rm "$image" version
+{{config_root}}/scripts/container run --rm "$image" validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # a redirect with a query, from a client behind a proxy: the access log keeps neither the query
 # (in the uri and the location) nor the addresses the proxy names, but the user agent (SEC-53)
 name=sak-ingress-test-$$
-trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
-docker run -d --name "$name" "$image" >/dev/null
-for _ in $(seq 50); do docker exec "$name" wget -q -O /dev/null http://127.0.0.1:2019/config/ 2>/dev/null && break; sleep 0.1; done
-docker exec "$name" wget -q -O /dev/null --header 'Content-Type: application/json' \
+trap '{{config_root}}/scripts/container rm -f "$name" >/dev/null 2>&1' EXIT
+{{config_root}}/scripts/container run -d --name "$name" "$image" >/dev/null
+for _ in $(seq 50); do {{config_root}}/scripts/container exec "$name" wget -q -O /dev/null http://127.0.0.1:2019/config/ 2>/dev/null && break; sleep 0.1; done
+{{config_root}}/scripts/container exec "$name" wget -q -O /dev/null --header 'Content-Type: application/json' \
   --post-data '{"listen":[":8080"],"routes":[{"handle":[{"handler":"static_response","status_code":302,"headers":{"Location":["https://sak.example.org{http.request.uri}"]}}]}],"logs":{}}' \
   http://127.0.0.1:2019/config/apps/http/servers/test
-docker exec "$name" sh -c "wget -q -O /dev/null --header 'X-Forwarded-For: 203.0.113.7' --header 'X-Real-Ip: 203.0.113.8' \
+{{config_root}}/scripts/container exec "$name" sh -c "wget -q -O /dev/null --header 'X-Forwarded-For: 203.0.113.7' --header 'X-Real-Ip: 203.0.113.8' \
   --header 'Forwarded: for=203.0.113.9' --header 'True-Client-Ip: 203.0.113.10' --header 'User-Agent: sak-test' \
   'http://127.0.0.1:8080/signin?token=secret-token' 2>/dev/null || true"
-for _ in $(seq 50); do docker exec "$name" grep -q signin /data/log/access.log 2>/dev/null && break; sleep 0.1; done
-log=$(docker exec "$name" cat /data/log/access.log)
+for _ in $(seq 50); do {{config_root}}/scripts/container exec "$name" grep -q signin /data/log/access.log 2>/dev/null && break; sleep 0.1; done
+log=$({{config_root}}/scripts/container exec "$name" cat /data/log/access.log)
 printf '%s' "$log" | grep -q '"User-Agent":\\["sak-test"\\]' || { echo "no user agent in the access log: $log"; exit 1; }
 if printf '%s' "$log" | grep -q 'secret-token\\|203\\.0\\.113'; then echo "the access log keeps a query or an address: $log"; exit 1; fi
 echo "the image of sak-ingress works"
@@ -503,8 +503,7 @@ run = '''sh -c 'cargo run --locked -q -- "$@"' sakadmin'''
 description = "Build the tools image"
 dir = "{{config_root}}/sak-admin-cli"
 run = """
-docker buildx build --load --file Dockerfile --tag {{vars.cli_image}}:latest \
-  --cache-from type=registry,ref={{vars.cli_image}}:buildcache ..
+{{config_root}}/scripts/container-build {{vars.cli_image}} --file Dockerfile ..
 """
 
 [tasks."tools:image:test"]
@@ -513,16 +512,16 @@ depends = ["tools:image:build"]
 run = """
 set -e
 image={{vars.cli_image}}:latest
-[ "$(docker run --rm "$image" id -u):$(docker run --rm "$image" id -g)" = "1000:1000" ]
-[ "$(docker run --rm "$image" id -un)" = "sak" ]
-docker run --rm "$image" ansible --version
-docker run --rm "$image" ansible-galaxy collection list community.general
-docker run --rm "$image" ansible-galaxy collection list pelle_io.sak | grep -q "^pelle_io.sak "
-docker run --rm "$image" ansible-playbook --list-tasks pelle_io.sak.backend | grep -q "pelle_io.sak.backend :"
-docker run --rm "$image" ansible-playbook --list-tasks pelle_io.sak.server | grep -q "pelle_io.sak.storage :"
-docker run --rm "$image" ansible localhost -m ping
+[ "$({{config_root}}/scripts/container run --rm "$image" id -u):$({{config_root}}/scripts/container run --rm "$image" id -g)" = "1000:1000" ]
+[ "$({{config_root}}/scripts/container run --rm "$image" id -un)" = "sak" ]
+{{config_root}}/scripts/container run --rm "$image" ansible --version
+{{config_root}}/scripts/container run --rm "$image" ansible-galaxy collection list community.general
+{{config_root}}/scripts/container run --rm "$image" ansible-galaxy collection list pelle_io.sak | grep -q "^pelle_io.sak "
+{{config_root}}/scripts/container run --rm "$image" ansible-playbook --list-tasks pelle_io.sak.backend | grep -q "pelle_io.sak.backend :"
+{{config_root}}/scripts/container run --rm "$image" ansible-playbook --list-tasks pelle_io.sak.server | grep -q "pelle_io.sak.storage :"
+{{config_root}}/scripts/container run --rm "$image" ansible localhost -m ping
 # the callback posts the events of a run with its token
-docker run --rm -v "{{config_root}}/sak-admin-cli/image-test:/test:ro" "$image" sh /test/callback.sh
+{{config_root}}/scripts/container run --rm -v "{{config_root}}/sak-admin-cli/image-test:/test:ro" "$image" sh /test/callback.sh
 echo "the image of the tools works"
 """
 
@@ -545,15 +544,14 @@ IMAGE={{vars.cli_image}} METADATA="$metadata" mise run image:sign
 description = "Build the canary image"
 dir = "{{config_root}}/sak-admin-cli/canary"
 run = """
-docker buildx build --load --tag {{vars.cli_canary}}:latest \
-  --cache-from type=registry,ref={{vars.cli_canary}}:buildcache .
+{{config_root}}/scripts/container-build {{vars.cli_canary}} .
 """
 
 [tasks."canary:image:test"]
 description = "Test the canary image"
 depends = ["canary:image:build"]
 run = """
-[ "$(docker run --rm {{vars.cli_canary}}:latest)" = "sak-admin-cli-docker-canary" ]
+[ "$({{config_root}}/scripts/container run --rm {{vars.cli_canary}}:latest)" = "sak-admin-cli-docker-canary" ]
 echo "the canary works"
 """
 
@@ -637,16 +635,23 @@ done
 [tasks."local:env:run"]
 description = "Run ingress, victorialogs and mailpit"
 run = """
-# before docker creates them owned by root
+# before the runtime creates them owned by root
 mkdir -p "$SAK_LOCAL_DATA_DIR/s3" "$SAK_LOCAL_DIR/ingress/log" "$SAK_LOCAL_DIR/victorialogs" "$SAK_LOCAL_DIR/vector"
 export SAK_LOCAL_UID=$(id -u) SAK_LOCAL_GID=$(id -g)
+if [ "$({{config_root}}/scripts/container --which)" = podman ] && [ "$(podman info --format '{{ '{{' }}.Host.Security.Rootless{{ '}}' }}')" = true ]; then
+  # the user of this machine is root in a container of podman without root
+  export SAK_LOCAL_UID=0 SAK_LOCAL_GID=0
+  if [ "$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 0)" -gt 80 ]; then
+    echo "the ingress will not start, only root may listen on 80 and 443 here; allow it with: sudo sysctl net.ipv4.ip_unprivileged_port_start=80" >&2
+  fi
+fi
 export SAK_VICTORIALOGS_IMAGE=$(sed -n 's/^backend_victorialogs_image: //p' ansible/roles/backend/defaults/main.yml)
 export SAK_VECTOR_IMAGE=$(sed -n 's/^backend_vector_image: //p' ansible/roles/backend/defaults/main.yml)
-compose="docker compose -f {{config_root}}/config/local-compose.yaml"
-$compose up -d --build --wait --remove-orphans
+compose="{{config_root}}/scripts/container compose -f {{config_root}}/config/local-compose.yaml"
 # sh skips the exit trap on a signal, so Ctrl-C takes the services down too
-trap "docker compose -p sak-local down" EXIT
+trap "$compose down" EXIT
 trap "exit 130" INT TERM
+$compose up -d --build --wait --remove-orphans
 echo "the services are up"
 $compose logs -f
 """
@@ -800,8 +805,8 @@ ffmpeg -v error -y -i build/videos/sakadmin-ui.mp4 -vf "fps=6,scale=560:-1:flags
 '''
 
 # the tests, <part>:test:<kind> (docs/development/architecture/SYSTEM.md, "Tests"): unit tests need
-# only the tools above, integration tests the machine (docker, a browser, ssh-keygen), e2e tests a
-# Hetzner Cloud project
+# only the tools above, integration tests the machine (podman or docker, a browser, ssh-keygen), e2e
+# tests a Hetzner Cloud project
 
 # every gradle module, the build of sak-backend builds the frontend too
 [tasks."backend:test:unit"]
@@ -953,8 +958,8 @@ env -i PATH="$PATH" HOME="$work" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$wor
   dbus-run-session --config-file "$work/bus.conf" -- "$program" --ignored fake_ --test-threads 1
 '''
 
-# in docker: the vector configuration of the backend role, sak-backend as the role renders it
-# (backup, restore, maintenance) next to victorialogs, and the role role_markers; with the restic of
+# in containers (scripts/container): the vector configuration of the backend role, sak-backend as the role
+# renders it (backup, restore, maintenance) next to victorialogs, and the role role_markers; with the restic of
 # the machine: the REST backend of the repositories, on the data volume and in a bucket of the S3 api
 # of SAK in the process (integrationTest). integrationTest also asks Hetzner Object Storage for a bucket
 # (StorageKeysIntegrationTest) and writes, reads and deletes a few objects in it, 12 MB below
@@ -970,14 +975,14 @@ ansible/roles/backend/tests/sak-backend-test.sh
 ansible/roles/role_markers/tests/role-markers-test.sh
 """
 
-# the apps in chromium against the backend and a mailpit (docker)
+# the apps in chromium against the backend and a mailpit (a container)
 [tasks."frontend:test:integration"]
 description = "Run the frontend integration tests"
 dir = "{{config_root}}"
 run = "./gradlew :sak-frontend:e2eTest"
 
-# sakadmin's modules named integration: docker and podman (pulling the images from ghcr.io), ssh in the
-# tools image, ssh-keygen; sakbackup's: restic of the machine
+# sakadmin's modules named integration: podman and docker, each that works here, one at least (pulling
+# the images from ghcr.io), ssh in the tools image, ssh-keygen; sakbackup's: restic of the machine
 [tasks."admin-cli:test:integration"]
 description = "Run the cli integration tests"
 depends = ["desktop:ui"]
@@ -1054,7 +1059,12 @@ stop() {
   done
   for pid in "${pids[@]}"; do kill -KILL -- "-$pid" 2>/dev/null; done
   pkill -f 'io.pelle.sak.backend.SakBackendKt' 2>/dev/null
-  docker compose -p sak-local down >/dev/null 2>&1
+  # what local:env:run left, if it was killed
+  # twice: podman keeps a container another one depends on
+  for _ in 1 2; do
+    left="$({{config_root}}/scripts/container ps -aq --filter label=com.docker.compose.project=sak-local)"
+    [ -z "$left" ] || {{config_root}}/scripts/container rm -f $left >/dev/null 2>&1
+  done
   echo "stopped"
 }
 trap stop INT TERM EXIT

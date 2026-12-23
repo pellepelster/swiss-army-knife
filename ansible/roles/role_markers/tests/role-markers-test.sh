@@ -1,18 +1,21 @@
 #!/bin/bash
-# the tests of the role role_markers, in docker: a debian 13 like the servers, with the ansible of
+# the tests of the role role_markers, in a container (scripts/container): a debian 13 like the servers, with the ansible of
 # debian and the collection of this repository. Run by `mise run backend:test:integration`
 set -euo pipefail
+
+repository=$(cd "$(dirname "$0")/../../../.." && pwd)
+container() { "$repository/scripts/container" "$@"; }
 
 collection=$(cd "$(dirname "$0")/../../.." && pwd)
 name=sak-role-markers-test-$$
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  container rm -f "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-docker run -d --name "$name" -v "$collection:/collections/ansible_collections/pelle_io/sak:ro" \
-  debian:trixie sleep infinity >/dev/null
-on_server() { docker exec -i "$name" bash -euo pipefail -c "$1"; }
+container run -d --stop-timeout 0 --name "$name" -v "$collection:/collections/ansible_collections/pelle_io/sak:ro" \
+  docker.io/library/debian:trixie sleep infinity >/dev/null
+on_server() { container exec -i "$name" bash -euo pipefail -c "$1"; }
 fail() {
   echo "FAILED: $*" >&2
   exit 1
